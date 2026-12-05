@@ -218,7 +218,8 @@ impl Scene {
         self.mode_since = now;
         self.state_text = state.into();
         self.dot = dot;
-        if mode == Mode::Recording {
+        if mode == Mode::Recording || away {
+            // a recording starts empty, and so does a result shown on its own (not the last recording's text)
             self.words.clear();
             self.scroll = 0.0;
             self.levels = [0.0; BARS];
@@ -447,7 +448,7 @@ fn arc_path(cx: f32, cy: f32, r: f32, start: f64, extent: f64) -> String {
 /// The tick drawn to `k` (0..1) of its length, in a BUTTON box.
 fn tick_path(k: f32) -> String {
     let (c, u) = (BUTTON / 2.0, BUTTON / 24.0);
-    let pts = [(c - 5.0 * u, c + 0.5 * u), (c - 1.5 * u, c + 4.0 * u), (c + 5.5 * u, c - 4.0 * u)];
+    let pts = [(c - 5.5 * u, c + 0.5 * u), (c - 1.5 * u, c + 4.5 * u), (c + 6.0 * u, c - 4.0 * u)];
     let dist = |a: (f32, f32), b: (f32, f32)| ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
     let (l1, l2) = (dist(pts[0], pts[1]), dist(pts[1], pts[2]));
     let d = k * (l1 + l2);
@@ -466,7 +467,7 @@ fn tick_path(k: f32) -> String {
 
 /// The cross grown to `k` (0..1), in a BUTTON box.
 fn cross_path(k: f32) -> String {
-    let (c, e) = (BUTTON / 2.0, 4.5 * BUTTON / 24.0 * k);
+    let (c, e) = (BUTTON / 2.0, 4.75 * BUTTON / 24.0 * k);
     if e <= 0.01 {
         return String::new();
     }
@@ -575,6 +576,19 @@ mod tests {
         assert!((max_y - 2.0 * LINE_H).abs() < 0.6, "the last line is the third shown: {max_y}");
         assert!(f.words.iter().all(|w| w.x + 45.0 <= TEXT_W + 0.1));
         assert!(f.words.len() < 60, "lines scrolled out of view are not drawn");
+    }
+
+    #[test]
+    fn failure_on_its_own_shows_no_old_text() {
+        let mut s = scene();
+        s.recording(0.0);
+        s.text("старий текст", "", 0.0);
+        s.flash(Flash::Success, DONE, 1.0);
+        frame(&mut s, 1.0 + SUCCESS_HOLD_S);
+        frame(&mut s, 1.0 + SUCCESS_HOLD_S + SLIDE_S + 0.01);
+        assert_eq!(s.mode, Mode::Hidden);
+        s.flash(Flash::Failure, "Мікрофон не відкрився", 5.0);
+        assert!(frame(&mut s, 5.5).words.is_empty());
     }
 
     #[test]

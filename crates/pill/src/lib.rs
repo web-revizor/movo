@@ -171,6 +171,7 @@ struct PillUi {
     home: (i32, i32),
     scale: f32,
     shown: bool,
+    solid: bool,
     hover: bool,
     glass: Arc<Mutex<GlassJob>>,
     glass_wake: Arc<AtomicBool>,
@@ -223,6 +224,11 @@ impl PillHandle {
         Self::with(|p, t| p.scene.flash(Flash::Cancelled, scene::CANCELLED, t));
     }
 
+    /// Draw without the glass (a plain background) from the next time it appears.
+    pub fn solid(&self, on: bool) {
+        Self::with(move |p, _| p.solid = on);
+    }
+
     /// Position ("bottom-center", …) and theme ("auto", "light", "dark") for the next time it appears.
     pub fn configure(&self, position: &str, theme: &str) {
         let (pos, th) = (position.to_string(), theme.to_string());
@@ -231,6 +237,16 @@ impl PillHandle {
             p.theme = th;
         });
     }
+}
+
+/// The pill as drawn now (RGBA, physical pixels); UI thread only. For checks: the window itself is left out of
+/// screen capture.
+pub fn snapshot() -> Option<(u32, u32, Vec<u8>)> {
+    PILL.with(|p| {
+        let p = p.borrow();
+        let buf = p.as_ref()?.ui.window().take_snapshot().ok()?;
+        Some((buf.width(), buf.height(), buf.as_bytes().to_vec()))
+    })
 }
 
 pub struct Pill;
@@ -269,6 +285,7 @@ impl Pill {
                 home: (0, 0),
                 scale: 1.0,
                 shown: false,
+                solid: false,
                 hover: false,
                 glass,
                 glass_wake,
@@ -351,7 +368,8 @@ impl PillUi {
         if self.scene.mode == scene::Mode::Hidden || self.shown {
             return;
         }
-        let th = theme::read(&self.theme);
+        let mut th = theme::read(&self.theme);
+        th.transparency &= !self.solid;
         let pal = if th.light { scene::LIGHT } else { scene::DARK };
         self.scene.pal = pal;
         self.scene.accent = th.accent;

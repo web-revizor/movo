@@ -141,7 +141,7 @@ export component PillWindow inherits Window {
             height: button;
             viewbox-width: 24;
             viewbox-height: 24;
-            commands: "M 8.5 8.5 L 15.5 15.5 M 8.5 15.5 L 15.5 8.5";
+            commands: "M 7.5 7.5 L 16.5 16.5 M 7.5 16.5 L 16.5 7.5";
             stroke: root.cancel-sign;
             stroke-width: 2px;
             stroke-line-cap: round;
@@ -162,8 +162,8 @@ export component PillWindow inherits Window {
         background: stop-ta.has-hover ? root.stop-hover : root.stop-color;
         animate background { duration: 120ms; }
         Rectangle {
-            width: button * 0.36;
-            height: self.width;
+            width: 9px;
+            height: 9px;
             border-radius: 1.5px;
             background: white;
         }
@@ -217,7 +217,7 @@ export component PillWindow inherits Window {
             viewbox-height: 24;
             commands: root.sign;
             stroke: white;
-            stroke-width: 2.5px;
+            stroke-width: 2.2px;
             stroke-line-cap: round;
             stroke-line-join: round;
         }

@@ -3,7 +3,9 @@
 //! sized for the screen with the cursor, clicks through outside the buttons, posted clicks reach stop and cancel, the
 //! foreground window never changes, hidden after each result. The pill shows for about 7 s at its usual place.
 //!
-//! cargo run --release -p pill --example probe
+//! cargo run --release -p pill --example probe [--snapshots <folder>]
+//!   --snapshots: draws without the glass (nothing of the screen) and saves the pill at each state as
+//!   <state>-<theme>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -47,6 +49,18 @@ fn main() {
     let level = Rc::new(Cell::new(0.0f32));
     let l2 = level.clone();
     let p = pill::Pill::start(Box::new(move || l2.get()), "bottom-center", "auto", move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    let shots: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--snapshots").nth(1).map(Into::into);
+    if shots.is_some() {
+        p.solid(true);
+    }
+    let shot = move |name: &str| {
+        if let (Some(dir), Some((w, h, px))) = (&shots, pill::snapshot()) {
+            let mut b = w.to_le_bytes().to_vec();
+            b.extend(h.to_le_bytes());
+            b.extend(px);
+            let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
+        }
+    };
     // SAFETY: plain query.
     let fg = unsafe { GetForegroundWindow() };
     let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
@@ -113,7 +127,13 @@ fn main() {
                     }
                 }
             }
-            31 => p.processing(),
+            31 => {
+                shot("recording");
+                p.processing();
+            }
+            38 => shot("processing"),
+            46 => shot("success"),
+            57 => shot("failure"),
             45 => p.success(),
             47 => pr.check(visible(h), "success shown"),
             53 => pr.check(!visible(h), "hidden after success (0.4 s + slide)"),
