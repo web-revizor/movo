@@ -5,14 +5,13 @@ start-tinyasr.cmd (icon in the tray; the first start opens the button-learning w
 .venv/Scripts/python.exe -X utf8 tools/make_portable.py [--out dist]
 
 Takes: the uv-managed CPython 3.12 this venv was made from (relocatable, has tkinter), the Python packages the
-dictation imports (pinned to the venv's versions, installed with `uv pip install --target`), tinyasr.dll and
-ten_vad.dll built without target-cpu=native (engines/tinyasr-dll/target-portable; cargo runs every time), the model
+dictation imports (pinned to the venv's versions, installed with `uv pip install --target`), tinyasr.dll
+built without target-cpu=native (engines/tinyasr-dll/target-portable; cargo runs every time), the model
 from tinyasr-ptt.json, the dictation scripts and icons, and the licenses. Settings are copied from tinyasr-ptt.json
 with relative dll / model paths and "tray": true.
 
 Writes <out>/tinyasr-portable-<VERSION>/ (VERSION from dictate.py; replaced on every run) and a zip of it. Check it with
-tools/check_portable.py. For personal use only: TEN VAD's
-license does not allow public redistribution together with the GPL code (dev-docs/licenses.md).
+tools/check_portable.py.
 """
 import argparse
 import importlib.metadata as md
@@ -87,8 +86,7 @@ def main():
 
     dll = build_dll()
     (out / "bin").mkdir()
-    for f in ("tinyasr.dll", "ten_vad.dll"):
-        shutil.copy2(dll.parent / f, out / "bin" / f)
+    shutil.copy2(dll, out / "bin" / dll.name)
 
     cfg = json.loads((ROOT / "tinyasr-ptt.json").read_text(encoding="utf-8"))
     model = Path(cfg["model"]) if Path(cfg["model"]).is_absolute() else ROOT / cfg["model"]
@@ -109,8 +107,7 @@ def main():
     lic = out / "LICENSES"
     lic.mkdir()
     shutil.copy2(ROOT / "vendor" / "tinyasr" / "LICENSE", lic / "tinyasr-GPL-3.0.txt")
-    shutil.copy2(ROOT / "vendor" / "ten-vad" / "LICENSE", lic / "ten-vad-LICENSE.txt")
-    shutil.copy2(ROOT / "vendor" / "ten-vad" / "NOTICES", lic / "ten-vad-NOTICES.txt")
+    shutil.copy2(ROOT / "licenses" / "earshot-MIT.txt", lic / "earshot-MIT.txt")
     shutil.copy2(out / "python" / "LICENSE.txt", lic / "python-LICENSE.txt")
 
     (out / "start-tinyasr.cmd").write_bytes(START.encode("ascii"))

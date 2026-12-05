@@ -1,4 +1,4 @@
-//! tinyasr.dll for Python (ctypes): live dictation sessions with TEN VAD (vendor/ten-vad) as the session's VAD.
+//! tinyasr.dll for Python (ctypes): live dictation sessions with earshot as the session's VAD.
 //!
 //! C API (all strings UTF-8, NUL-terminated; a returned string lives until the next call on the same object):
 //!   ptt_load(asr, asr_len, threads, err, err_len) -> models       recognizer .tzf bytes (copied); null on error
@@ -11,50 +11,30 @@
 //!   ptt_session_free(session)
 #![allow(clippy::missing_safety_doc)]
 
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{CStr, CString, c_char};
 
 use tinyasr::{Event, Files, Models, Options, Session, Word};
 
-#[link(name = "ten_vad")]
-unsafe extern "C" {
-    fn ten_vad_create(handle: *mut *mut c_void, hop_size: usize, threshold: f32) -> i32;
-    fn ten_vad_process(handle: *mut c_void, audio: *const i16, len: usize, prob: *mut f32, flag: *mut i32) -> i32;
-    fn ten_vad_destroy(handle: *mut *mut c_void) -> i32;
-}
+const HOP: usize = 256; // 16 ms, earshot's frame
 
-const TEN_HOP: usize = 256; // 16 ms
+/// One earshot detector; P(speech) of a chunk = the highest of its 256-sample frames (a short last frame is padded).
+struct Vad(Box<earshot::Detector>);
 
-/// One TEN VAD instance; P(speech) of a 512-sample chunk = the higher of its two hops.
-struct Ten(*mut c_void);
-
-impl Ten {
-    fn new() -> Option<Ten> {
-        let mut h = std::ptr::null_mut();
-        // SAFETY: plain C constructor; the handle is destroyed in Drop.
-        (unsafe { ten_vad_create(&mut h, TEN_HOP, 0.5) } == 0 && !h.is_null()).then_some(Ten(h))
+impl Vad {
+    fn new() -> Vad {
+        Vad(earshot::Detector::default_boxed())
     }
 
     fn chunk(&mut self, x: &[f32]) -> f32 {
         let mut best = 0.0f32;
-        for hop in x.chunks(TEN_HOP) {
-            let mut buf = [0i16; TEN_HOP];
+        for hop in x.chunks(HOP) {
+            let mut buf = [0.0f32; HOP];
             for (d, s) in buf.iter_mut().zip(hop) {
-                *d = (s.clamp(-1.0, 1.0) * 32767.0) as i16;
+                *d = s.clamp(-1.0, 1.0);
             }
-            let (mut p, mut f) = (0.0f32, 0i32);
-            // SAFETY: buf holds TEN_HOP samples; p and f are valid.
-            if unsafe { ten_vad_process(self.0, buf.as_ptr(), TEN_HOP, &mut p, &mut f) } == 0 {
-                best = best.max(p);
-            }
+            best = best.max(self.0.predict_f32(&buf));
         }
         best
-    }
-}
-
-impl Drop for Ten {
-    fn drop(&mut self) {
-        // SAFETY: the handle came from ten_vad_create.
-        unsafe { ten_vad_destroy(&mut self.0) };
     }
 }
 
@@ -137,12 +117,12 @@ pub unsafe extern "C" fn ptt_free(m: *mut PttModels) {
     }
 }
 
-/// Null if TEN VAD cannot start or `m` is null.
+/// Null if `m` is null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ptt_session_new(m: *const PttModels, langs: *const c_char, beam: u32) -> *mut PttSession {
     // SAFETY: m came from ptt_load and outlives the session (the caller's contract).
     let Some(m): Option<&'static PttModels> = (unsafe { m.as_ref() }) else { return std::ptr::null_mut() };
-    let Some(mut ten) = Ten::new() else { return std::ptr::null_mut() };
+    let mut vad = Vad::new();
     // SAFETY: null or NUL-terminated.
     let langs = if langs.is_null() { String::new() } else { unsafe { CStr::from_ptr(langs) }.to_string_lossy().into_owned() };
     let list: Vec<&str> = langs.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
@@ -151,7 +131,7 @@ pub unsafe extern "C" fn ptt_session_new(m: *const PttModels, langs: *const c_ch
         start_lang: list.first().copied().unwrap_or("").into(),
         clock: Some(Box::new(move || start.elapsed().as_secs_f64())),
         beam: if beam == 0 { tinyasr::DEFAULT_BEAM } else { beam as usize },
-        vad: Some(Box::new(move |x: &[f32]| ten.chunk(x))),
+        vad: Some(Box::new(move |x: &[f32]| vad.chunk(x))),
         ..Default::default()
     };
     let s = Session::new(&m.0, &list, opt);

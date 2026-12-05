@@ -1,6 +1,6 @@
 //! Transcribes WAV files with tinyasr and prints the same timing lines as tools/bench.py.
 //!
-//! tinyasr-cli <model.tzf> <audio.wav>... [--vad ten|none]
+//! tinyasr-cli <model.tzf> <audio.wav>... [--vad earshot|none]
 //!             [--mode file|live] [--lang uk|uk,ru|...] [--beam 4] [--threads N]
 //!
 //! --lang: one fixes the language; several (comma-separated): each full-context pass runs in each and keeps the
@@ -8,13 +8,13 @@
 //!
 //! --mode file (default): tinyasr's Transcription (full-context pass over pieces of at most 20 s); live: a Session fed
 //! 320 ms pieces as from a microphone (streaming pass plus re-decodes of the open sentence), as the Telegram app dictates.
-//! --vad ten: TEN VAD (ten_vad.dll next to the exe; file mode: speech marks, live: the session's VAD); none: all audio
-//! counts as speech. Default: ten.
+//! --vad earshot: earshot VAD (file mode: speech marks, live: the session's VAD); none: all audio counts as speech.
+//! Default: earshot.
 
 use std::process::ExitCode;
 use std::time::Instant;
 
-mod ten;
+mod vad;
 mod wav;
 
 const FRAME: usize = 640; // tinyasr's 40 ms speech-mark frame at 16 kHz
@@ -32,7 +32,7 @@ struct Args {
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let mut a = Args { model: String::new(), audio: vec![], vad: "ten".into(), lang: "uk".into(), beam: tinyasr::DEFAULT_BEAM, threads, live: false };
+    let mut a = Args { model: String::new(), audio: vec![], vad: "earshot".into(), lang: "uk".into(), beam: tinyasr::DEFAULT_BEAM, threads, live: false };
     let mut pos = vec![];
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
@@ -53,10 +53,10 @@ fn parse_args() -> Result<Args, String> {
         }
     }
     if pos.len() < 2 {
-        return Err("usage: tinyasr-cli <model.tzf> <audio.wav>... [--vad ten|none] [--lang uk] [--beam 4] [--threads N]".into());
+        return Err("usage: tinyasr-cli <model.tzf> <audio.wav>... [--vad earshot|none] [--lang uk] [--beam 4] [--threads N]".into());
     }
-    if !["ten", "none"].contains(&a.vad.as_str()) {
-        return Err(format!("--vad must be ten or none, not {}", a.vad));
+    if !["earshot", "none"].contains(&a.vad.as_str()) {
+        return Err(format!("--vad must be earshot or none, not {}", a.vad));
     }
     a.model = pos.remove(0);
     a.audio = pos;
@@ -77,11 +77,11 @@ fn text_of(words: &[tinyasr::Word]) -> String {
 /// Live mode: the audio fed in 320 ms pieces as from a microphone; the session's committed words.
 fn transcribe_live(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, String> {
     let langs: Vec<&str> = a.lang.split(',').collect();
-    // the session's VAD: TEN through the host hook, or none (all speech)
+    // the session's VAD: earshot through the host hook, or none (all speech)
     let vad: Option<Box<dyn FnMut(&[f32]) -> f32>> = match a.vad.as_str() {
-        "ten" => {
-            let mut t = ten::Stream::new()?;
-            Some(Box::new(move |x: &[f32]| t.chunk(x)))
+        "earshot" => {
+            let mut v = vad::Stream::new();
+            Some(Box::new(move |x: &[f32]| v.chunk(x)))
         }
         _ => None,
     };
@@ -108,8 +108,8 @@ fn transcribe(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, St
     }
     let langs: Vec<&str> = a.lang.split(',').collect();
     let t = match a.vad.as_str() {
-        "ten" => {
-            let marks = ten::speech_frames(audio, FRAME)?;
+        "earshot" => {
+            let marks = vad::speech_frames(audio, FRAME);
             tinyasr::Transcription::with_speech(m, audio, &marks, &langs, a.beam)
         }
         _ => tinyasr::Transcription::with_speech(m, audio, &vec![true; audio.len().div_ceil(FRAME)], &langs, a.beam),

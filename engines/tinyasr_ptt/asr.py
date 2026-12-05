@@ -1,4 +1,4 @@
-"""tinyasr live sessions with TEN VAD through tinyasr.dll (engines/tinyasr-dll: its own ptt_* C API) via ctypes."""
+"""tinyasr live sessions with earshot VAD through tinyasr.dll (engines/tinyasr-dll: its own ptt_* C API) via ctypes."""
 import ctypes
 from pathlib import Path
 
@@ -38,7 +38,7 @@ class Session:
         self.m = m
         self.ptr = m.lib.ptt_session_new(m.ptr, lang.encode(), beam)
         if not self.ptr:
-            raise RuntimeError("ptt_session_new failed (TEN VAD did not start?)")
+            raise RuntimeError("ptt_session_new failed")
         self.text = ""
         self.sure = ""  # leading part of text: final words and the full-context re-decode of the open sentence
 

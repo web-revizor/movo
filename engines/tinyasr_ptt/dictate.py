@@ -54,12 +54,12 @@ DEFAULTS = {
     "beep": False,
     "overlay": True,
     "overlay_position": "bottom-center",
-    "auto_gain": False,
+    "auto_gain": True,  # the earshot VAD misses quiet speech without it
     "overlay_theme": "auto",
     "tray": False,
     "mic_only_recording": False,
 }
-VERSION = "1.0.3"
+VERSION = "1.1.0"
 ICONS = HERE / "icons"
 MUTEX = r"Local\tinyasr-ptt"
 SR = 16000

@@ -14,9 +14,6 @@ target-portable/
 # upstream tinyasr clone (commit and local patch: README, vendor/tinyasr-external-vad.patch)
 vendor/tinyasr/
 
-# TEN VAD binaries: its license conditions do not fit GPL-3 redistribution (README, "Setup")
-vendor/ten-vad/
-
 # recordings and their expected texts: private voice messages
 samples/
 
