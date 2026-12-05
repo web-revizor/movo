@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/input", "crates/app", "engines/tinyasr-cli", "engines/tinyasr-dll"]
+members = ["crates/engine", "crates/input", "crates/audio", "crates/app", "engines/tinyasr-cli", "engines/tinyasr-dll"]
 exclude = ["spikes", "vendor"]
 
 [workspace.package]
