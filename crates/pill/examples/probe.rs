@@ -1,0 +1,138 @@
+//! Live check of the pill window, without the user's mouse or focus: runs it through recording (text, level),
+//! processing, success and a failure, and reports as PASS / FAIL lines: window styles, left out of capture, placed and
+//! sized for the screen with the cursor, clicks through outside the buttons, posted clicks reach stop and cancel, the
+//! foreground window never changes, hidden after each result. The pill shows for about 7 s at its usual place.
+//!
+//! cargo run --release -p pill --example probe
+#![windows_subsystem = "console"]
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+use std::time::Duration;
+
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::w;
+
+struct Probe {
+    fails: Vec<String>,
+}
+
+impl Probe {
+    fn check(&mut self, ok: bool, what: &str) {
+        println!("{} {what}", if ok { "PASS" } else { "FAIL" });
+        if !ok {
+            self.fails.push(what.into());
+        }
+    }
+}
+
+fn pill_hwnd() -> HWND {
+    // SAFETY: plain query.
+    unsafe { FindWindowW(None, w!("tinyasr-pill")) }.unwrap_or_default()
+}
+
+fn visible(h: HWND) -> bool {
+    // SAFETY: plain query.
+    unsafe { IsWindowVisible(h) }.as_bool()
+}
+
+fn main() {
+    pill::select_backend().unwrap();
+    let stops = Rc::new(Cell::new(0));
+    let cancels = Rc::new(Cell::new(0));
+    let (s2, c2) = (stops.clone(), cancels.clone());
+    let level = Rc::new(Cell::new(0.0f32));
+    let l2 = level.clone();
+    let p = pill::Pill::start(Box::new(move || l2.get()), "bottom-center", "auto", move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    // SAFETY: plain query.
+    let fg = unsafe { GetForegroundWindow() };
+    let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
+    let words = "Спочатку вони додали просто перемикач у самій програмі щоб можна було обрати ліміт токенів і ще трохи слів щоб текст перейшов на четвертий рядок і прокрутився вгору".split(' ').collect::<Vec<_>>();
+    let step = Rc::new(Cell::new(0usize));
+    let timer = slint::Timer::default();
+    let (pr, st, lv) = (probe.clone(), step.clone(), level.clone());
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let i = st.get();
+        st.set(i + 1);
+        let t = i as f64 / 10.0;
+        let mut pr = pr.borrow_mut();
+        let h = pill_hwnd();
+        // SAFETY: plain query.
+        if unsafe { GetForegroundWindow() } != fg && i > 0 && !pr.fails.iter().any(|f| f.starts_with("foreground")) {
+            pr.check(false, "foreground window unchanged");
+        }
+        match i {
+            3 => p.recording(),
+            4..=30 => {
+                lv.set(0.02 + 0.05 * ((t * 7.0).sin().abs() as f32));
+                let n = ((i - 4) * words.len() / 26).min(words.len());
+                p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
+                if i == 20 {
+                    let mut wr = RECT::default();
+                    let mut a = 0u32;
+                    let mut cur = POINT::default();
+                    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+                    let (mut dx, mut dy) = (96, 96);
+                    // SAFETY: plain queries on our own window and the screen.
+                    let ex = unsafe {
+                        let _ = GetWindowRect(h, &mut wr);
+                        let _ = GetWindowDisplayAffinity(h, &mut a);
+                        let _ = GetCursorPos(&mut cur);
+                        let mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
+                        let _ = GetMonitorInfoW(mon, &mut mi);
+                        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+                        GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
+                    };
+                    let scale = dx as f32 / 96.0;
+                    pr.check(visible(h), "shown while recording");
+                    pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
+                    let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
+                    pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
+                    let (px, py) = pill::place(mi.rcWork, scale, "bottom-center");
+                    pr.check((wr.left, wr.top) == (px, py), &format!("placed at {px},{py} on the cursor's screen (is {},{})", wr.left, wr.top));
+                    let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);
+                    pr.check((w - (480.0 * scale) as i32).abs() <= 2 && (hh - (137.0 * scale) as i32).abs() <= 2, &format!("sized 480×137 logical at {scale} ({w}×{hh})"));
+                    // the middle of the text area: clicks go to the window below
+                    let mid = POINT { x: wr.left + w / 2, y: wr.top + (100.0 * scale) as i32 };
+                    // SAFETY: plain query.
+                    pr.check(unsafe { WindowFromPoint(mid) } != h, "clicks pass through the text area");
+                    // posted clicks on the buttons (client coordinates)
+                    let at = |x: f32| LPARAM((((31.0 * scale) as isize) << 16) | ((x * scale) as isize & 0xffff));
+                    for x in [452.0, 420.0] {
+                        // stop, then cancel (button centres)
+                        let lp = at(x);
+                        // SAFETY: messages to our own window.
+                        unsafe {
+                            let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), lp);
+                            let _ = PostMessageW(Some(h), WM_LBUTTONDOWN, WPARAM(1), lp);
+                            let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), lp);
+                        }
+                    }
+                }
+            }
+            31 => p.processing(),
+            45 => p.success(),
+            47 => pr.check(visible(h), "success shown"),
+            53 => pr.check(!visible(h), "hidden after success (0.4 s + slide)"),
+            55 => p.failure("Нічого не почуто"),
+            60 => pr.check(visible(h), "failure shown without a recording"),
+            68 => pr.check(!visible(h), "hidden after failure (0.8 s + slide)"),
+            69 => {
+                drop(pr);
+                let mut pr = probe.borrow_mut();
+                pr.check(stops.get() == 1, &format!("stop button click reached ({})", stops.get()));
+                pr.check(cancels.get() == 1, &format!("cancel button click reached ({})", cancels.get()));
+                if !pr.fails.iter().any(|f| f.starts_with("foreground")) {
+                    println!("PASS foreground window unchanged");
+                }
+                println!("{}", if pr.fails.is_empty() { "all passed".to_string() } else { format!("FAILED: {:?}", pr.fails) });
+                std::process::exit(if pr.fails.is_empty() { 0 } else { 1 });
+            }
+            _ => {}
+        }
+    });
+    pill::run().unwrap();
+}

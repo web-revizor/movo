@@ -17,6 +17,7 @@ use crate::recognizer::{Job, Recognizer};
 use crate::settings::Settings;
 use crate::tray::{Icon, Item, Tray};
 use crate::win;
+use pill::{Pill, PillHandle};
 
 enum Event {
     Input(Input, f64),
@@ -42,6 +43,7 @@ struct Live {
     rec: Recognizer,
     listener: Option<Listener>,
     tray: Tray,
+    pill: Option<PillHandle>,
     cancel: Arc<AtomicBool>,
     recording: bool,
 }
@@ -95,9 +97,19 @@ impl Parts for Live {
     }
 
     fn show(&mut self, s: Show) {
-        // the pill comes later; until then a failure shows in the tray tooltip
-        if let Show::Failure(m) = s {
-            self.tray.set(Icon::Idle, &format!("{} — {m}", tip(&self.s)));
+        let Some(p) = &self.pill else {
+            // no pill: a failure shows in the tray tooltip
+            if let Show::Failure(m) = s {
+                self.tray.set(Icon::Idle, &format!("{} — {m}", tip(&self.s)));
+            }
+            return;
+        };
+        match s {
+            Show::Recording => p.recording(),
+            Show::Processing => p.processing(),
+            Show::Success => p.success(),
+            Show::Failure(m) => p.failure(&m),
+            Show::Cancelled => p.cancelled(),
         }
     }
 }
@@ -156,13 +168,71 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
         let _ = run_value.refresh(&cmd);
     }
 
+    pill::select_backend()?;
     let (tx, rx) = channel::<Event>();
+    let feed = Arc::new(Feed::default());
+    let pill = if s.overlay {
+        let (f, stop, cancel) = (feed.clone(), tx.clone(), tx.clone());
+        Some(Pill::start(
+            Box::new(move || f.level()),
+            &s.overlay_position,
+            &s.overlay_theme,
+            move || {
+                let _ = stop.send(Event::Input(Input::Stop, now()));
+            },
+            move || {
+                let _ = cancel.send(Event::Input(Input::Cancel, now()));
+            },
+        )?)
+    } else {
+        None
+    };
+    let failed: Arc<Mutex<Option<String>>> = Arc::default();
+    let (fail, exe2, path2) = (failed.clone(), exe.to_path_buf(), settings_path.to_path_buf());
+    let control = std::thread::Builder::new()
+        .name("control".into())
+        .spawn(move || {
+            if let Err(e) = control(s, dir, feed, pill, tx, rx, &exe2, &path2, run_value, cmd)
+                && let Ok(mut f) = fail.lock()
+            {
+                *f = Some(e);
+            }
+            pill::quit();
+        })
+        .map_err(|e| e.to_string())?;
+    pill::run()?;
+    let _ = control.join();
+    match failed.lock().ok().and_then(|mut f| f.take()) {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// Everything but the pill, on its own thread; returns when the user chooses Вийти.
+#[allow(clippy::too_many_arguments)]
+fn control(
+    s: Settings,
+    dir: PathBuf,
+    feed: Arc<Feed>,
+    pill: Option<PillHandle>,
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
+    exe: &Path,
+    settings_path: &Path,
+    run_value: RunValue,
+    cmd: String,
+) -> Result<(), String> {
     let done = Mutex::new(tx.clone());
+    let p2 = pill.clone();
     let rec = Recognizer::start(
         &s.model_path(&dir),
         s.threads,
         &s.langs(),
-        Box::new(|_, _| {}),
+        Box::new(move |sure, draft| {
+            if let Some(p) = &p2 {
+                p.text(sure, draft);
+            }
+        }),
         Box::new(move |o| {
             if let Ok(t) = done.lock() {
                 let _ = t.send(Event::Done(o));
@@ -170,7 +240,6 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
         }),
     )?;
 
-    let feed = Arc::new(Feed::default());
     let opened = Arc::new(Mutex::new(None));
     let (f, o, name) = (feed.clone(), opened.clone(), s.input_device.clone());
     let mic = Mic::new(
@@ -206,7 +275,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     let listener = listen(&s, &tx)?;
     let rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, rec, listener: Some(listener), tray, cancel: Arc::new(AtomicBool::new(false)), recording: false },
+        Live { s, feed, mic, opened, rec, listener: Some(listener), tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {

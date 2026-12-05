@@ -9,6 +9,7 @@ publish.workspace = true
 engine = { path = "../engine" }
 input = { path = "../input" }
 audio = { path = "../audio" }
+pill = { path = "../pill" }
 serde_json = { version = "=1.0.145", features = ["preserve_order"] }
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
@@ -20,3 +21,4 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+

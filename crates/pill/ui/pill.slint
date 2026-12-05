@@ -1,0 +1,241 @@
+// The recording pill. Every value is computed by the program each frame (crates/app/src/pill/scene.rs); this file
+// only draws it. Sizes in logical pixels, as in scene.rs.
+
+export struct WordItem {
+    text: string,
+    x: length,
+    y: length,
+    color: color,
+}
+
+export component PillWindow inherits Window {
+    title: "tinyasr-pill";
+    no-frame: true;
+    width: 480px;
+    height: 137px;
+    background: root.bg;
+
+    in property <color> bg;
+    in property <image> glass;
+    in property <length> glass-y;
+    in property <bool> show-glass;
+
+    in property <length> ring1-r;
+    in property <color> ring1;
+    in property <length> ring2-r;
+    in property <color> ring2;
+    in property <length> dot-r;
+    in property <color> dot;
+
+    in property <string> state-text;
+    in property <color> state-color;
+    in property <string> timer;
+    in property <color> timer-color;
+
+    in property <[length]> bars: [];
+    in property <color> bar-color;
+
+    in property <bool> buttons;
+    in property <color> stop-color: #e24b4a;
+    in property <color> stop-hover: #f0605f;
+    in property <color> cancel-color;
+    in property <color> cancel-sign;
+
+    // 0: none, 1: spinner, 2: sign (tick / cross on a disc)
+    in property <int> mark;
+    in property <string> spin-arc;
+    in property <color> spin-track;
+    in property <color> accent;
+    in property <float> disc;
+    in property <string> sign;
+    in property <color> mark-color;
+
+    in property <[WordItem]> words: [];
+    in property <length> font-px: 16px;
+    in property <length> state-font-px: 13px;
+
+    out property <length> stop-x: stop.absolute-position.x;
+    out property <length> stop-y: stop.absolute-position.y;
+    out property <length> cancel-x: cancel.absolute-position.x;
+    out property <length> cancel-y: cancel.absolute-position.y;
+    callback stop-clicked();
+    callback cancel-clicked();
+
+    property <length> pad: 16px;
+    property <length> header: 30px;
+    property <length> cy: pad + header / 2;
+    property <length> dx: pad + 6px;
+    property <length> button: 24px;
+    property <length> button-gap: 8px;
+    property <length> mark-x: root.width - pad - button;
+
+    default-font-family: "Segoe UI";
+
+    if root.show-glass: Image {
+        x: 0;
+        y: root.glass-y;
+        width: root.width;
+        height: root.height;
+        source: root.glass;
+        image-fit: fill;
+    }
+
+    // rings from the dot while listening, then the dot
+    Rectangle {
+        x: dx - root.ring1-r; y: cy - root.ring1-r;
+        width: root.ring1-r * 2; height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: root.ring1;
+    }
+    Rectangle {
+        x: dx - root.ring2-r; y: cy - root.ring2-r;
+        width: root.ring2-r * 2; height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: root.ring2;
+    }
+    Rectangle {
+        x: dx - root.dot-r; y: cy - root.dot-r;
+        width: root.dot-r * 2; height: self.width;
+        border-radius: self.width / 2;
+        background: root.dot;
+    }
+
+    state := Text {
+        x: pad + 22px;
+        y: cy - self.height / 2;
+        text: root.state-text;
+        color: root.state-color;
+        font-size: root.state-font-px;
+    }
+    Text {
+        x: state.x + state.width + 10px;
+        y: cy - self.height / 2;
+        text: root.timer;
+        color: root.timer-color;
+        font-size: root.state-font-px;
+    }
+
+    // level wave, newest bar on the right, left of the buttons' place
+    for h[i] in root.bars: Rectangle {
+        x: root.width - pad - 16 * 6px - button - 10px - button - button-gap + i * 6px;
+        y: cy - h / 2;
+        width: 3px;
+        height: h;
+        border-radius: 1.5px;
+        background: root.bar-color;
+    }
+
+    cancel := Rectangle {
+        x: mark-x - button - button-gap;
+        y: cy - button / 2;
+        width: button;
+        height: button;
+        border-radius: button / 2;
+        visible: root.buttons;
+        background: cancel-ta.has-hover ? root.cancel-color.with-alpha(0.45) : root.cancel-color.with-alpha(0.25);
+        animate background { duration: 120ms; }
+        Path {
+            width: button;
+            height: button;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M 8.5 8.5 L 15.5 15.5 M 8.5 15.5 L 15.5 8.5";
+            stroke: root.cancel-sign;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
+        cancel-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cancel-clicked(); }
+        }
+    }
+
+    stop := Rectangle {
+        x: mark-x;
+        y: cy - button / 2;
+        width: button;
+        height: button;
+        border-radius: button / 2;
+        visible: root.buttons;
+        background: stop-ta.has-hover ? root.stop-hover : root.stop-color;
+        animate background { duration: 120ms; }
+        Rectangle {
+            width: button * 0.36;
+            height: self.width;
+            border-radius: 1.5px;
+            background: white;
+        }
+        stop-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.stop-clicked(); }
+        }
+    }
+
+    if root.mark == 1: Rectangle {
+        x: mark-x;
+        y: cy - button / 2;
+        width: button;
+        height: button;
+        Rectangle {
+            x: 3px; y: 3px;
+            width: button - 6px; height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2.5px;
+            border-color: root.spin-track;
+        }
+        Path {
+            width: button;
+            height: button;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.spin-arc;
+            stroke: root.accent;
+            stroke-width: 2.5px;
+            stroke-line-cap: round;
+        }
+    }
+
+    if root.mark == 2: Rectangle {
+        x: mark-x;
+        y: cy - button / 2;
+        width: button;
+        height: button;
+        Rectangle {
+            x: (button - self.width) / 2;
+            y: (button - self.height) / 2;
+            width: button * root.disc;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.mark-color;
+        }
+        Path {
+            width: button;
+            height: button;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.sign;
+            stroke: white;
+            stroke-width: 2.5px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+    }
+
+    // the text heard so far; lines scrolled out of view are cut off at the area's edges
+    Rectangle {
+        x: pad;
+        y: pad + header + 6px;
+        width: root.width - 2 * pad;
+        height: 3 * 23px;
+        clip: true;
+        for w in root.words: Text {
+            x: w.x;
+            y: w.y;
+            text: w.text;
+            color: w.color;
+            font-size: root.font-px;
+        }
+    }
+}
