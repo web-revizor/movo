@@ -27,6 +27,8 @@ pub type OnDone = Box<dyn Fn(Outcome) + Send>;
 
 pub struct Recognizer {
     jobs: Sender<Job>,
+    /// the languages the model knows
+    pub langs: Vec<String>,
 }
 
 impl Recognizer {
@@ -36,6 +38,7 @@ impl Recognizer {
         let m = Models::load(&bytes, threads).map_err(|e| format!("Модель {} не підходить: {e}", model.display()))?;
         drop(bytes);
         let known = m.langs();
+        let model_langs = known.clone();
         if let Some(l) = langs.iter().find(|l| !known.iter().any(|k| k == *l)) {
             return Err(format!("Модель не знає мови «{l}»; є: {}", known.join(", ")));
         }
@@ -54,7 +57,7 @@ impl Recognizer {
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Recognizer { jobs })
+        Ok(Recognizer { jobs, langs: model_langs })
     }
 
     pub fn submit(&self, job: Job) {

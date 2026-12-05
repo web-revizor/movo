@@ -15,16 +15,24 @@ use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
 use crate::settings::Settings;
+use crate::settings_form::{self, Lists};
 use crate::tray::{Icon, Item, Tray};
 use crate::win;
+use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
+use settings_window::{Form, Hooks};
 
 enum Event {
     Input(Input, f64),
     Done(Outcome),
     Menu(usize),
-    /// the learning window closed
-    Learned,
+    /// Зберегти in the settings window, with the lists its choices point into
+    Save(Form, Lists),
+    /// the settings window asks to listen for a new button
+    LearnStart,
+    LearnCancel,
+    /// listening ended: the new button, none, or why it failed
+    Learned(Result<Option<Trigger>, String>),
 }
 
 fn now() -> f64 {
@@ -32,7 +40,7 @@ fn now() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-const MENU: [&str; 5] = ["Змінити кнопку…", "Звук запису", "Мікрофон лише під час запису", "Запускати з Windows", "Вийти"];
+const MENU: [&str; 3] = ["Налаштування…", "Змінити кнопку…", "Вийти"];
 
 struct Live {
     s: Settings,
@@ -40,6 +48,8 @@ struct Live {
     mic: Mic<device::Stream>,
     /// the device id the open stream uses
     opened: Arc<Mutex<Option<String>>>,
+    /// the microphone the stream opens (None: the Windows default)
+    device_name: Arc<Mutex<Option<String>>>,
     rec: Recognizer,
     listener: Option<Listener>,
     tray: Tray,
@@ -97,7 +107,7 @@ impl Parts for Live {
     }
 
     fn show(&mut self, s: Show) {
-        let Some(p) = &self.pill else {
+        let Some(p) = self.pill.as_ref().filter(|_| self.s.overlay) else {
             // no pill: a failure shows in the tray tooltip
             if let Show::Failure(m) = s {
                 self.tray.set(Icon::Idle, &format!("{} — {m}", tip(&self.s)));
@@ -137,13 +147,8 @@ fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
     Ok(l)
 }
 
-/// Runs the learning window and waits for it.
-fn learn_button(exe: &Path) {
-    let _ = std::process::Command::new(exe).arg("--learn").status();
-}
-
 pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
-    if !win::single_instance() {
+    if !win::single_instance(settings_path) {
         return Err("Диктування вже запущене (значок у треї). Спершу закрий його: правий клік → Вийти.".into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
@@ -153,13 +158,6 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     }
     if !settings_path.exists() {
         s.save(settings_path)?;
-    }
-    if s.trigger.is_empty() {
-        learn_button(exe);
-        s = Settings::load(settings_path).0;
-        if s.trigger.is_empty() {
-            return Ok(()); // the learning window was closed: nothing to listen for
-        }
     }
     let run_value = RunValue::real();
     let cmd = autostart::command_for(exe);
@@ -172,7 +170,8 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     let (tx, rx) = channel::<Event>();
     let close_tx = tx.clone();
     let feed = Arc::new(Feed::default());
-    let pill = if s.overlay {
+    // made even with the pill off: switched on in the settings, it shows without a restart
+    let pill = {
         let (f, stop, cancel) = (feed.clone(), tx.clone(), tx.clone());
         Some(Pill::start(
             Box::new(move || f.level()),
@@ -185,8 +184,6 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
                 let _ = cancel.send(Event::Input(Input::Cancel, now()));
             },
         )?)
-    } else {
-        None
     };
     let failed: Arc<Mutex<Option<String>>> = Arc::default();
     let (fail, exe2, path2) = (failed.clone(), exe.to_path_buf(), settings_path.to_path_buf());
@@ -220,7 +217,7 @@ fn control(
     pill: Option<PillHandle>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
-    exe: &Path,
+    _exe: &Path,
     settings_path: &Path,
     run_value: RunValue,
     cmd: String,
@@ -244,10 +241,12 @@ fn control(
     )?;
 
     let opened = Arc::new(Mutex::new(None));
-    let (f, o, name) = (feed.clone(), opened.clone(), s.input_device.clone());
+    let device_name = Arc::new(Mutex::new(s.input_device.clone()));
+    let (f, o, name) = (feed.clone(), opened.clone(), device_name.clone());
     let mic = Mic::new(
         Box::new(move || {
-            let (stream, id) = device::open(name.as_deref(), f.clone())?;
+            let n = name.lock().map(|g| g.clone()).unwrap_or_default();
+            let (stream, id) = device::open(n.as_deref(), f.clone())?;
             if let Ok(mut g) = o.lock() {
                 *g = id;
             }
@@ -256,14 +255,7 @@ fn control(
         s.mic_only_recording,
     );
 
-    let shared = Arc::new(Mutex::new((s.beep, s.mic_only_recording)));
-    let sh = shared.clone();
-    let (rv, c) = (RunValue::real(), cmd.clone());
-    let items = Box::new(move || {
-        let (beep, mic_only) = sh.lock().map(|g| *g).unwrap_or_default();
-        let checks = [false, beep, mic_only, rv.is_on(&c), false];
-        MENU.iter().zip(checks).map(|(l, checked)| Item { label: l.to_string(), checked }).collect()
-    });
+    let items = Box::new(|| MENU.iter().map(|l| Item { label: l.to_string(), checked: false }).collect());
     let menu_tx = Mutex::new(tx.clone());
     let tray = Tray::start(
         Icon::Idle,
@@ -275,80 +267,168 @@ fn control(
             }
         }),
     )?;
-    let listener = listen(&s, &tx)?;
+    // no button yet (first start): the settings window opens to learn one
+    let listener = if s.trigger.is_empty() { None } else { Some(listen(&s, &tx)?) };
     let rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
+    let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, rec, listener: Some(listener), tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
         c.parts.show(Show::Failure(format!("Мікрофон не відкрився: {e}")));
     }
-    events(&mut c, rx, tx, exe, settings_path, &shared, &run_value, &cmd);
+    if first {
+        open_settings(&c, &run_value, &cmd, &tx, true);
+    }
+    events(&mut c, rx, tx, settings_path, &run_value, &cmd);
+    pill::on_ui(settings_window::close);
     c.parts.listener = None;
     c.parts.mic.close();
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, exe: &Path, path: &Path, shared: &Mutex<(bool, bool)>, rv: &RunValue, cmd: &str) {
-    let learning = Arc::new(AtomicBool::new(false));
+/// Opens the settings window (or brings the open one to the front) on the UI thread.
+fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Event>, learn_now: bool) {
+    let (form, lists) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
+    let tx = tx.clone();
+    pill::on_ui(move || {
+        let (a, b, d) = (tx.clone(), tx.clone(), tx);
+        let hooks = Hooks {
+            // the lists travel with this window's hooks: an open window keeps its own
+            save: Box::new(move |f| {
+                let _ = a.send(Event::Save(f, lists.clone()));
+            }),
+            learn: Box::new(move || {
+                let _ = b.send(Event::LearnStart);
+            }),
+            learn_cancel: Box::new(move || {
+                let _ = d.send(Event::LearnCancel);
+            }),
+        };
+        if let Err(e) = settings_window::open(form, hooks, learn_now) {
+            win::error_box(&e);
+        }
+    });
+}
+
+/// What the settings window shows while listening for a new button.
+fn learn_text(line: &LearnLine) -> Option<String> {
+    match line {
+        LearnLine::Event(_) | LearnLine::Step(LearnEvent::Done(_)) => None,
+        LearnLine::Step(LearnEvent::TooMany(n)) => Some(format!("{n} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)")),
+        LearnLine::Step(LearnEvent::Typing(p)) => {
+            Some(format!("{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win", input::trigger::part_label(*p)))
+        }
+        LearnLine::Step(LearnEvent::Candidate { trigger, .. }) => Some(format!("{} — натисніть ще раз, щоб підтвердити", trigger.describe())),
+    }
+}
+
+/// The settings now in force for everything running.
+fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
+    let old = std::mem::replace(&mut c.parts.s, new);
+    let s = c.parts.s.clone();
+    c.rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
+    if !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
+        c.parts.listener = None; // the old hooks go first
+        match listen(&s, tx) {
+            Ok(l) => c.parts.listener = Some(l),
+            Err(e) => win::error_box(&e),
+        }
+    }
+    let rec = c.parts.recording;
+    if s.input_device != old.input_device {
+        if let Ok(mut g) = c.parts.device_name.lock() {
+            *g = s.input_device.clone();
+        }
+        if c.parts.mic.is_open() {
+            let _ = c.parts.mic.reopen(rec);
+            c.parts.feed.clear_preroll();
+        }
+    }
+    if s.mic_only_recording != old.mic_only_recording {
+        c.parts.mic.only_recording = s.mic_only_recording;
+        let _ = c.parts.mic.sync(rec);
+        if !c.parts.mic.is_open() {
+            c.parts.feed.clear_preroll(); // audio from before the switch must not start the next recording
+        }
+    }
+    if let Some(p) = &c.parts.pill {
+        p.configure(&s.overlay_position, &s.overlay_theme);
+    }
+    if !rec {
+        c.parts.tray.set(Icon::Idle, &tip(&s));
+    }
+}
+
+fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str) {
+    // set while listening for a new button: stops it
+    let mut learning: Option<Arc<AtomicBool>> = None;
     for ev in rx {
         match ev {
             Event::Input(i, t) => {
-                if !learning.load(Ordering::SeqCst) {
+                if learning.is_none() {
                     c.input(i, t);
                 }
             }
             Event::Done(o) => c.done(o),
-            Event::Menu(0) => {
-                if !c.is_idle() || learning.swap(true, Ordering::SeqCst) {
+            Event::Menu(i @ (0 | 1)) => open_settings(c, rv, cmd, &tx, i == 1),
+            Event::Menu(_) => break,
+            Event::LearnStart => {
+                if learning.is_some() {
+                    continue;
+                }
+                if !c.is_idle() {
+                    pill::on_ui(|| settings_window::learned(None)); // not in the middle of a recording
                     continue;
                 }
                 c.parts.listener = None; // the old button must not start a recording while a new one is learned
-                let (exe, tx) = (exe.to_path_buf(), tx.clone());
+                let stop = Arc::new(AtomicBool::new(false));
+                learning = Some(stop.clone());
+                let tx = tx.clone();
                 std::thread::spawn(move || {
-                    learn_button(&exe);
-                    let _ = tx.send(Event::Learned);
+                    let r = input::learn(2, None, &stop, |line| {
+                        if let Some(t) = learn_text(line) {
+                            pill::on_ui(move || settings_window::learn_text(&t));
+                        }
+                    });
+                    let _ = tx.send(Event::Learned(r));
                 });
             }
-            Event::Learned => {
-                learning.store(false, Ordering::SeqCst);
-                let s = Settings::load(path).0;
-                c.parts.s.trigger = s.trigger;
-                match listen(&c.parts.s, &tx) {
-                    Ok(l) => c.parts.listener = Some(l),
-                    Err(e) => win::error_box(&e),
-                }
-                let t = tip(&c.parts.s);
-                c.parts.tray.set(Icon::Idle, &t);
-            }
-            Event::Menu(1) => {
-                let on = !c.parts.s.beep;
-                c.parts.s.beep = on;
-                save_one(path, |s| s.beep = on);
-            }
-            Event::Menu(2) => {
-                let on = !c.parts.s.mic_only_recording;
-                c.parts.s.mic_only_recording = on;
-                save_one(path, |s| s.mic_only_recording = on);
-                c.parts.mic.only_recording = on;
-                let rec = c.parts.recording;
-                let _ = c.parts.mic.sync(rec);
-                if !c.parts.mic.is_open() {
-                    c.parts.feed.clear_preroll(); // audio from before the switch must not start the next recording
+            Event::LearnCancel => {
+                if let Some(stop) = &learning {
+                    stop.store(true, Ordering::SeqCst);
                 }
             }
-            Event::Menu(3) => {
-                let r = if rv.is_on(cmd) { rv.disable(cmd) } else { rv.enable(cmd) };
-                if let Err(e) = r {
-                    win::error_box(&e);
+            Event::Learned(r) => {
+                learning = None;
+                if !c.parts.s.trigger.is_empty() {
+                    match listen(&c.parts.s, &tx) {
+                        Ok(l) => c.parts.listener = Some(l),
+                        Err(e) => win::error_box(&e),
+                    }
                 }
+                let button = match r {
+                    Ok(t) => t.map(|t| (t.to_string(), t.describe())),
+                    Err(e) => {
+                        win::error_box(&e);
+                        None
+                    }
+                };
+                pill::on_ui(move || settings_window::learned(button));
             }
-            Event::Menu(_) => break,
-        }
-        if let Ok(mut g) = shared.lock() {
-            *g = (c.parts.s.beep, c.parts.s.mic_only_recording);
+            Event::Save(f, lists) => {
+                let mut new = c.parts.s.clone();
+                settings_form::apply(&f, &lists, &mut new);
+                save_one(path, |s| settings_form::apply(&f, &lists, s));
+                if f.autostart != rv.is_on(cmd) {
+                    let r = if f.autostart { rv.enable(cmd) } else { rv.disable(cmd) };
+                    if let Err(e) = r {
+                        win::error_box(&e);
+                    }
+                }
+                apply_live(c, new, &tx);
+            }
         }
     }
 }

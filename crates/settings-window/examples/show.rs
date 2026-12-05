@@ -1,0 +1,142 @@
+//! Shows the settings window with sample values.
+//!
+//! cargo run --release -p settings-window --example show                 the window to click through
+//! cargo run --release -p settings-window --example show -- --check <folder>
+//!   goes through every section, learning and Зберегти by itself, reports PASS / FAIL lines and saves each state as
+//!   <name>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
+#![windows_subsystem = "console"]
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use settings_window::{Form, Hooks};
+
+fn sample() -> Form {
+    Form {
+        trigger: "mouse:x2".into(),
+        trigger_label: "Миша X2".into(),
+        esc_cancels: true,
+        langs: vec!["Українська".into(), "Англійська".into(), "Українська й англійська".into()],
+        lang: 0,
+        trailing_space: true,
+        auto_gain: true,
+        devices: vec!["Як у Windows".into(), "Гарнітура (USB)".into()],
+        device: 0,
+        mic_only: true,
+        beep: false,
+        overlay: true,
+        position: 4,
+        theme: 0,
+        autostart: true,
+    }
+}
+
+fn main() {
+    let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
+    let quiet = check.is_some();
+    // the check never takes the focus from whoever uses the computer: off screen, not activated
+    slint::BackendSelector::new()
+        .renderer_name("software".into())
+        .with_winit_window_attributes_hook(move |a| if quiet { a.with_active(false).with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(-32000, -32000)) } else { a })
+        .select()
+        .unwrap();
+    let saved: Rc<RefCell<Vec<Form>>> = Rc::default();
+    let learns = Rc::new(RefCell::new((0, 0)));
+    let (s2, l2, l3) = (saved.clone(), learns.clone(), learns.clone());
+    let interactive = check.is_none();
+    settings_window::open(
+        sample(),
+        Hooks {
+            save: Box::new(move |f| {
+                println!("saved: {f:?}");
+                s2.borrow_mut().push(f);
+            }),
+            learn: Box::new(move || {
+                l2.borrow_mut().0 += 1;
+                if interactive {
+                    // a stand-in for the real listening: a button "pressed" after 2 s
+                    slint::Timer::single_shot(Duration::from_millis(1200), || settings_window::learn_text("Миша X1 — натисніть ще раз, щоб підтвердити"));
+                    slint::Timer::single_shot(Duration::from_secs(3), || settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into()))));
+                }
+            }),
+            learn_cancel: Box::new(move || l3.borrow_mut().1 += 1),
+        },
+        false,
+    )
+    .unwrap();
+    let Some(dir) = check else {
+        slint::run_event_loop_until_quit().unwrap();
+        return;
+    };
+    let shot = move |name: &str| {
+        if let Some((w, h, px)) = settings_window::snapshot() {
+            let mut b = w.to_le_bytes().to_vec();
+            b.extend(h.to_le_bytes());
+            b.extend(px);
+            let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
+        }
+    };
+    let fails = Rc::new(RefCell::new(Vec::<String>::new()));
+    let ok = {
+        let fails = fails.clone();
+        move |good: bool, what: &str| {
+            println!("{} {what}", if good { "PASS" } else { "FAIL" });
+            if !good {
+                fails.borrow_mut().push(what.into());
+            }
+        }
+    };
+    let step = Rc::new(RefCell::new(0));
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(300), move || {
+        let i = *step.borrow();
+        *step.borrow_mut() += 1;
+        use settings_window::with_window as w;
+        if (0..=4).contains(&i) {
+            w(|ui| ui.set_page(i));
+        }
+        match i {
+            1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),
+            6 => {
+                w(|ui| ui.set_page(0));
+                ok(w(|ui| !ui.get_changed()) == Some(true), "nothing changed yet: Зберегти is off");
+                w(|ui| ui.invoke_learn());
+                settings_window::learn_text("Миша X1 — натисніть ще раз, щоб підтвердити");
+            }
+            8 => {
+                shot("button-learning");
+                ok(learns.borrow().0 == 1, "Змінити… asks the program to listen");
+                settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into())));
+            }
+            9 => {
+                ok(w(|ui| ui.get_trigger_label() == "Миша X1" && ui.get_changed() && !ui.get_learning()) == Some(true), "the new button shows, Зберегти is on");
+                w(|ui| {
+                    ui.set_beep(true);
+                    ui.set_position(2);
+                    ui.invoke_save();
+                });
+            }
+            10 => {
+                let s = saved.borrow();
+                let f = s.first();
+                ok(s.len() == 1, "Зберегти gives the values back once");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(!settings_window::is_open(), "the window closed after Зберегти");
+                settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}) }, true).unwrap();
+            }
+            11 => {
+                ok(w(|ui| ui.get_learning()) == Some(true), "opened for a new button: learning starts by itself");
+                settings_window::close();
+            }
+            12 => {
+                ok(!settings_window::is_open(), "closed");
+                let f = fails.borrow();
+                println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
+                std::process::exit(if f.is_empty() { 0 } else { 1 });
+            }
+            _ => {}
+        }
+    });
+    slint::run_event_loop_until_quit().unwrap();
+}

@@ -1,0 +1,432 @@
+// The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
+// program (crates/settings-window/src/lib.rs); this file only draws them.
+
+import { Switch, ComboBox, Button, Palette } from "std-widgets.slint";
+
+component Icon inherits Path {
+    width: 18px;
+    height: 18px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: Palette.foreground;
+    stroke-width: 1.6px;
+    fill: transparent;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> selected;
+    callback clicked();
+    height: 36px;
+    border-radius: 6px;
+    background: selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    animate background { duration: 120ms; }
+    // the selected section's mark
+    Rectangle {
+        x: 0;
+        width: 3px;
+        height: root.selected ? 16px : 0;
+        border-radius: 1.5px;
+        background: Palette.accent-background;
+        animate height { duration: 150ms; easing: ease-out; }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 10px;
+        alignment: start;
+        cross-axis-alignment: center;
+        Icon {
+            commands: root.icon;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: Palette.foreground;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// one setting: title and an optional note on the left, its control on the right
+component Row inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> enabled: true;
+    min-height: 52px;
+    opacity: enabled ? 1 : 0.45;
+    animate opacity { duration: 150ms; }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        cross-axis-alignment: center;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+            if root.note != "": Text {
+                text: root.note;
+                color: Palette.foreground.with-alpha(0.65);
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+        @children
+    }
+}
+
+component Card inherits Rectangle {
+    background: Palette.control-background;
+    border-color: Palette.border;
+    border-width: 1px;
+    border-radius: 8px;
+    VerticalLayout {
+        @children
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}
+
+// a page fades in when its section is chosen; all pages lie in one place
+component Page inherits VerticalLayout {
+    in property <bool> shown;
+    opacity: shown ? 1 : 0;
+    visible: self.opacity > 0.01;
+    animate opacity { duration: 160ms; easing: ease-out; }
+    padding: 12px;
+    padding-left: 4px;
+    padding-right: 16px;
+    spacing: 10px;
+    alignment: start;
+}
+
+// the screen with six places for the pill
+component Spot inherits Rectangle {
+    in property <bool> on;
+    callback clicked();
+    width: 36px;
+    height: 10px;
+    border-radius: 5px;
+    background: on ? Palette.accent-background : ta.has-hover ? Palette.foreground.with-alpha(0.25) : Palette.foreground.with-alpha(0.12);
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    title: "Налаштування диктування";
+    icon: @image-url("icon.png");
+    preferred-width: 680px;
+    preferred-height: 480px;
+    min-width: 600px;
+    min-height: 440px;
+    background: Palette.background;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
+
+    in-out property <int> page: 0;
+
+    in-out property <string> trigger-label;
+    in-out property <bool> esc-cancels;
+    in property <[string]> langs;
+    in-out property <int> lang;
+    in-out property <bool> trailing-space;
+    in-out property <bool> auto-gain;
+    in property <[string]> devices;
+    in-out property <int> device;
+    in-out property <bool> mic-only;
+    in-out property <bool> beep;
+    in-out property <bool> overlay;
+    // 0 top left, 1 top centre, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
+    in-out property <int> position;
+    in-out property <int> theme;
+    in-out property <bool> autostart;
+
+    in-out property <bool> changed;
+    in-out property <bool> learning;
+    in property <string> learn-text;
+
+    callback learn();
+    callback learn-cancel();
+    callback save();
+    callback cancel();
+
+    HorizontalLayout {
+        // sections
+        VerticalLayout {
+            width: 180px;
+            padding: 8px;
+            padding-top: 12px;
+            spacing: 2px;
+            alignment: start;
+            NavItem {
+                text: "Кнопка";
+                icon: "M 9 3 h 6 a 3 3 0 0 1 3 3 v 9 a 6 6 0 0 1 -12 0 v -9 a 3 3 0 0 1 3 -3 z M 12 7 v 4";
+                selected: root.page == 0;
+                clicked => { root.page = 0; }
+            }
+            NavItem {
+                text: "Текст";
+                icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
+                selected: root.page == 1;
+                clicked => { root.page = 1; }
+            }
+            NavItem {
+                text: "Мікрофон";
+                icon: "M 12 3 a 3 3 0 0 1 3 3 v 5 a 3 3 0 0 1 -6 0 v -5 a 3 3 0 0 1 3 -3 z M 5 11 a 7 7 0 0 0 14 0 M 12 18 v 3";
+                selected: root.page == 2;
+                clicked => { root.page = 2; }
+            }
+            NavItem {
+                text: "Пігулка";
+                icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
+                selected: root.page == 3;
+                clicked => { root.page = 3; }
+            }
+            NavItem {
+                text: "Система";
+                icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
+                selected: root.page == 4;
+                clicked => { root.page = 4; }
+            }
+        }
+
+        VerticalLayout {
+            // pages, all in one place
+            Rectangle {
+                vertical-stretch: 1;
+                    Page {
+                        width: parent.width;
+                        height: parent.height;
+                        shown: root.page == 0;
+                        Card {
+                            Row {
+                                title: "Кнопка диктування";
+                                note: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
+                                Rectangle {
+                                    width: key.preferred-width + 16px;
+                                    height: 28px;
+                                    border-radius: 6px;
+                                    background: Palette.foreground.with-alpha(0.07);
+                                    key := Text {
+                                        text: root.trigger-label == "" ? "Не обрано" : root.trigger-label;
+                                        font-weight: 600;
+                                        color: Palette.foreground;
+                                    }
+                                }
+                                Button {
+                                    text: "Змінити…";
+                                    enabled: !root.learning;
+                                    clicked => { root.learn(); }
+                                }
+                            }
+                            // learning a new button unfolds here
+                            Rectangle {
+                                height: root.learning ? 56px : 0;
+                                clip: true;
+                                animate height { duration: 200ms; easing: ease-out; }
+                                Rectangle {
+                                    x: 14px;
+                                    y: 4px;
+                                    width: parent.width - 28px;
+                                    height: 44px;
+                                    border-radius: 6px;
+                                    background: Palette.foreground.with-alpha(0.05);
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 6px;
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        Rectangle {
+                                            width: 12px;
+                                            height: 12px;
+                                            border-radius: 6px;
+                                            background: #e24b4a;
+                                            opacity: 0.55 + 0.45 * Math.sin(animation-tick() / 1s * 300deg);
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.learn-text;
+                                            vertical-alignment: center;
+                                            wrap: word-wrap;
+                                            color: Palette.foreground;
+                                        }
+                                        Button {
+                                            text: "Скасувати";
+                                            clicked => { root.learn-cancel(); }
+                                        }
+                                    }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Esc скасовує запис";
+                                note: "Нічого не вставляється";
+                                Switch {
+                                    checked <=> root.esc-cancels;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                        }
+                    }
+                    Page {
+                        width: parent.width;
+                        height: parent.height;
+                        shown: root.page == 1;
+                        Card {
+                            Row {
+                                title: "Мова";
+                                ComboBox {
+                                    width: 230px;
+                                    model: root.langs;
+                                    current-index <=> root.lang;
+                                    selected => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Пробіл після тексту";
+                                Switch {
+                                    checked <=> root.trailing-space;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Підсилювати тихий голос";
+                                Switch {
+                                    checked <=> root.auto-gain;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                        }
+                    }
+                    Page {
+                        width: parent.width;
+                        height: parent.height;
+                        shown: root.page == 2;
+                        Card {
+                            Row {
+                                title: "Мікрофон";
+                                ComboBox {
+                                    width: 230px;
+                                    model: root.devices;
+                                    current-index <=> root.device;
+                                    selected => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Вмикати мікрофон лише під час запису";
+                                note: "Перше слово може трохи обрізатися";
+                                Switch {
+                                    checked <=> root.mic-only;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Звук на початку й у кінці запису";
+                                Switch {
+                                    checked <=> root.beep;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                        }
+                    }
+                    Page {
+                        width: parent.width;
+                        height: parent.height;
+                        shown: root.page == 3;
+                        Card {
+                            Row {
+                                title: "Показувати пігулку під час запису";
+                                Switch {
+                                    checked <=> root.overlay;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Де показувати";
+                                enabled: root.overlay;
+                                Rectangle {
+                                    width: 150px;
+                                    height: 88px;
+                                    border-radius: 6px;
+                                    border-width: 1.5px;
+                                    border-color: Palette.foreground.with-alpha(0.4);
+                                    for i in 6: Spot {
+                                        x: Math.mod(i, 3) == 0 ? 8px : Math.mod(i, 3) == 1 ? (parent.width - self.width) / 2 : parent.width - self.width - 8px;
+                                        y: i < 3 ? 8px : parent.height - self.height - 8px;
+                                        on: root.position == i;
+                                        clicked => {
+                                            if (root.overlay) {
+                                                root.position = i;
+                                                root.changed = true;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Тема";
+                                enabled: root.overlay;
+                                ComboBox {
+                                    width: 230px;
+                                    enabled: root.overlay;
+                                    model: ["Як у Windows", "Світла", "Темна"];
+                                    current-index <=> root.theme;
+                                    selected => { root.changed = true; }
+                                }
+                            }
+                        }
+                    }
+                    Page {
+                        width: parent.width;
+                        height: parent.height;
+                        shown: root.page == 4;
+                        Card {
+                            Row {
+                                title: "Запускати разом із Windows";
+                                Switch {
+                                    checked <=> root.autostart;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                        }
+                    }
+            }
+            HorizontalLayout {
+                padding: 12px;
+                padding-right: 16px;
+                spacing: 8px;
+                alignment: end;
+                Button {
+                    text: "Скасувати";
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    text: "Зберегти";
+                    primary: true;
+                    enabled: root.changed && !root.learning;
+                    clicked => { root.save(); }
+                }
+            }
+        }
+    }
+}

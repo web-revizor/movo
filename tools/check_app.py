@@ -1,9 +1,10 @@
 """Checks the dictation app as a user runs it, without input or focus: a copy of the exe in a temporary folder with its
 own settings (trigger F24, which nobody presses), started, then driven through its tray menu by posted WM_COMMAND
-messages (as a click sends them): icon shown, no error box, sound and microphone items switch their setting in the
-file, start with Windows writes and removes this copy's value, Вийти ends the process and removes the icon; started again,
-a close request from another program (WM_CLOSE to its visible window, as `taskkill` without /F sends) ends it the same
-way. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
+messages (as a click sends them; windows open without taking the focus): icon shown, no error box, Налаштування… opens
+one settings window and its ✕ closes only it, Змінити кнопку… opens it listening and closing it then keeps the app
+running, Вийти ends the process and removes the icon; started again, a close request from another program (WM_CLOSE to
+its visible window, as `taskkill` without /F sends) ends it the same way; started with no button, the settings window
+opens by itself. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
 
 python tools/check_app.py [--exe target/release/tinyasr-ptt.exe] [--model F:/.../en-ru-uk.tzf]
 """
@@ -11,6 +12,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -20,6 +22,7 @@ import winreg
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+SETTINGS_TITLE = "Налаштування диктування"
 RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "tinyasr dictation"
 u = ctypes.windll.user32
 k = ctypes.windll.kernel32
@@ -93,9 +96,10 @@ def setting(folder: Path, name: str):
 
 def steps(exe: Path, model: Path, folder: Path, proc: list):
     app = folder / "tinyasr-ptt.exe"
+    quiet = {**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1"}  # windows open without taking the focus
     shutil.copy2(exe, app)
     (folder / "tinyasr-ptt.json").write_text(json.dumps({"trigger": "key:135", "model": str(model)}), encoding="utf-8")
-    proc.append(subprocess.Popen([str(app)]))
+    proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[0].pid
     tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 20)
     check(bool(tray), "tray window created")
@@ -107,33 +111,30 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     check(not windows_of(pid, "#32770"), "no message box at start")
     ws, private = memory_mb(pid)
     print(f"     idle memory: working set {ws:.0f} MB, private {private:.0f} MB", flush=True)
-    for item, name in ((2, "beep"), (3, "mic_only_recording")):
-        seen = []
-        for _ in range(2):
-            before = setting(folder, name)
-            u.PostMessageW(hwnd, 0x0111, item, 0)
-            until(lambda: setting(folder, name) != before, 5)
-            seen.append(setting(folder, name))
-        check(seen == [True, False], f"menu item {item} switches {name} on, then off {seen}")
-    check(setting(folder, "trigger") == "key:135" and setting(folder, "model") == str(model), "other settings kept")
-    if run_value() is not None:
-        print("SKIP start with Windows: already on for this user (left untouched)", flush=True)
-    else:
-        u.PostMessageW(hwnd, 0x0111, 4, 0)
-        v = until(run_value, 5) or ""
-        check(v == f'"{app}"', f"menu item 4 turns start with Windows on for this copy ({v})")
-        u.PostMessageW(hwnd, 0x0111, 4, 0)
-        check(until(lambda: run_value() is None, 5), "menu item 4 again turns it off")
+    settings = lambda: windows_of(pid, "Window Class", SETTINGS_TITLE)
+    u.PostMessageW(hwnd, 0x0111, 1, 0)
+    check(bool(until(settings, 5)), "menu item 1 opens the settings window")
+    u.PostMessageW(hwnd, 0x0111, 1, 0)
+    time.sleep(0.5)
+    check(len(settings()) == 1, "chosen again: still one window")
+    u.PostMessageW(settings()[0], 0x0010, 0, 0)  # WM_CLOSE, as its ✕ does
+    check(until(lambda: not settings(), 5), "its ✕ closes it")
+    check(proc[0].poll() is None, "the app keeps running")
+    u.PostMessageW(hwnd, 0x0111, 2, 0)
+    check(bool(until(settings, 5)), "menu item 2 opens it for a new button")
+    u.PostMessageW(settings()[0], 0x0010, 0, 0)
+    check(until(lambda: not settings(), 5) and proc[0].poll() is None, "closed while listening: the app keeps running")
+    check(setting(folder, "trigger") == "key:135" and setting(folder, "model") == str(model), "settings untouched")
     time.sleep(0.3)
     check(not windows_of(pid, "#32770"), "no message box from the menu")
-    u.PostMessageW(hwnd, 0x0111, 5, 0)
+    u.PostMessageW(hwnd, 0x0111, 3, 0)
     try:
         proc[0].wait(10)
         check(proc[0].returncode == 0, f"Вийти ends the process (exit {proc[0].returncode})")
     except subprocess.TimeoutExpired:
         check(False, "Вийти ends the process")
     check(not icon_shown(hwnd), "icon removed")
-    proc.append(subprocess.Popen([str(app)]))
+    proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[1].pid
     tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 20)
     target = until(lambda: windows_of(pid, "Winit Thread Event Target"), 20)
@@ -148,6 +149,18 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     except subprocess.TimeoutExpired:
         check(False, "a close request ends the process")
     check(not icon_shown(tray[0]), "icon removed")
+    (folder / "tinyasr-ptt.json").write_text(json.dumps({"model": str(model)}), encoding="utf-8")
+    proc.append(subprocess.Popen([str(app)], env=quiet))
+    pid = proc[2].pid
+    check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE), 20)), "no button yet: the settings window opens by itself")
+    tray = windows_of(pid, "tinyasr-ptt-tray")
+    if tray:
+        u.PostMessageW(tray[0], 0x0111, 3, 0)
+    try:
+        proc[2].wait(10)
+        check(proc[2].returncode == 0, f"Вийти ends it with the window open (exit {proc[2].returncode})")
+    except subprocess.TimeoutExpired:
+        check(False, "Вийти ends it with the window open")
 
 
 def main():

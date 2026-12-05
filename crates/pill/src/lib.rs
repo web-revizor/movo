@@ -32,6 +32,8 @@ use scene::{BUTTON, BUTTON_GAP, Flash, HEIGHT, Mark, PAD, Paint, Scene, WIDTH};
 slint::include_modules!();
 
 pub const TITLE: &str = "tinyasr-pill";
+/// Set by checks: windows open without taking the focus, off the screen.
+pub const QUIET_WINDOWS: &str = "TINYASR_PTT_QUIET_WINDOWS";
 const TICK: Duration = Duration::from_millis(25);
 
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,
@@ -42,6 +44,10 @@ pub fn select_backend() -> Result<(), String> {
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|a| {
             if a.title != TITLE {
+                // checks (tools/check_app.py) open every window without taking the focus, off the screen
+                if std::env::var_os(QUIET_WINDOWS).is_some() {
+                    return a.with_active(false).with_position(winit::dpi::PhysicalPosition::new(-32000, -32000));
+                }
                 return a;
             }
             a.with_active(false)

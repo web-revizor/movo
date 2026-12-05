@@ -1,0 +1,208 @@
+//! Settings ↔ what the settings window shows: lists of choices people read, indices into them, and back.
+
+use input::Trigger;
+use settings_window::Form;
+
+use crate::settings::{POSITIONS, Settings, THEMES};
+
+/// The pill's places in the window's order (top row left to right, then the bottom row).
+const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+pub const DEFAULT_DEVICE: &str = "Як у Windows";
+
+fn lang_name(code: &str) -> String {
+    match code {
+        "uk" => "українська".into(),
+        "en" => "англійська".into(),
+        "ru" => "російська".into(),
+        "pl" => "польська".into(),
+        "de" => "німецька".into(),
+        other => other.into(),
+    }
+}
+
+/// "Українська", "Українська й англійська", "Українська, англійська й російська".
+fn langs_label(codes: &[String]) -> String {
+    let names: Vec<String> = codes.iter().map(|c| lang_name(c)).collect();
+    let s = match names.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} й {last}", rest.join(", ")),
+    };
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// Every choice of languages the model offers: one language each first, then the mixes.
+pub fn lang_choices(model: &[String]) -> Vec<Vec<String>> {
+    let n = model.len().min(8);
+    let mut out: Vec<Vec<String>> = (1u32..1 << n).map(|m| (0..n).filter(|i| m >> i & 1 == 1).map(|i| model[i].clone()).collect()).collect();
+    out.sort_by_key(|v: &Vec<String>| v.len());
+    out
+}
+
+#[derive(Clone)]
+pub struct Lists {
+    /// language choices as codes, in the window's order
+    pub langs: Vec<Vec<String>>,
+    /// microphone names, the first one being the Windows default
+    pub devices: Vec<Option<String>>,
+}
+
+/// The form for `s`; `model`: the languages the model knows; `devices`: microphone names now; `autostart`: whether
+/// this copy starts with Windows.
+pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool) -> (Form, Lists) {
+    let mut langs = lang_choices(model);
+    let mut current: Vec<String> = s.langs().iter().map(|l| l.to_string()).collect();
+    current.sort_by_key(|c| model.iter().position(|m| m == c).unwrap_or(usize::MAX));
+    let lang = langs.iter().position(|l| *l == current).unwrap_or_else(|| {
+        langs.push(current.clone()); // kept as it is, even if the model does not list it
+        langs.len() - 1
+    });
+    let mut devs: Vec<Option<String>> = std::iter::once(None).chain(devices.iter().cloned().map(Some)).collect();
+    let device = match &s.input_device {
+        None => 0,
+        Some(d) => devs.iter().position(|x| x.as_deref() == Some(d)).unwrap_or_else(|| {
+            devs.push(Some(d.clone())); // not plugged in now: still the chosen one
+            devs.len() - 1
+        }),
+    };
+    let f = Form {
+        trigger: s.trigger.clone(),
+        trigger_label: Trigger::parse(&s.trigger).map(|t| t.describe()).unwrap_or_default(),
+        esc_cancels: s.esc_cancels,
+        langs: langs.iter().map(|l| langs_label(l)).collect(),
+        lang,
+        trailing_space: s.trailing_space,
+        auto_gain: s.auto_gain,
+        devices: devs.iter().map(|d| d.clone().unwrap_or_else(|| DEFAULT_DEVICE.into())).collect(),
+        device,
+        mic_only: s.mic_only_recording,
+        beep: s.beep,
+        overlay: s.overlay,
+        position: SCREEN_ORDER.iter().position(|p| *p == s.overlay_position).unwrap_or(4),
+        theme: THEMES.iter().position(|t| *t == s.overlay_theme).unwrap_or(0),
+        autostart,
+    };
+    (f, Lists { langs, devices: devs })
+}
+
+/// `s` changed to what the form holds (the start-with-Windows choice is not a setting: the caller applies it).
+pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
+    if !f.trigger.is_empty() {
+        s.trigger = f.trigger.clone();
+    }
+    s.esc_cancels = f.esc_cancels;
+    if let Some(l) = lists.langs.get(f.lang) {
+        // the same languages keep the order the file gives them
+        let mut now: Vec<&str> = s.langs();
+        let mut chosen: Vec<&str> = l.iter().map(String::as_str).collect();
+        now.sort_unstable();
+        chosen.sort_unstable();
+        if now != chosen {
+            s.lang = l.join(",");
+        }
+    }
+    s.trailing_space = f.trailing_space;
+    s.auto_gain = f.auto_gain;
+    if let Some(d) = lists.devices.get(f.device) {
+        s.input_device = d.clone();
+    }
+    s.mic_only_recording = f.mic_only;
+    s.beep = f.beep;
+    s.overlay = f.overlay;
+    if let Some(p) = SCREEN_ORDER.get(f.position).filter(|p| POSITIONS.contains(p)) {
+        s.overlay_position = p.to_string();
+    }
+    if let Some(t) = THEMES.get(f.theme) {
+        s.overlay_theme = t.to_string();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(change: impl FnOnce(&mut Settings)) -> Settings {
+        let mut s = Settings::default();
+        change(&mut s);
+        s
+    }
+
+    fn model() -> Vec<String> {
+        vec!["en".into(), "ru".into(), "uk".into()]
+    }
+
+    #[test]
+    fn unchanged_form_gives_the_same_settings() {
+        let s = settings(|s| {
+            s.trigger = "mouse:x2".into();
+            s.lang = "uk,en".into();
+            s.input_device = Some("USB".into());
+            s.overlay_position = "top-right".into();
+            s.overlay_theme = "dark".into();
+            s.beep = true;
+        });
+        let (f, lists) = form(&s, &model(), &["USB".into(), "Laptop".into()], false);
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!(back, s);
+        assert_eq!(f.trigger_label, Trigger::parse("mouse:x2").unwrap().describe());
+        assert_eq!((f.position, f.theme, f.device), (2, 2, 1));
+        assert_eq!(f.langs[f.lang], "Англійська й українська");
+    }
+
+    #[test]
+    fn choices_read_as_words() {
+        let ch = lang_choices(&model());
+        assert_eq!(ch.len(), 7);
+        assert_eq!(ch[0], vec!["en".to_string()]);
+        assert_eq!(langs_label(&ch[6]), "Англійська, російська й українська");
+        let (f, _) = form(&settings(|s| s.lang = "uk".into()), &model(), &[], false);
+        assert_eq!(f.langs[f.lang], "Українська");
+        assert_eq!(f.devices, vec![DEFAULT_DEVICE.to_string()]);
+    }
+
+    #[test]
+    fn missing_choices_are_kept() {
+        // a microphone that is unplugged now and a language the model does not list stay chosen
+        let s = settings(|s| {
+            s.lang = "xx".into();
+            s.input_device = Some("Gone".into());
+        });
+        let (f, lists) = form(&s, &model(), &["USB".into()], false);
+        assert_eq!(f.devices[f.device], "Gone");
+        assert_eq!(f.langs[f.lang], "Xx");
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.lang.as_str(), back.input_device.as_deref()), ("xx", Some("Gone")));
+    }
+
+    #[test]
+    fn changes_reach_the_settings() {
+        let s = settings(|s| {
+            s.trigger = "mouse:x2".into();
+            s.lang = "uk".into();
+        });
+        let (mut f, lists) = form(&s, &model(), &["USB".into()], false);
+        f.trigger = "key:124".into();
+        f.lang = lists.langs.iter().position(|l| *l == ["en".to_string(), "uk".to_string()]).unwrap();
+        f.device = 1;
+        f.position = 0;
+        f.theme = 1;
+        f.beep = !s.beep;
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!(back.trigger, "key:124");
+        assert_eq!(back.lang, "en,uk");
+        assert_eq!(back.input_device.as_deref(), Some("USB"));
+        assert_eq!((back.overlay_position.as_str(), back.overlay_theme.as_str()), ("top-left", "light"));
+        assert_eq!(back.beep, !s.beep);
+    }
+
+    #[test]
+    fn every_place_is_a_known_position() {
+        for p in SCREEN_ORDER {
+            assert!(POSITIONS.contains(&p), "{p}");
+        }
+    }
+}

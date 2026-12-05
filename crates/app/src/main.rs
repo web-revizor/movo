@@ -1,17 +1,16 @@
 //! tinyasr push-to-talk dictation.
 //!
 //! tinyasr-ptt              the app: tray icon, hold the trigger and speak, the text is pasted at the cursor
-//! tinyasr-ptt --learn      choose the trigger (console window; the app starts it itself)
 //! tinyasr-ptt --wav <f>    offline check, prints the text (see wav_mode.rs)
 
 #![windows_subsystem = "windows"]
 
 mod autostart;
 mod control;
-mod learn;
 mod live;
 mod recognizer;
 mod settings;
+mod settings_form;
 mod tray;
 mod wav_mode;
 mod win;
@@ -41,7 +40,6 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Some("--learn") => learn::run(&path),
         None => live::run(&exe, &path),
         Some(o) => Err(format!("Невідомий параметр {o}")),
     };
