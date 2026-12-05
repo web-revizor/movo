@@ -132,7 +132,7 @@ fn main() {
                 p.processing();
             }
             38 => shot("processing"),
-            46 => shot("success"),
+            48 => shot("success"),
             57 => shot("failure"),
             45 => p.success(),
             47 => pr.check(visible(h), "success shown"),
