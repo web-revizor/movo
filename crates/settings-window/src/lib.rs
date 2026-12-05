@@ -1,4 +1,4 @@
-//! The settings window: sections in a sidebar, changes kept until Зберегти, a new button learned inside it. Only the
+//! The settings window (one fixed size): sections in a sidebar, changes kept until Зберегти (it stays open), a new button learned inside it. Only the
 //! window: the program fills a `Form`, gets it back on Зберегти and runs the learning itself. Every function runs on the
 //! UI thread (Slint's).
 
@@ -33,7 +33,7 @@ pub struct Form {
 
 /// What the window asks of the program.
 pub struct Hooks {
-    /// Зберегти: the window closes after it
+    /// Зберегти (the window stays open)
     pub save: Box<dyn Fn(Form)>,
     /// Змінити…: start listening for a new button; answer with `learn_text` and `learned`
     pub learn: Box<dyn Fn()>,
@@ -80,13 +80,17 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         });
     });
     ui.on_save(|| {
-        let saved = with(|o| {
+        with(|o| {
             let f = read(&o.ui, &o.form);
-            (o.hooks.save)(f);
+            (o.hooks.save)(f.clone());
+            o.form = f;
+            o.ui.set_changed(false);
+            o.ui.set_saved(true);
         });
-        if saved.is_some() {
-            close();
-        }
+        // the window stays open; "Збережено" fades after a moment
+        slint::Timer::single_shot(std::time::Duration::from_millis(1600), || {
+            with(|o| o.ui.set_saved(false));
+        });
     });
     ui.on_cancel(close);
     ui.window().on_close_requested(|| {

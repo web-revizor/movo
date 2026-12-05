@@ -11,6 +11,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use settings_window::{Form, Hooks};
+use slint::ComponentHandle;
+use slint::winit_030::WinitWindowAccessor;
 
 fn sample() -> Form {
     Form {
@@ -122,7 +124,14 @@ fn main() {
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
-                ok(!settings_window::is_open(), "the window closed after Зберегти");
+                ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
+                ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
+                ok(w(|ui| {
+                    let s = ui.window().size();
+                    let k = ui.window().scale_factor();
+                    ((s.width as f32 / k).round(), (s.height as f32 / k).round())
+                }) == Some((720.0, 380.0)), "720 × 380 at any screen scale");
+                settings_window::close();
                 settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}) }, true).unwrap();
             }
             11 => {

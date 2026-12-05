@@ -115,8 +115,9 @@ export component PillWindow inherits Window {
         background: root.bar-color;
     }
 
+    // stop, then cancel in the corner (where a window's close button is)
     cancel := Rectangle {
-        x: mark-x - button - button-gap;
+        x: mark-x;
         y: cy - button / 2;
         width: button;
         height: button;
@@ -141,7 +142,7 @@ export component PillWindow inherits Window {
     }
 
     stop := Rectangle {
-        x: mark-x;
+        x: mark-x - button - button-gap;
         y: cy - button / 2;
         width: button;
         height: button;

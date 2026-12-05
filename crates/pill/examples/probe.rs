@@ -85,6 +85,17 @@ fn screen(r: RECT) -> Vec<u8> {
     b
 }
 
+/// A click posted to the pill at (`x`, 31) in logical client coordinates, as the mouse sends it.
+fn click(h: HWND, scale: f32, x: f32) {
+    let lp = LPARAM((((31.0 * scale) as isize) << 16) | ((x * scale) as isize & 0xffff));
+    // SAFETY: messages to our own window.
+    unsafe {
+        let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), lp);
+        let _ = PostMessageW(Some(h), WM_LBUTTONDOWN, WPARAM(1), lp);
+        let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), lp);
+    }
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -132,6 +143,14 @@ fn main() {
                 p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
                 if i == 8 {
                     cpu_mark.set(process_cpu());
+                }
+                if i == 22 {
+                    pr.check(stops.get() == 1 && cancels.get() == 0, &format!("stop (left) reached, not cancel ({} / {})", stops.get(), cancels.get()));
+                    let mut wr = RECT::default();
+                    // SAFETY: plain query on our own window.
+                    let _ = unsafe { GetWindowRect(h, &mut wr) };
+                    let scale = (wr.right - wr.left) as f32 / 480.0;
+                    click(h, scale, 452.0); // cancel, in the corner
                 }
                 if let Some(dir) = &glass_shot {
                     // SAFETY: capture setting of our own window, put back right after.
@@ -181,18 +200,8 @@ fn main() {
                     let mid = POINT { x: wr.left + w / 2, y: wr.top + (100.0 * scale) as i32 };
                     // SAFETY: plain query.
                     pr.check(unsafe { WindowFromPoint(mid) } != h, "clicks pass through the text area");
-                    // posted clicks on the buttons (client coordinates)
-                    let at = |x: f32| LPARAM((((31.0 * scale) as isize) << 16) | ((x * scale) as isize & 0xffff));
-                    for x in [452.0, 420.0] {
-                        // stop, then cancel (button centres)
-                        let lp = at(x);
-                        // SAFETY: messages to our own window.
-                        unsafe {
-                            let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), lp);
-                            let _ = PostMessageW(Some(h), WM_LBUTTONDOWN, WPARAM(1), lp);
-                            let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), lp);
-                        }
-                    }
+                    // a posted click on the stop button (client coordinates of its centre); cancel follows at i == 22
+                    click(h, scale, 420.0);
                 }
             }
             31 => {

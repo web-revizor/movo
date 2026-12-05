@@ -129,10 +129,9 @@ component Spot inherits Rectangle {
 export component SettingsWindow inherits Window {
     title: "Налаштування диктування";
     icon: @image-url("icon.png");
-    preferred-width: 680px;
-    preferred-height: 480px;
-    min-width: 600px;
-    min-height: 440px;
+    // one size, everything in view: the window is not resized
+    width: 720px;
+    height: 380px;
     background: Palette.background;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
@@ -156,6 +155,8 @@ export component SettingsWindow inherits Window {
     in-out property <bool> autostart;
 
     in-out property <bool> changed;
+    // "Збережено" shows for a moment after Зберегти
+    in-out property <bool> saved;
     in-out property <bool> learning;
     in property <string> learn-text;
 
@@ -215,7 +216,6 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: "Кнопка диктування";
-                                note: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
                                 Rectangle {
                                     width: key.preferred-width + 16px;
                                     height: 28px;
@@ -231,6 +231,17 @@ export component SettingsWindow inherits Window {
                                     text: "Змінити…";
                                     enabled: !root.learning;
                                     clicked => { root.learn(); }
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                padding-bottom: 10px;
+                                Text {
+                                    text: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
+                                    color: Palette.foreground.with-alpha(0.65);
+                                    font-size: 12px;
+                                    wrap: word-wrap;
                                 }
                             }
                             // learning a new button unfolds here
@@ -416,8 +427,16 @@ export component SettingsWindow inherits Window {
                 padding-right: 16px;
                 spacing: 8px;
                 alignment: end;
+                Text {
+                    text: "Збережено";
+                    vertical-alignment: center;
+                    color: Palette.foreground.with-alpha(0.7);
+                    opacity: root.saved ? 1 : 0;
+                    animate opacity { duration: 250ms; }
+                }
+                Rectangle { width: 4px; }
                 Button {
-                    text: "Скасувати";
+                    text: root.changed ? "Скасувати" : "Закрити";
                     clicked => { root.cancel(); }
                 }
                 Button {
