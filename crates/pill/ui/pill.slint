@@ -65,6 +65,11 @@ export component PillWindow inherits Window {
     property <length> button: 24px;
     property <length> button-gap: 8px;
     property <length> mark-x: root.width - pad - button;
+    // buttons and their icons sit on whole device pixels at any screen scale, so icons stay sharp and centred
+    property <length> btn: snap(button);
+    property <length> btn-y: snap(cy - button / 2);
+    property <length> square: btn - 2 * snap((btn - 10px) / 2);
+    pure function snap(l: length) -> length { return round(l / 1phx) * 1phx; }
 
     default-font-family: "Segoe UI";
 
@@ -117,17 +122,17 @@ export component PillWindow inherits Window {
 
     // stop, then cancel in the corner (where a window's close button is)
     cancel := Rectangle {
-        x: mark-x;
-        y: cy - button / 2;
-        width: button;
-        height: button;
-        border-radius: button / 2;
+        x: snap(mark-x);
+        y: btn-y;
+        width: btn;
+        height: btn;
+        border-radius: btn / 2;
         visible: root.buttons;
         background: cancel-ta.has-hover ? root.cancel-color.with-alpha(0.45) : root.cancel-color.with-alpha(0.25);
         animate background { duration: 120ms; }
         Path {
-            width: button;
-            height: button;
+            width: btn;
+            height: btn;
             viewbox-width: 24;
             viewbox-height: 24;
             commands: "M 7.5 7.5 L 16.5 16.5 M 7.5 16.5 L 16.5 7.5";
@@ -142,17 +147,19 @@ export component PillWindow inherits Window {
     }
 
     stop := Rectangle {
-        x: mark-x - button - button-gap;
-        y: cy - button / 2;
-        width: button;
-        height: button;
-        border-radius: button / 2;
+        x: snap(mark-x - button - button-gap);
+        y: btn-y;
+        width: btn;
+        height: btn;
+        border-radius: btn / 2;
         visible: root.buttons;
         background: stop-ta.has-hover ? root.stop-hover : root.stop-color;
         animate background { duration: 120ms; }
         Rectangle {
-            width: 10px;
-            height: 10px;
+            x: (btn - square) / 2;
+            y: self.x;
+            width: square;
+            height: square;
             border-radius: 1.5px;
             background: white;
         }
@@ -163,10 +170,10 @@ export component PillWindow inherits Window {
     }
 
     if root.mark == 1: Rectangle {
-        x: mark-x;
-        y: cy - button / 2;
-        width: button;
-        height: button;
+        x: snap(mark-x);
+        y: btn-y;
+        width: btn;
+        height: btn;
         Rectangle {
             x: 3px; y: 3px;
             width: button - 6px; height: self.width;
@@ -187,10 +194,10 @@ export component PillWindow inherits Window {
     }
 
     if root.mark == 2: Rectangle {
-        x: mark-x;
-        y: cy - button / 2;
-        width: button;
-        height: button;
+        x: snap(mark-x);
+        y: btn-y;
+        width: btn;
+        height: btn;
         Rectangle {
             x: (button - self.width) / 2;
             y: (button - self.height) / 2;

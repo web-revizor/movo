@@ -44,6 +44,7 @@ FAST = [
 FULL = [
     ("release build", low("cargo", "build", "--release", "--workspace", "--examples", "--bins")),
     ("pill window (probe)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "probe.exe")),
+    ("pill icons at 100-200 % scale", guarded(1024, 120, *py(ROOT / "tools" / "check_icons.py"))),
     ("settings window (show --check)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
                                                "--check", SNAPSHOTS)),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),

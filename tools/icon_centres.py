@@ -1,6 +1,8 @@
 """Measures how far each button icon sits from its circle's centre in a pill snapshot PNG (written by rgba_to_png.py,
 filter-0 rows): for every circle (coloured, opaque pixels in the header right of x0) the centre of its white icon
 pixels (weighted by whiteness) against the circle's own centre. Offsets in pixels; |offset| <= 0.25 counts as centred.
+Any screen scale: the snapshot's width against the pill's 480 logical pixels gives it (probe snapshots made with
+SLINT_SCALE_FACTOR=1.5).
 
 python tools/icon_centres.py <snapshot.png> [x0]
 """
@@ -28,16 +30,18 @@ def read_png(path: Path) -> tuple[int, int, bytes]:
 
 def main():
     path = Path(sys.argv[1])
-    x0 = int(sys.argv[2]) if len(sys.argv) > 2 else 400
     w, h, px = read_png(path)
+    scale = w / 480
+    x0 = int(sys.argv[2]) if len(sys.argv) > 2 else int(400 * scale)
+    top, bottom = int(15 * scale), int(47 * scale) + 1  # the header's rows
     bg = px[(5 * w + x0) * 4:(5 * w + x0) * 4 + 3]
     def at(x, y):
         i = (y * w + x) * 4
         return px[i], px[i + 1], px[i + 2]
     def differs(c):
         return sum(abs(a - b) for a, b in zip(c, bg)) > 40
-    # columns of the header (y 15..47) that hold anything but the background, grouped into circles
-    cols = [x for x in range(x0, w) if any(differs(at(x, y)) for y in range(15, 47))]
+    # columns of the header (logical y 15..47) that hold anything but the background, grouped into circles
+    cols = [x for x in range(x0, w) if any(differs(at(x, y)) for y in range(top, bottom))]
     groups, cur = [], []
     for x in cols:
         if cur and x != cur[-1] + 1:
@@ -48,7 +52,7 @@ def main():
         groups.append(cur)
     bad = 0
     for g in groups:
-        ys = [y for y in range(15, 47) if any(differs(at(x, y)) for x in g)]
+        ys = [y for y in range(top, bottom) if any(differs(at(x, y)) for x in g)]
         cx, cy = (g[0] + g[-1] + 1) / 2, (ys[0] + ys[-1] + 1) / 2
         sw = sx = sy = 0.0
         for y in ys:
