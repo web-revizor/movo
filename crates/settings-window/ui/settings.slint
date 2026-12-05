@@ -130,8 +130,8 @@ export component SettingsWindow inherits Window {
     title: "Налаштування диктування";
     icon: @image-url("icon.png");
     // one size, everything in view: the window is not resized
-    width: 720px;
-    height: 380px;
+    width: 760px;
+    height: 450px;
     background: Palette.background;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
@@ -155,6 +155,8 @@ export component SettingsWindow inherits Window {
     // the pill's size, %, and its distance from the screen edge, px
     in-out property <int> size;
     in-out property <int> margin;
+    // of the pill's glass background, %
+    in-out property <int> transparency;
     in-out property <bool> autostart;
 
     in-out property <bool> changed;
@@ -378,12 +380,15 @@ export component SettingsWindow inherits Window {
                                 title: "Де показувати";
                                 enabled: root.overlay;
                                 Rectangle {
-                                    width: 150px;
-                                    height: 88px;
+                                    width: 136px;
+                                    height: 74px;
                                     border-radius: 6px;
                                     border-width: 1.5px;
                                     border-color: Palette.foreground.with-alpha(0.4);
                                     for i in 6: Spot {
+                                        width: 32px;
+                                        height: 9px;
+                                        border-radius: 4.5px;
                                         x: Math.mod(i, 3) == 0 ? 8px : Math.mod(i, 3) == 1 ? (parent.width - self.width) / 2 : parent.width - self.width - 8px;
                                         y: i < 3 ? 8px : parent.height - self.height - 8px;
                                         on: root.position == i;
@@ -436,6 +441,27 @@ export component SettingsWindow inherits Window {
                                     width: 56px;
                                     horizontal-alignment: right;
                                     text: root.margin + " пкс";
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Прозорість фону";
+                                enabled: root.overlay;
+                                Slider {
+                                    width: 170px;
+                                    enabled: root.overlay;
+                                    minimum: 0;
+                                    maximum: 100;
+                                    value: root.transparency;
+                                    changed(v) => {
+                                        root.transparency = Math.round(v / 5) * 5;
+                                        root.changed = true;
+                                    }
+                                }
+                                Text {
+                                    width: 56px;
+                                    horizontal-alignment: right;
+                                    text: root.transparency + " %";
                                 }
                             }
                             Line { }

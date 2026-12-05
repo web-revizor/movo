@@ -32,6 +32,7 @@ fn sample() -> Form {
         theme: 0,
         size: 100,
         margin: 140,
+        transparency: 50,
         autostart: true,
     }
 }
@@ -120,6 +121,7 @@ fn main() {
                     ui.set_position(2);
                     ui.set_size(130);
                     ui.set_margin(200);
+                    ui.set_transparency(70);
                     ui.invoke_save();
                 });
             }
@@ -127,14 +129,14 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.size == 130 && f.margin == 200 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.size == 130 && f.margin == 200 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
                 ok(w(|ui| {
                     let s = ui.window().size();
                     let k = ui.window().scale_factor();
                     ((s.width as f32 / k).round(), (s.height as f32 / k).round())
-                }) == Some((720.0, 380.0)), "720 × 380 at any screen scale");
+                }) == Some((760.0, 450.0)), "760 × 450 at any screen scale");
                 settings_window::close();
                 settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}) }, true).unwrap();
             }

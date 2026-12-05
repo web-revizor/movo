@@ -38,6 +38,8 @@ pub struct Settings {
     pub overlay_size: usize,
     /// From the screen edge (bottom or top) to the pill, logical pixels.
     pub overlay_margin: usize,
+    /// Of the pill's glass background, % (50 = usual).
+    pub overlay_transparency: usize,
     pub mic_only_recording: bool,
     pub esc_cancels: bool,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
@@ -65,6 +67,7 @@ impl Default for Settings {
             overlay_theme: "auto".into(),
             overlay_size: 100,
             overlay_margin: 140,
+            overlay_transparency: 50,
             mic_only_recording: false,
             esc_cancels: true,
             doc: Map::new(),
@@ -137,6 +140,7 @@ impl Settings {
             overlay_theme: r.get("overlay_theme", d.overlay_theme, |v| one_of(v, &THEMES)),
             overlay_size: r.get("overlay_size", d.overlay_size, |v| int_in(v, SIZE_MIN as u64, SIZE_MAX as u64)),
             overlay_margin: r.get("overlay_margin", d.overlay_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
+            overlay_transparency: r.get("overlay_transparency", d.overlay_transparency, |v| int_in(v, 0, 100)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
             doc: Map::new(),
@@ -165,6 +169,7 @@ impl Settings {
             ("overlay_theme", json!(self.overlay_theme)),
             ("overlay_size", json!(self.overlay_size)),
             ("overlay_margin", json!(self.overlay_margin)),
+            ("overlay_transparency", json!(self.overlay_transparency)),
             ("mic_only_recording", json!(self.mic_only_recording)),
             ("esc_cancels", json!(self.esc_cancels)),
         ];
@@ -330,6 +335,8 @@ mod tests {
         assert_eq!((s.overlay_size, s.overlay_margin), (120, 0));
         let (s, bad) = Settings::parse(r#"{"overlay_size": 20, "overlay_margin": -5}"#);
         assert_eq!((s.overlay_size, s.overlay_margin), (100, 140), "out of range: defaults");
+        assert_eq!(Settings::parse(r#"{"overlay_transparency": 80}"#).0.overlay_transparency, 80);
+        assert_eq!(Settings::parse(r#"{"overlay_transparency": 101}"#).0.overlay_transparency, 50);
         assert_eq!(bad.len(), 2, "{bad:?}");
         let out = Settings::default().to_json();
         assert!(out.contains("\"overlay_size\": 100") && out.contains("\"overlay_margin\": 140"), "{out}");

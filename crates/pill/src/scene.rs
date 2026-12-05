@@ -47,6 +47,14 @@ pub const PROCESSING: &str = "Розпізнаю…";
 pub const DONE: &str = "Готово";
 pub const CANCELLED: &str = "Скасовано";
 
+/// How strongly the tint covers the acrylic for a background `transparency` (0 opaque, 0.5 the palette's `usual`,
+/// 1 the bare blur): linear on each half.
+pub fn tint_alpha(usual: u8, transparency: f32) -> u8 {
+    let t = transparency.clamp(0.0, 1.0);
+    let a = if t <= 0.5 { 255.0 + (usual as f32 - 255.0) * t * 2.0 } else { usual as f32 * (1.0 - t) * 2.0 };
+    a.round() as u8
+}
+
 /// Colours per Windows mode (0xRRGGBB). bg: without glass; tint laid over Windows' acrylic with tint_alpha.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -477,6 +485,17 @@ fn cross_path(k: f32) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn background_transparency() {
+        assert_eq!(tint_alpha(0x30, 0.5), 0x30, "the middle keeps the usual tint");
+        assert_eq!(tint_alpha(0x30, 0.0), 255, "0 % transparent: opaque");
+        assert_eq!(tint_alpha(0x30, 1.0), 0, "100 %: the bare blur");
+        assert_eq!(tint_alpha(0x60, 0.75), 0x30);
+        assert_eq!(tint_alpha(0x60, 0.25), 176);
+        assert_eq!(tint_alpha(0x30, 7.0), 0, "out of range is clamped");
+    }
+
     use super::*;
 
     fn scene() -> Scene {

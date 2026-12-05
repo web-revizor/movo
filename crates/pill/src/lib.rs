@@ -193,11 +193,13 @@ pub struct Look {
     pub size: f32,
     /// from the screen edge it sits at (bottom or top) to the pill, logical pixels
     pub margin: f32,
+    /// of the glass background: 0 opaque, 0.5 usual, 1 the bare blur (text and buttons stay opaque)
+    pub transparency: f32,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN }
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, transparency: 0.5 }
     }
 }
 
@@ -428,7 +430,7 @@ impl PillUi {
         self.ui.set_cancel_color(rgb(pal.muted));
         self.ui.set_cancel_sign(rgb(pal.text));
         // the acrylic, or a solid background where Windows has none
-        let glass = th.transparency && glass::acrylic(hwnd, pal.tint, pal.tint_alpha);
+        let glass = th.transparency && glass::acrylic(hwnd, pal.tint, scene::tint_alpha(pal.tint_alpha, self.look.transparency));
         if !glass {
             glass::off(hwnd);
         }

@@ -83,6 +83,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         theme: THEMES.iter().position(|t| *t == s.overlay_theme).unwrap_or(0),
         size: s.overlay_size,
         margin: s.overlay_margin,
+        transparency: s.overlay_transparency,
         autostart,
     };
     (f, Lists { langs, devices: devs })
@@ -120,6 +121,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     }
     s.overlay_size = f.size.clamp(SIZE_MIN, SIZE_MAX);
     s.overlay_margin = f.margin.min(MARGIN_MAX);
+    s.overlay_transparency = f.transparency.min(100);
 }
 
 #[cfg(test)]
@@ -213,10 +215,11 @@ mod tests {
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin), (130, 200));
+        f.transparency = 70;
         f.size = 500;
         f.margin = 5000;
         apply(&f, &lists, &mut back);
-        assert_eq!((back.overlay_size, back.overlay_margin), (SIZE_MAX, MARGIN_MAX));
+        assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, 70));
     }
 
     #[test]
