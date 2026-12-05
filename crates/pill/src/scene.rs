@@ -47,12 +47,12 @@ pub const PROCESSING: &str = "Розпізнаю…";
 pub const DONE: &str = "Готово";
 pub const CANCELLED: &str = "Скасовано";
 
-/// Colours per Windows mode (0xRRGGBB). bg: without glass; tint laid over the blurred screen with tint_share.
+/// Colours per Windows mode (0xRRGGBB). bg: without glass; tint laid over Windows' acrylic with tint_alpha.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
     pub bg: u32,
     pub tint: u32,
-    pub tint_share: f32,
+    pub tint_alpha: u8,
     pub text: u32,
     pub draft: u32,
     pub state: u32,
@@ -63,9 +63,9 @@ pub struct Palette {
 }
 
 pub const DARK: Palette =
-    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_share: 0.42, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff) };
+    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_alpha: 0x30, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff) };
 pub const LIGHT: Palette =
-    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_share: 0.55, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None };
+    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_alpha: 0x60, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {

@@ -16,9 +16,6 @@ export component PillWindow inherits Window {
     background: root.bg;
 
     in property <color> bg;
-    in property <image> glass;
-    in property <length> glass-y;
-    in property <bool> show-glass;
 
     in property <length> ring1-r;
     in property <color> ring1;
@@ -70,15 +67,6 @@ export component PillWindow inherits Window {
     property <length> mark-x: root.width - pad - button;
 
     default-font-family: "Segoe UI";
-
-    if root.show-glass: Image {
-        x: 0;
-        y: root.glass-y;
-        width: root.width;
-        height: root.height;
-        source: root.glass;
-        image-fit: fill;
-    }
 
     // rings from the dot while listening, then the dot
     Rectangle {

@@ -7,13 +7,11 @@ pub mod scene;
 pub mod theme;
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{Color, ComponentHandle, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
@@ -33,8 +31,6 @@ slint::include_modules!();
 
 pub const TITLE: &str = "tinyasr-pill";
 const TICK: Duration = Duration::from_millis(25);
-/// how often the glass looks at the screen under it again (each picture also waits for the screen's refresh)
-const GLASS_EVERY: Duration = Duration::from_millis(25);
 
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,
 /// before any window is made.
@@ -152,14 +148,6 @@ fn screen_under_cursor() -> (RECT, f32) {
     (mi.rcWork, dx as f32 / 96.0)
 }
 
-/// What the glass thread works on.
-#[derive(Default)]
-struct GlassJob {
-    rect: Option<RECT>,
-    tint: u32,
-    share: f32,
-}
-
 struct PillUi {
     ui: PillWindow,
     scene: Scene,
@@ -174,8 +162,6 @@ struct PillUi {
     shown: bool,
     solid: bool,
     hover: bool,
-    glass: Arc<Mutex<GlassJob>>,
-    glass_wake: Arc<AtomicBool>,
 }
 
 thread_local! {
@@ -270,9 +256,6 @@ impl Pill {
         ui.show().map_err(|e| format!("pill: {e}"))?;
         let measure = Measure::new();
         let space = measure.width(" ") - 1.0;
-        let glass = Arc::new(Mutex::new(GlassJob::default()));
-        let glass_wake = Arc::new(AtomicBool::new(false));
-        glass_thread(ui.as_weak(), glass.clone(), glass_wake.clone());
         PILL.with(|p| {
             *p.borrow_mut() = Some(PillUi {
                 ui,
@@ -288,8 +271,6 @@ impl Pill {
                 shown: false,
                 solid: false,
                 hover: false,
-                glass,
-                glass_wake,
             })
         });
         // winit makes the window once the event loop runs: styles go on at the first tick that finds it
@@ -306,39 +287,6 @@ impl Pill {
         std::mem::forget(t); // runs for the program's life; a no-op once set up
         Ok(PillHandle)
     }
-}
-
-fn glass_thread(weak: slint::Weak<PillWindow>, job: Arc<Mutex<GlassJob>>, wake: Arc<AtomicBool>) {
-    std::thread::Builder::new()
-        .name("pill-glass".into())
-        .spawn(move || {
-            loop {
-                let (rect, tint, share) = match job.lock() {
-                    Ok(g) => (g.rect, g.tint, g.share),
-                    Err(_) => return,
-                };
-                let Some(r) = rect else {
-                    // idle until the pill shows again
-                    while !wake.swap(false, Ordering::SeqCst) {
-                        std::thread::park_timeout(Duration::from_millis(500));
-                    }
-                    continue;
-                };
-                let t0 = Instant::now();
-                if let Some(pic) = glass::grab(r, tint, share) {
-                    let w = weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = w.upgrade() {
-                            let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(pic.w, pic.h);
-                            buf.make_mut_bytes().copy_from_slice(&pic.rgba);
-                            ui.set_glass(slint::Image::from_rgba8(buf));
-                        }
-                    });
-                }
-                std::thread::sleep(GLASS_EVERY.saturating_sub(t0.elapsed()));
-            }
-        })
-        .expect("glass thread");
 }
 
 impl PillUi {
@@ -374,30 +322,20 @@ impl PillUi {
         let pal = if th.light { scene::LIGHT } else { scene::DARK };
         self.scene.pal = pal;
         self.scene.accent = th.accent;
-        self.scene.glass = th.transparency;
         self.scene.from_top = self.position.starts_with("top");
         let (work, scale) = screen_under_cursor();
         self.scale = scale;
         self.home = place(work, scale, &self.position);
-        let (w, h) = ((WIDTH * scale).round() as i32, (HEIGHT * scale).round() as i32);
-        let rect = RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h };
-        self.ui.set_bg(rgb(pal.bg));
         self.ui.set_accent(rgb(th.accent));
         self.ui.set_cancel_color(rgb(pal.muted));
         self.ui.set_cancel_sign(rgb(pal.text));
-        self.ui.set_show_glass(th.transparency);
-        if th.transparency {
-            // the first picture before the pill shows, so it never appears without its glass
-            if let Some(pic) = glass::grab(rect, pal.tint, pal.tint_share) {
-                let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(pic.w, pic.h);
-                buf.make_mut_bytes().copy_from_slice(&pic.rgba);
-                self.ui.set_glass(slint::Image::from_rgba8(buf));
-            }
+        // the acrylic, or a solid background where Windows has none
+        let glass = th.transparency && glass::acrylic(hwnd, pal.tint, pal.tint_alpha);
+        if !glass {
+            glass::off(hwnd);
         }
-        if let Ok(mut g) = self.glass.lock() {
-            *g = GlassJob { rect: th.transparency.then_some(rect), tint: pal.tint, share: pal.tint_share };
-        }
-        self.glass_wake.store(true, Ordering::SeqCst);
+        self.scene.glass = glass;
+        self.ui.set_bg(if glass { Color::from_argb_u8(0, 0, 0, 0) } else { rgb(pal.bg) });
         let border = COLORREF((pal.border & 0xFF) << 16 | (pal.border & 0xFF00) | (pal.border >> 16 & 0xFF));
         // SAFETY: our window; a COLORREF for the border attribute.
         unsafe {
@@ -425,9 +363,6 @@ impl PillUi {
         if !f.visible {
             self.timer.stop();
             self.shown = false;
-            if let Ok(mut g) = self.glass.lock() {
-                g.rect = None;
-            }
             // SAFETY: our window.
             unsafe {
                 let _ = ShowWindow(hwnd, SW_HIDE);
@@ -436,7 +371,6 @@ impl PillUi {
             return;
         }
         let ui = &self.ui;
-        ui.set_glass_y(-f.dy);
         ui.set_ring1_r(f.rings[0].0);
         ui.set_ring1(color(f.rings[0].1));
         ui.set_ring2_r(f.rings[1].0);
@@ -476,16 +410,6 @@ impl PillUi {
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (f.alpha * 255.0).round() as u8, LWA_ALPHA);
         }
-        if let Ok(mut g) = self.glass.lock() {
-            // the picture is of the pill's place; while it slides it keeps the last one
-            if f.dy == 0.0 && f.glass {
-                let (w, h) = ((WIDTH * self.scale).round() as i32, (HEIGHT * self.scale).round() as i32);
-                g.rect = Some(RECT { left: self.home.0, top: self.home.1, right: self.home.0 + w, bottom: self.home.1 + h });
-            } else {
-                g.rect = None;
-            }
-        }
-        self.glass_wake.store(true, Ordering::SeqCst);
         // clicks go through the pill except on its buttons
         let over = f.buttons && self.cursor_on_buttons(hwnd, y);
         if over != self.hover {

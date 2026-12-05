@@ -4,8 +4,10 @@
 //! foreground window never changes, hidden after each result. The pill shows for about 7 s at its usual place.
 //!
 //! cargo run --release -p pill --example probe [--snapshots <folder>]
-//!   --snapshots: draws without the glass (nothing of the screen) and saves the pill at each state as
+//!   --snapshots: draws without the glass (solid background) and saves the pill at each state as
 //!   <state>-<theme>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
+//!   --glass-shot <folder>: lets the pill into screen capture for a moment while recording and saves the screen there,
+//!   glass included, as live-glass.rgba.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -51,6 +53,36 @@ fn process_cpu() -> f64 {
     s(k) + s(u)
 }
 
+/// The screen rectangle `r` as RGBA (header as in the snapshots).
+fn screen(r: RECT) -> Vec<u8> {
+    use windows::Win32::Graphics::Gdi::*;
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let mut px = vec![0u8; (w * h * 4) as usize];
+    // SAFETY: plain screen copy into our own bitmap.
+    unsafe {
+        let src = GetDC(None);
+        let dc = CreateCompatibleDC(Some(src));
+        let bm = CreateCompatibleBitmap(src, w, h);
+        let old = SelectObject(dc, bm.into());
+        let _ = BitBlt(dc, 0, 0, w, h, Some(src), r.left, r.top, SRCCOPY);
+        let mut bi = BITMAPINFO::default();
+        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+        GetDIBits(dc, bm, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut bi, DIB_RGB_COLORS);
+        SelectObject(dc, old);
+        let _ = DeleteObject(bm.into());
+        let _ = DeleteDC(dc);
+        ReleaseDC(None, src);
+    }
+    for p in px.chunks_mut(4) {
+        p.swap(0, 2);
+        p[3] = 255;
+    }
+    let mut b = (w as u32).to_le_bytes().to_vec();
+    b.extend((h as u32).to_le_bytes());
+    b.extend(px);
+    b
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -60,6 +92,7 @@ fn main() {
     let l2 = level.clone();
     let p = pill::Pill::start(Box::new(move || l2.get()), "bottom-center", "auto", move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
     let shots: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--snapshots").nth(1).map(Into::into);
+    let glass_shot: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--glass-shot").nth(1).map(Into::into);
     if shots.is_some() {
         p.solid(true);
     }
@@ -98,9 +131,23 @@ fn main() {
                 if i == 8 {
                     cpu_mark.set(process_cpu());
                 }
+                if let Some(dir) = &glass_shot {
+                    // SAFETY: capture setting of our own window, put back right after.
+                    unsafe {
+                        if i == 22 {
+                            let _ = SetWindowDisplayAffinity(h, WDA_NONE);
+                        }
+                        if i == 24 {
+                            let mut wr = RECT::default();
+                            let _ = GetWindowRect(h, &mut wr);
+                            let _ = std::fs::write(dir.join("live-glass.rgba"), screen(wr));
+                            let _ = SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE);
+                        }
+                    }
+                }
                 if i == 28 {
                     let busy = (process_cpu() - cpu_mark.get()) / 2.0 * 100.0;
-                    println!("     CPU while recording: {busy:.1} % of one core (glass, drawing, text)");
+                    println!("     CPU while recording: {busy:.1} % of one core (drawing, text)");
                     pr.check(busy < 25.0, "pill costs under a quarter of one core while recording");
                 }
                 if i == 20 {
