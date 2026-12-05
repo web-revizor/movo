@@ -1,0 +1,27 @@
+# environments and build output
+.venv/
+__pycache__/
+dist/
+target/
+target-portable/
+
+# model weights are never committed
+*.tzf
+*.tzf.gz
+*.onnx
+*.onnx.gz
+
+# upstream tinyasr clone (commit and local patch: README, vendor/tinyasr-external-vad.patch)
+vendor/tinyasr/
+
+# TEN VAD binaries: its license conditions do not fit GPL-3 redistribution (README, "Setup")
+vendor/ten-vad/
+
+# recordings and their expected texts: private voice messages
+samples/
+
+# personal settings (created with defaults on first run)
+tinyasr-ptt.json
+
+# development docs
+dev-docs/
