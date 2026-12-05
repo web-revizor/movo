@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, SampleFormat, Stream};
+use cpal::{Device, SampleFormat};
+pub use cpal::Stream;
 
 use crate::feed::Feed;
 
