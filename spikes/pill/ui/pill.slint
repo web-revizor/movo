@@ -1,0 +1,68 @@
+// Spike: the recording pill (throwaway). Sizes and timings from engines/tinyasr_ptt/overlay.py.
+export component Pill inherits Window {
+    title: "tinyasr-pill";
+    no-frame: true;
+    always-on-top: true;
+    width: 480px;
+    height: 120px;
+    background: #20242c;
+
+    in property <image> glass;
+    in property <float> t;              // seconds since start, driven at 40 fps
+    in property <[float]> bars: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    in property <string> sure: "";
+    in property <string> draft: "";
+    in property <int> words-shown;
+    out property <length> stop-x: stop.absolute-position.x;
+    out property <length> stop-y: stop.absolute-position.y;
+    callback stop-clicked();
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.glass;
+        image-fit: fill;
+    }
+    Rectangle { background: #1b1f27a0; }
+
+    // pulsing dot with a ring (1.4 s)
+    property <float> ring: mod(root.t, 1.4) / 1.4;
+    Rectangle {
+        x: 24px - 13px * ring; y: 22px - 13px * ring;
+        width: 26px * ring; height: self.width;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: #e24b4a.with-alpha(1 - ring);
+    }
+    Rectangle {
+        x: 18px; y: 16px; width: 12px; height: 12px; border-radius: 6px;
+        background: #e24b4a;
+    }
+    Text { x: 40px; y: 12px; text: "Слухаю…  " + floor(root.t / 60) + ":" + (mod(floor(root.t), 60) < 10 ? "0" : "") + mod(floor(root.t), 60); color: #e6e6e6; font-size: 13px; }
+
+    // 16-bar level wave
+    for v[i] in root.bars: Rectangle {
+        x: 300px + i * 7px;
+        y: 22px - max(2px, v * 18px) / 2;
+        width: 4px;
+        height: max(2px, v * 18px);
+        border-radius: 2px;
+        background: #e6e6e6;
+    }
+
+    stop := Rectangle {
+        x: 430px; y: 10px; width: 24px; height: 24px; border-radius: 12px;
+        background: ta.has-hover ? #f0605f : #e24b4a;
+        animate background { duration: 120ms; }
+        Rectangle { width: 8px; height: 8px; background: white; border-radius: 1px; }
+        ta := TouchArea { clicked => { root.stop-clicked(); } }
+    }
+
+    Text {
+        x: 16px; y: 44px; width: parent.width - 32px; height: 66px;
+        wrap: word-wrap;
+        text: root.sure + " " + root.draft;
+        color: #e6e6e6;
+        font-size: 15px;
+    }
+}
