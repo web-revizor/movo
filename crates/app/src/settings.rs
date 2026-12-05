@@ -1,0 +1,317 @@
+//! The settings file `tinyasr-ptt.json`: read with a fallback per key (a bad value takes its default and is reported),
+//! written back with every key the file held, unknown ones included, in their order.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+pub const FILE: &str = "tinyasr-ptt.json";
+pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
+pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Empty: none learned yet.
+    pub trigger: String,
+    /// Relative paths count from the settings file's folder.
+    pub model: String,
+    /// One language ("uk") or several ("uk,ru").
+    pub lang: String,
+    pub beam: usize,
+    pub threads: usize,
+    /// None: the Windows default microphone.
+    pub input_device: Option<String>,
+    pub min_seconds: f64,
+    pub click_seconds: f64,
+    pub trailing_space: bool,
+    pub beep: bool,
+    pub overlay: bool,
+    pub overlay_position: String,
+    pub auto_gain: bool,
+    pub overlay_theme: String,
+    pub mic_only_recording: bool,
+    pub esc_cancels: bool,
+    /// The file as read (key order, unknown keys); rewritten with the fields above on save.
+    doc: Map<String, Value>,
+    /// The file could not be read as JSON: it is kept aside before the first save.
+    broken: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            trigger: String::new(),
+            model: "models/en-ru-uk.tzf".into(),
+            lang: "uk".into(),
+            beam: 4,
+            threads: 4,
+            input_device: None,
+            min_seconds: 0.3,
+            click_seconds: 0.3,
+            trailing_space: true,
+            beep: false,
+            overlay: true,
+            overlay_position: "bottom-center".into(),
+            auto_gain: true,
+            overlay_theme: "auto".into(),
+            mic_only_recording: false,
+            esc_cancels: true,
+            doc: Map::new(),
+            broken: false,
+        }
+    }
+}
+
+/// Where the settings file lives for the exe at `exe_dir`: next to it, or, for a build inside a Cargo `target*` folder
+/// (dev runs), in the folder that holds that `target*` folder (the repository root).
+pub fn dir_for(exe_dir: &Path) -> PathBuf {
+    let mut p = exe_dir;
+    while let Some(parent) = p.parent() {
+        if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("target")) {
+            return parent.to_path_buf();
+        }
+        p = parent;
+    }
+    exe_dir.to_path_buf()
+}
+
+impl Settings {
+    /// Reads `path`; a missing file gives the defaults. Returns the problems found, one line each, in the user's words.
+    pub fn load(path: &Path) -> (Settings, Vec<String>) {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Settings::parse(&text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Settings::default(), vec![]),
+            Err(e) => (Settings { broken: true, ..Settings::default() }, vec![format!("Не вдалося прочитати налаштування ({e}); взято типові.")]),
+        }
+    }
+
+    pub fn parse(text: &str) -> (Settings, Vec<String>) {
+        let doc = match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
+            Ok(Value::Object(m)) => m,
+            _ => {
+                let s = Settings { broken: true, ..Settings::default() };
+                return (s, vec!["Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч.".into()]);
+            }
+        };
+        let mut bad = vec![];
+        let d = Settings::default();
+        let mut r = Reader { doc: &doc, bad: &mut bad };
+        let s = Settings {
+            trigger: r.get("trigger", d.trigger, |v| match v.as_str() {
+                Some("") => Some(String::new()),
+                Some(t) => input::Trigger::parse(t).ok().map(|t| t.to_string()),
+                None => None,
+            }),
+            model: r.get("model", d.model, |v| v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string)),
+            lang: r.get("lang", d.lang, |v| {
+                let s = v.as_str()?;
+                let ok = !s.trim().is_empty() && s.split(',').all(|l| !l.trim().is_empty() && l.trim().chars().all(|c| c.is_ascii_alphabetic()));
+                ok.then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
+            }),
+            beam: r.get("beam", d.beam, |v| int_in(v, 1, 16)),
+            threads: r.get("threads", d.threads, |v| int_in(v, 1, 64)),
+            input_device: r.get("input_device", d.input_device, |v| match v {
+                Value::Null => Some(None),
+                Value::String(s) if s.is_empty() => Some(None),
+                Value::String(s) => Some(Some(s.clone())),
+                _ => None,
+            }),
+            min_seconds: r.get("min_seconds", d.min_seconds, |v| num_in(v, 0.0, 10.0)),
+            click_seconds: r.get("click_seconds", d.click_seconds, |v| num_in(v, 0.0, 2.0)),
+            trailing_space: r.get("trailing_space", d.trailing_space, Value::as_bool),
+            beep: r.get("beep", d.beep, Value::as_bool),
+            overlay: r.get("overlay", d.overlay, Value::as_bool),
+            overlay_position: r.get("overlay_position", d.overlay_position, |v| one_of(v, &POSITIONS)),
+            auto_gain: r.get("auto_gain", d.auto_gain, Value::as_bool),
+            overlay_theme: r.get("overlay_theme", d.overlay_theme, |v| one_of(v, &THEMES)),
+            mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
+            esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
+            doc: Map::new(),
+            broken: false,
+        };
+        (Settings { doc, ..s }, bad)
+    }
+
+    /// The file's text: what it held, with the known keys set to the fields' values (new keys appended).
+    pub fn to_json(&self) -> String {
+        let mut m = self.doc.clone();
+        let known = [
+            ("trigger", json!(self.trigger)),
+            ("model", json!(self.model)),
+            ("lang", json!(self.lang)),
+            ("beam", json!(self.beam)),
+            ("threads", json!(self.threads)),
+            ("input_device", json!(self.input_device)),
+            ("min_seconds", json!(self.min_seconds)),
+            ("click_seconds", json!(self.click_seconds)),
+            ("trailing_space", json!(self.trailing_space)),
+            ("beep", json!(self.beep)),
+            ("overlay", json!(self.overlay)),
+            ("overlay_position", json!(self.overlay_position)),
+            ("auto_gain", json!(self.auto_gain)),
+            ("overlay_theme", json!(self.overlay_theme)),
+            ("mic_only_recording", json!(self.mic_only_recording)),
+            ("esc_cancels", json!(self.esc_cancels)),
+        ];
+        for (k, v) in known {
+            m.insert(k.into(), v);
+        }
+        serde_json::to_string_pretty(&Value::Object(m)).expect("a JSON map always serializes") + "\n"
+    }
+
+    /// Writes the file through a temporary one (a crash never leaves half a file); a broken old file is kept aside as
+    /// `<name>.broken` first.
+    pub fn save(&mut self, path: &Path) -> Result<(), String> {
+        if self.broken && path.exists() {
+            let aside = path.with_extension("json.broken");
+            std::fs::rename(path, &aside).map_err(|e| format!("{}: {e}", aside.display()))?;
+        }
+        self.broken = false;
+        let text = self.to_json();
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, &text).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.doc = match serde_json::from_str(&text) {
+            Ok(Value::Object(m)) => m,
+            _ => return Err("the written settings do not read back".into()),
+        };
+        Ok(())
+    }
+
+    /// The model file: relative paths count from `dir` (the settings file's folder).
+    pub fn model_path(&self, dir: &Path) -> PathBuf {
+        let p = PathBuf::from(&self.model);
+        if p.is_absolute() { p } else { dir.join(p) }
+    }
+
+    pub fn langs(&self) -> Vec<&str> {
+        self.lang.split(',').map(str::trim).filter(|s| !s.is_empty()).collect()
+    }
+}
+
+struct Reader<'a> {
+    doc: &'a Map<String, Value>,
+    bad: &'a mut Vec<String>,
+}
+
+impl Reader<'_> {
+    /// The value of `key` checked by `ok`; missing → `default` silently, rejected → `default` and a line in `bad`.
+    fn get<T>(&mut self, key: &str, default: T, ok: impl FnOnce(&Value) -> Option<T>) -> T {
+        let Some(v) = self.doc.get(key) else { return default };
+        ok(v).unwrap_or_else(|| {
+            self.bad.push(format!("Налаштування «{key}»: значення {v} не підходить, взято типове."));
+            default
+        })
+    }
+}
+
+fn int_in(v: &Value, lo: u64, hi: u64) -> Option<usize> {
+    v.as_u64().filter(|n| (lo..=hi).contains(n)).map(|n| n as usize)
+}
+
+fn num_in(v: &Value, lo: f64, hi: f64) -> Option<f64> {
+    v.as_f64().filter(|n| (lo..=hi).contains(n))
+}
+
+fn one_of(v: &Value, allowed: &[&str]) -> Option<String> {
+    v.as_str().filter(|s| allowed.contains(s)).map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file as written by hand or by an earlier build.
+    const OLD: &str = r#"{
+  "trigger": "mouse:x2",
+  "model": "F:/Models/stt/tinyasr/en-ru-uk.tzf",
+  "lang": "uk",
+  "beam": 4,
+  "threads": 4,
+  "input_device": null,
+  "min_seconds": 0.3,
+  "click_seconds": 0.3,
+  "trailing_space": true,
+  "beep": false,
+  "overlay": true,
+  "overlay_position": "bottom-center",
+  "auto_gain": true
+}
+"#;
+
+    #[test]
+    fn file_is_read_and_written_back() {
+        let (s, bad) = Settings::parse(OLD);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(s.trigger, "mouse:x2");
+        assert_eq!(s.model, "F:/Models/stt/tinyasr/en-ru-uk.tzf");
+        assert_eq!(s.input_device, None);
+        assert!(s.esc_cancels, "a key the old file lacks takes its default");
+        let out = s.to_json();
+        assert!(out.find("\"trigger\"").unwrap() < out.find("\"model\"").unwrap(), "order kept");
+        assert!(out.contains("\"min_seconds\": 0.3"), "{out}");
+    }
+
+    #[test]
+    fn bad_value_falls_back() {
+        let (s, bad) = Settings::parse(r#"{"beam": 99, "overlay_position": "middle", "beep": "yes", "lang": "", "threads": 2, "trigger": "mouse:x9"}"#);
+        assert_eq!(s.beam, 4);
+        assert_eq!(s.overlay_position, "bottom-center");
+        assert!(!s.beep);
+        assert_eq!(s.lang, "uk");
+        assert_eq!(s.trigger, "");
+        assert_eq!(s.threads, 2, "good values next to bad ones are kept");
+        assert_eq!(bad.len(), 5, "{bad:?}");
+        assert!(bad.iter().any(|b| b.contains("«beam»") && b.contains("99")), "{bad:?}");
+    }
+
+    #[test]
+    fn unknown_key_kept() {
+        let (mut s, bad) = Settings::parse(r#"{"my_note": {"a": 1}, "beam": 4}"#);
+        assert!(bad.is_empty());
+        s.beam = 6;
+        let out = s.to_json();
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v["my_note"], json!({"a": 1}));
+        assert_eq!(v["beam"], json!(6));
+        assert!(out.starts_with("{\n  \"my_note\""), "unknown key stays where it was: {out}");
+    }
+
+    #[test]
+    fn broken_file_gives_defaults_and_is_kept_aside_on_save() {
+        let dir = std::env::temp_dir().join(format!("tinyasr-settings-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        std::fs::write(&path, "{ not json").unwrap();
+        let (mut s, bad) = Settings::load(&path);
+        assert_eq!(bad.len(), 1);
+        assert_eq!(s.beam, 4);
+        s.beep = true;
+        s.save(&path).unwrap();
+        assert_eq!(std::fs::read_to_string(path.with_extension("json.broken")).unwrap(), "{ not json");
+        let (again, bad) = Settings::load(&path);
+        assert!(bad.is_empty() && again.beep);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let (s, bad) = Settings::load(Path::new("Z:/surely/not/here/tinyasr-ptt.json"));
+        assert!(bad.is_empty());
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn dev_builds_use_the_repository_root() {
+        assert_eq!(dir_for(Path::new("F:/r/target/release")), Path::new("F:/r"));
+        assert_eq!(dir_for(Path::new("F:/r/target-portable/release")), Path::new("F:/r"));
+        assert_eq!(dir_for(Path::new("D:/apps/dictation")), Path::new("D:/apps/dictation"));
+    }
+
+    #[test]
+    fn langs_split() {
+        let (s, _) = Settings::parse(r#"{"lang": "uk, ru"}"#);
+        assert_eq!(s.lang, "uk,ru");
+        assert_eq!(s.langs(), ["uk", "ru"]);
+    }
+}

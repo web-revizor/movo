@@ -7,3 +7,16 @@ publish.workspace = true
 
 [dependencies]
 engine = { path = "../engine" }
+input = { path = "../input" }
+audio = { path = "../audio" }
+serde_json = { version = "=1.0.145", features = ["preserve_order"] }
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }

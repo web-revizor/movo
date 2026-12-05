@@ -5,6 +5,10 @@
 //!   --realtime feeds at speaking pace (measures the wait after release). --clock estimated: the same audio always
 //!   gives the same text (re-decodes spaced by an estimate, not the real time they took), for comparisons.
 
+mod autostart;
+mod control;
+mod settings;
+
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 

@@ -1,0 +1,267 @@
+//! What happens on the trigger's presses and when the text is ready: one recording at a time, in order. The side
+//! effects (microphone, recognition, paste, what the user sees) go through `Parts`, so the rules are checked with fakes.
+
+use input::{Action, Input, Step};
+
+/// How a recording's recognition ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Text(String),
+    /// the microphone stopped working during the recording
+    Lost(String),
+    Cancelled,
+    Failed(String),
+}
+
+/// What the user is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Show {
+    Recording,
+    Processing,
+    Success,
+    Failure(String),
+    Cancelled,
+}
+
+pub trait Parts {
+    /// Opens the microphone if needed and starts a recording with its recognition.
+    fn start(&mut self) -> Result<(), String>;
+    /// Ends the recording; `cancel`: its text is not wanted (recognition stops early, nothing is pasted).
+    fn stop(&mut self, cancel: bool);
+    fn paste(&mut self, text: &str) -> Result<(), String>;
+    fn show(&mut self, s: Show);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Phase {
+    Idle,
+    Recording { t0: f64 },
+    /// waiting for the text; trigger presses are ignored until it comes
+    Finishing { spoken: f64, cancelled: bool },
+}
+
+pub struct Rules {
+    pub click_seconds: f64,
+    pub min_seconds: f64,
+    pub trailing_space: bool,
+}
+
+pub struct Controller<P: Parts> {
+    pub parts: P,
+    pub rules: Rules,
+    step: Step,
+    phase: Phase,
+}
+
+pub const NOTHING_HEARD: &str = "Нічого не почуто";
+pub const MIC_LOST: &str = "Мікрофон перестав працювати";
+
+impl<P: Parts> Controller<P> {
+    pub fn new(parts: P, rules: Rules) -> Controller<P> {
+        let step = Step::new(rules.click_seconds);
+        Controller { parts, rules, step, phase: Phase::Idle }
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.phase == Phase::Idle
+    }
+
+    /// A trigger press / release, the stop button or Esc, at time `t` (s).
+    pub fn input(&mut self, i: Input, t: f64) {
+        if matches!(self.phase, Phase::Finishing { .. }) {
+            return; // the previous recording is still being finished: one at a time
+        }
+        match self.step.on(i, t) {
+            Some(Action::Begin) => match self.parts.start() {
+                Ok(()) => {
+                    self.phase = Phase::Recording { t0: t };
+                    self.parts.show(Show::Recording);
+                }
+                Err(e) => {
+                    self.step = Step::new(self.rules.click_seconds);
+                    self.parts.show(Show::Failure(e));
+                }
+            },
+            Some(Action::End) => {
+                if let Phase::Recording { t0 } = self.phase {
+                    self.parts.stop(false);
+                    self.parts.show(Show::Processing);
+                    self.phase = Phase::Finishing { spoken: t - t0, cancelled: false };
+                }
+            }
+            Some(Action::Cancel) => {
+                self.parts.stop(true);
+                self.parts.show(Show::Cancelled);
+                self.phase = Phase::Finishing { spoken: 0.0, cancelled: true };
+            }
+            None => {}
+        }
+    }
+
+    /// Recognition of the current recording ended.
+    pub fn done(&mut self, o: Outcome) {
+        match self.phase {
+            Phase::Idle => {}
+            Phase::Recording { .. } => {
+                // ended on its own (microphone lost, recognition failed): the trigger's next press starts afresh
+                self.step = Step::new(self.rules.click_seconds);
+                self.parts.stop(true);
+                self.phase = Phase::Idle;
+                self.parts.show(Show::Failure(failure(&o)));
+            }
+            Phase::Finishing { spoken, cancelled } => {
+                self.phase = Phase::Idle;
+                if cancelled {
+                    return;
+                }
+                let show = match o {
+                    Outcome::Text(t) => {
+                        let t = t.trim();
+                        if spoken < self.rules.min_seconds || t.is_empty() {
+                            Show::Failure(NOTHING_HEARD.into())
+                        } else {
+                            let text = if self.rules.trailing_space { format!("{t} ") } else { t.to_string() };
+                            match self.parts.paste(&text) {
+                                Ok(()) => Show::Success,
+                                Err(e) => Show::Failure(format!("Не вдалося вставити текст: {e}")),
+                            }
+                        }
+                    }
+                    Outcome::Cancelled => return,
+                    o => Show::Failure(failure(&o)),
+                };
+                self.parts.show(show);
+            }
+        }
+    }
+}
+
+fn failure(o: &Outcome) -> String {
+    match o {
+        Outcome::Lost(_) => MIC_LOST.into(),
+        Outcome::Failed(e) => e.clone(),
+        Outcome::Text(_) | Outcome::Cancelled => NOTHING_HEARD.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        log: Vec<String>,
+        start_fails: bool,
+    }
+
+    impl Parts for Fake {
+        fn start(&mut self) -> Result<(), String> {
+            if self.start_fails {
+                return Err("no microphone".into());
+            }
+            self.log.push("start".into());
+            Ok(())
+        }
+        fn stop(&mut self, cancel: bool) {
+            self.log.push(if cancel { "stop cancel" } else { "stop" }.into());
+        }
+        fn paste(&mut self, text: &str) -> Result<(), String> {
+            self.log.push(format!("paste {text:?}"));
+            Ok(())
+        }
+        fn show(&mut self, s: Show) {
+            self.log.push(format!("{s:?}"));
+        }
+    }
+
+    fn ctl() -> Controller<Fake> {
+        Controller::new(Fake::default(), Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true })
+    }
+
+    #[test]
+    fn hold_speak_release_pastes() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        c.done(Outcome::Text(" Привіт світ ".into()));
+        assert_eq!(c.parts.log, ["start", "Recording", "stop", "Processing", "paste \"Привіт світ \"", "Success"]);
+        assert!(c.is_idle());
+    }
+
+    #[test]
+    fn press_during_finish_is_ignored() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        // pressed again while the text is still being finished
+        c.input(Input::Press, 2.1);
+        c.input(Input::Release, 2.2);
+        c.input(Input::Press, 2.3);
+        c.done(Outcome::Text("раз".into()));
+        assert_eq!(c.parts.log.iter().filter(|l| *l == "start").count(), 1, "{:?}", c.parts.log);
+        assert!(c.is_idle());
+        // its release came while finishing; the next press is a fresh start
+        c.input(Input::Press, 3.0);
+        assert_eq!(c.parts.log.iter().filter(|l| *l == "start").count(), 2);
+    }
+
+    #[test]
+    fn cancel_pastes_nothing() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.input(Input::Cancel, 1.0);
+        c.input(Input::Release, 1.2); // the trigger let go after Esc
+        c.done(Outcome::Cancelled);
+        assert_eq!(c.parts.log, ["start", "Recording", "stop cancel", "Cancelled"]);
+        assert!(c.is_idle());
+    }
+
+    #[test]
+    fn short_or_empty_recording_is_dropped() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 0.5);
+        c.done(Outcome::Text("  ".into()));
+        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(NOTHING_HEARD.into())));
+        let mut c = Controller::new(Fake::default(), Rules { click_seconds: 0.1, min_seconds: 0.3, trailing_space: false });
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 0.2);
+        c.done(Outcome::Text("так".into()));
+        assert!(!c.parts.log.iter().any(|l| l.starts_with("paste")), "{:?}", c.parts.log);
+    }
+
+    #[test]
+    fn microphone_lost_while_recording_resets() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.done(Outcome::Lost("device gone".into()));
+        assert_eq!(c.parts.log, ["start", "Recording", "stop cancel", &format!("{:?}", Show::Failure(MIC_LOST.into()))]);
+        c.input(Input::Release, 2.0); // the held trigger let go: nothing
+        assert_eq!(c.parts.log.len(), 4);
+        c.input(Input::Press, 3.0);
+        assert_eq!(c.parts.log[4], "start");
+    }
+
+    #[test]
+    fn start_failure_is_shown_and_next_press_retries() {
+        let mut c = ctl();
+        c.parts.start_fails = true;
+        c.input(Input::Press, 0.0);
+        assert_eq!(c.parts.log, [format!("{:?}", Show::Failure("no microphone".into()))]);
+        c.parts.start_fails = false;
+        c.input(Input::Release, 1.0);
+        c.input(Input::Press, 2.0);
+        assert_eq!(c.parts.log[1], "start");
+    }
+
+    #[test]
+    fn click_latches_until_next_press() {
+        let mut c = ctl();
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 0.1);
+        assert!(!c.parts.log.contains(&"stop".to_string()));
+        c.input(Input::Press, 3.0);
+        c.done(Outcome::Text("так".into()));
+        assert!(c.parts.log.contains(&"paste \"так \"".to_string()), "{:?}", c.parts.log);
+    }
+}
