@@ -1,5 +1,6 @@
 //! The pill's glass: the screen under a rectangle (windows left out of capture are not in it), at a quarter of the
-//! size, blurred and tinted. Made at quarter size: the same soft look for a sixteenth of the work.
+//! size, blurred and tinted. Made at quarter size: the same soft look for a sixteenth of the work. Reading the screen
+//! waits for its next refresh (~17 ms at 60 Hz) but costs little CPU (~6 % of one core at 60 pictures a second).
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{

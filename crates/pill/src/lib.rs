@@ -33,7 +33,8 @@ slint::include_modules!();
 
 pub const TITLE: &str = "tinyasr-pill";
 const TICK: Duration = Duration::from_millis(25);
-const GLASS_EVERY: Duration = Duration::from_millis(125);
+/// how often the glass looks at the screen under it again (each picture also waits for the screen's refresh)
+const GLASS_EVERY: Duration = Duration::from_millis(25);
 
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,
 /// before any window is made.

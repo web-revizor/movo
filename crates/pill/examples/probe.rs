@@ -41,6 +41,16 @@ fn visible(h: HWND) -> bool {
     unsafe { IsWindowVisible(h) }.as_bool()
 }
 
+/// CPU seconds this process has used.
+fn process_cpu() -> f64 {
+    use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+    let (mut c, mut e, mut k, mut u) = Default::default();
+    // SAFETY: query on this process.
+    let _ = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    let s = |f: windows::Win32::Foundation::FILETIME| ((f.dwHighDateTime as u64) << 32 | f.dwLowDateTime as u64) as f64 / 1e7;
+    s(k) + s(u)
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -66,8 +76,9 @@ fn main() {
     let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
     let words = "Спочатку вони додали просто перемикач у самій програмі щоб можна було обрати ліміт токенів і ще трохи слів щоб текст перейшов на четвертий рядок і прокрутився вгору".split(' ').collect::<Vec<_>>();
     let step = Rc::new(Cell::new(0usize));
+    let cpu_mark = Rc::new(Cell::new(0.0f64));
     let timer = slint::Timer::default();
-    let (pr, st, lv) = (probe.clone(), step.clone(), level.clone());
+    let (pr, st, lv, cpu_mark) = (probe.clone(), step.clone(), level.clone(), cpu_mark.clone());
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
         let i = st.get();
         st.set(i + 1);
@@ -84,6 +95,14 @@ fn main() {
                 lv.set(0.02 + 0.05 * ((t * 7.0).sin().abs() as f32));
                 let n = ((i - 4) * words.len() / 26).min(words.len());
                 p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
+                if i == 8 {
+                    cpu_mark.set(process_cpu());
+                }
+                if i == 28 {
+                    let busy = (process_cpu() - cpu_mark.get()) / 2.0 * 100.0;
+                    println!("     CPU while recording: {busy:.1} % of one core (glass, drawing, text)");
+                    pr.check(busy < 25.0, "pill costs under a quarter of one core while recording");
+                }
                 if i == 20 {
                     let mut wr = RECT::default();
                     let mut a = 0u32;
