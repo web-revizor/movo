@@ -22,7 +22,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, EnumThreadWindows, GWLP_WNDPROC, GetClassNameW, WM_CLOSE, WNDPROC, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SetLayeredWindowAttributes,
+    CallWindowProcW, EnumThreadWindows, GWLP_WNDPROC, GetClassNameW, WM_CLOSE, WNDPROC, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, w};
@@ -182,18 +182,42 @@ impl Drop for Measure {
     }
 }
 
-/// Where the pill goes: `position` ("bottom-center", "top-left", …) inside the work area `work` of a screen with
-/// `scale` (1.0 = 96 dpi). Physical pixels.
-pub fn place(work: RECT, scale: f32, position: &str) -> (i32, i32) {
-    let (w, h) = ((WIDTH * scale).round() as i32, (HEIGHT * scale).round() as i32);
-    let side = (scene::SIDE_OFFSET * scale).round() as i32;
-    let x = match position.rsplit('-').next() {
+/// How and where the pill shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Look {
+    /// "bottom-center", "top-left", …
+    pub position: String,
+    /// "auto" (as Windows), "light", "dark"
+    pub theme: String,
+    /// 1.0 = its usual size
+    pub size: f32,
+    /// from the screen edge it sits at (bottom or top) to the pill, logical pixels
+    pub margin: f32,
+}
+
+impl Default for Look {
+    fn default() -> Look {
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN }
+    }
+}
+
+/// Where the pill goes and its size, physical pixels (x, y, width, height): inside the work area `work` of a screen
+/// with `dpi` (1.0 = 96 dpi). The pill grows with `look.size`; its distance from the edges follows the screen's scale
+/// only, so a bigger pill keeps its place.
+pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
+    let s = dpi * look.size;
+    let (w, h) = ((WIDTH * s).round() as i32, (HEIGHT * s).round() as i32);
+    let side = (scene::SIDE_OFFSET * dpi).round() as i32;
+    let margin = (look.margin * dpi).round() as i32;
+    let x = match look.position.rsplit('-').next() {
         Some("left") => work.left + side,
         Some("right") => work.right - w - side,
         _ => (work.left + work.right - w) / 2,
     };
-    let y = if position.starts_with("top") { work.top + (scene::TOP_OFFSET * scale).round() as i32 } else { work.bottom - (scene::BOTTOM_OFFSET * scale).round() as i32 - h };
-    (x, y)
+    let y = if look.position.starts_with("top") { work.top + margin } else { work.bottom - margin - h };
+    // never past the screen's edges, whatever the margin
+    let y = y.clamp(work.top, (work.bottom - h).max(work.top));
+    (x, y, w, h)
 }
 
 /// The work area and scale of the screen with the cursor.
@@ -218,9 +242,10 @@ struct PillUi {
     timer: slint::Timer,
     measure: Measure,
     level: Box<dyn Fn() -> f32>,
-    position: String,
-    theme: String,
+    look: Look,
     home: (i32, i32),
+    size: (i32, i32),
+    /// screen scale × the pill's size: what Slint draws with
     scale: f32,
     shown: bool,
     solid: bool,
@@ -279,13 +304,9 @@ impl PillHandle {
         Self::with(move |p, _| p.solid = on);
     }
 
-    /// Position ("bottom-center", …) and theme ("auto", "light", "dark") for the next time it appears.
-    pub fn configure(&self, position: &str, theme: &str) {
-        let (pos, th) = (position.to_string(), theme.to_string());
-        Self::with(move |p, _| {
-            p.position = pos;
-            p.theme = th;
-        });
+    /// Place, theme and size for the next time it appears.
+    pub fn configure(&self, look: Look) {
+        Self::with(move |p, _| p.look = look);
     }
 }
 
@@ -306,8 +327,7 @@ impl Pill {
     /// `on_stop` / `on_cancel`: its buttons were clicked.
     pub fn start(
         level: Box<dyn Fn() -> f32>,
-        position: &str,
-        theme: &str,
+        look: Look,
         on_stop: impl Fn() + 'static,
         on_cancel: impl Fn() + 'static,
     ) -> Result<PillHandle, String> {
@@ -317,6 +337,11 @@ impl Pill {
         ui.window().on_close_requested(|| {
             close_asked();
             slint::CloseRequestResponse::KeepWindowShown
+        });
+        // the pill sets its own scale (screen scale × its size) each time it appears; Windows' DPI changes would undo it
+        ui.window().on_winit_window_event(|_, e| match e {
+            winit::event::WindowEvent::ScaleFactorChanged { .. } => slint::winit_030::EventResult::PreventDefault,
+            _ => slint::winit_030::EventResult::Propagate,
         });
         ui.set_font_px(scene::FONT_PX);
         ui.set_state_font_px(scene::STATE_FONT_PX);
@@ -331,10 +356,10 @@ impl Pill {
                 timer: slint::Timer::default(),
                 measure,
                 level,
-                position: position.into(),
-                theme: theme.into(),
+                look,
                 home: (0, 0),
-                scale: 1.0,
+                size: (0, 0),
+                scale: 0.0,
                 shown: false,
                 solid: false,
                 hover: false,
@@ -384,15 +409,21 @@ impl PillUi {
         if self.scene.mode == scene::Mode::Hidden || self.shown {
             return;
         }
-        let mut th = theme::read(&self.theme);
+        let mut th = theme::read(&self.look.theme);
         th.transparency &= !self.solid;
         let pal = if th.light { scene::LIGHT } else { scene::DARK };
         self.scene.pal = pal;
         self.scene.accent = th.accent;
-        self.scene.from_top = self.position.starts_with("top");
-        let (work, scale) = screen_under_cursor();
-        self.scale = scale;
-        self.home = place(work, scale, &self.position);
+        self.scene.from_top = self.look.position.starts_with("top");
+        let (work, dpi) = screen_under_cursor();
+        let (x, y, w, h) = place(work, dpi, &self.look);
+        self.home = (x, y);
+        self.size = (w, h);
+        let scale = dpi * self.look.size;
+        if scale != self.scale {
+            self.scale = scale;
+            self.ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        }
         self.ui.set_accent(rgb(th.accent));
         self.ui.set_cancel_color(rgb(pal.muted));
         self.ui.set_cancel_sign(rgb(pal.text));
@@ -408,7 +439,7 @@ impl PillUi {
         unsafe {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&border as *const COLORREF).cast(), 4);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, self.home.1, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, self.home.1, self.size.0, self.size.1, SWP_NOACTIVATE);
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
         self.shown = true;
@@ -474,7 +505,7 @@ impl PillUi {
         let y = self.home.1 + (f.dy * self.scale).round() as i32;
         // SAFETY: our window.
         unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, y, self.size.0, self.size.1, SWP_NOACTIVATE);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (f.alpha * 255.0).round() as u8, LWA_ALPHA);
         }
         // clicks go through the pill except on its buttons
@@ -512,16 +543,37 @@ mod tests {
 
     const WORK: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
 
+    fn look(position: &str, size: f32, margin: f32) -> Look {
+        Look { position: position.into(), size, margin, ..Look::default() }
+    }
+
     #[test]
     fn pill_position_dpi() {
-        // 100 %: bottom centre, 90 px above the work area's bottom
-        assert_eq!(place(WORK, 1.0, "bottom-center"), ((1920 - 480) / 2, 1040 - 90 - 137));
-        // 150 %: sized and offset in logical pixels (720 × 206 physical)
-        assert_eq!(place(WORK, 1.5, "bottom-center"), ((1920 - 720) / 2, 1040 - 135 - 206));
-        assert_eq!(place(WORK, 1.5, "top-right"), (1920 - 720 - 45, 90));
+        // 100 %: bottom centre, 140 px above the work area's bottom by default
+        assert_eq!(place(WORK, 1.0, &Look::default()), ((1920 - 480) / 2, 1040 - 140 - 137, 480, 137));
+        // screen at 150 %: sized and offset in logical pixels (720 × 206 physical)
+        assert_eq!(place(WORK, 1.5, &look("bottom-center", 1.0, 140.0)), ((1920 - 720) / 2, 1040 - 210 - 206, 720, 206));
+        assert_eq!(place(WORK, 1.5, &look("top-right", 1.0, 60.0)), (1920 - 720 - 45, 90, 720, 206));
         // a second screen left of the main one, with its own work area
         let left = RECT { left: -2560, top: 0, right: 0, bottom: 1400 };
-        let (x, y) = place(left, 1.25, "bottom-left");
+        let (x, y, ..) = place(left, 1.25, &look("bottom-left", 1.0, 90.0));
         assert_eq!((x, y), (-2560 + 38, 1400 - 113 - 171));
+    }
+
+    #[test]
+    fn pill_size_keeps_the_margin() {
+        // 130 %: 624 × 178, still 140 px from the bottom and centred; corners keep their side offset
+        assert_eq!(place(WORK, 1.0, &look("bottom-center", 1.3, 140.0)), ((1920 - 624) / 2, 1040 - 140 - 178, 624, 178));
+        assert_eq!(place(WORK, 1.0, &look("top-left", 1.3, 140.0)), (30, 140, 624, 178));
+        // screen 150 % × size 80 %: 576 × 164 physical, margin by the screen's scale only (100 → 150)
+        assert_eq!(place(WORK, 1.5, &look("bottom-right", 0.8, 100.0)), (1920 - 576 - 45, 1040 - 150 - 164, 576, 164));
+    }
+
+    #[test]
+    fn pill_margin_stays_on_screen() {
+        // a margin taller than the screen leaves the pill at the opposite edge, not off screen
+        assert_eq!(place(WORK, 1.0, &look("bottom-center", 1.0, 2000.0)).1, 0);
+        assert_eq!(place(WORK, 1.0, &look("top-center", 1.0, 2000.0)).1, 1040 - 137);
+        assert_eq!(place(WORK, 1.0, &look("bottom-center", 1.0, 0.0)).1, 1040 - 137);
     }
 }

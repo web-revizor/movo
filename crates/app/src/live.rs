@@ -175,8 +175,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
         let (f, stop, cancel) = (feed.clone(), tx.clone(), tx.clone());
         Some(Pill::start(
             Box::new(move || f.level()),
-            &s.overlay_position,
-            &s.overlay_theme,
+            pill_look(&s),
             move || {
                 let _ = stop.send(Event::Input(Input::Stop, now()));
             },
@@ -354,7 +353,7 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
         }
     }
     if let Some(p) = &c.parts.pill {
-        p.configure(&s.overlay_position, &s.overlay_theme);
+        p.configure(pill_look(&s));
     }
     if !rec {
         c.parts.tray.set(Icon::Idle, &tip(&s));
@@ -439,6 +438,16 @@ fn save_one(path: &Path, change: impl FnOnce(&mut Settings)) {
     change(&mut s);
     if let Err(e) = s.save(path) {
         win::error_box(&format!("Не вдалося зберегти налаштування: {e}"));
+    }
+}
+
+/// How the pill shows, from the settings.
+fn pill_look(s: &Settings) -> pill::Look {
+    pill::Look {
+        position: s.overlay_position.clone(),
+        theme: s.overlay_theme.clone(),
+        size: s.overlay_size as f32 / 100.0,
+        margin: s.overlay_margin as f32,
     }
 }
 

@@ -8,6 +8,11 @@ use serde_json::{Map, Value, json};
 pub const FILE: &str = "tinyasr-ptt.json";
 pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
+/// The pill's size range, %.
+pub const SIZE_MIN: usize = 70;
+pub const SIZE_MAX: usize = 160;
+/// The pill's farthest place from the screen edge, logical pixels.
+pub const MARGIN_MAX: usize = 600;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -29,6 +34,10 @@ pub struct Settings {
     pub overlay_position: String,
     pub auto_gain: bool,
     pub overlay_theme: String,
+    /// The pill's size, % of its usual size.
+    pub overlay_size: usize,
+    /// From the screen edge (bottom or top) to the pill, logical pixels.
+    pub overlay_margin: usize,
     pub mic_only_recording: bool,
     pub esc_cancels: bool,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
@@ -54,6 +63,8 @@ impl Default for Settings {
             overlay_position: "bottom-center".into(),
             auto_gain: true,
             overlay_theme: "auto".into(),
+            overlay_size: 100,
+            overlay_margin: 140,
             mic_only_recording: false,
             esc_cancels: true,
             doc: Map::new(),
@@ -124,6 +135,8 @@ impl Settings {
             overlay_position: r.get("overlay_position", d.overlay_position, |v| one_of(v, &POSITIONS)),
             auto_gain: r.get("auto_gain", d.auto_gain, Value::as_bool),
             overlay_theme: r.get("overlay_theme", d.overlay_theme, |v| one_of(v, &THEMES)),
+            overlay_size: r.get("overlay_size", d.overlay_size, |v| int_in(v, SIZE_MIN as u64, SIZE_MAX as u64)),
+            overlay_margin: r.get("overlay_margin", d.overlay_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
             doc: Map::new(),
@@ -150,6 +163,8 @@ impl Settings {
             ("overlay_position", json!(self.overlay_position)),
             ("auto_gain", json!(self.auto_gain)),
             ("overlay_theme", json!(self.overlay_theme)),
+            ("overlay_size", json!(self.overlay_size)),
+            ("overlay_margin", json!(self.overlay_margin)),
             ("mic_only_recording", json!(self.mic_only_recording)),
             ("esc_cancels", json!(self.esc_cancels)),
         ];
@@ -306,6 +321,18 @@ mod tests {
         assert_eq!(dir_for(Path::new("F:/r/target/release")), Path::new("F:/r"));
         assert_eq!(dir_for(Path::new("F:/r/target-portable/release")), Path::new("F:/r"));
         assert_eq!(dir_for(Path::new("D:/apps/dictation")), Path::new("D:/apps/dictation"));
+    }
+
+    #[test]
+    fn pill_size_and_margin() {
+        let (s, bad) = Settings::parse(r#"{"overlay_size": 120, "overlay_margin": 0}"#);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!((s.overlay_size, s.overlay_margin), (120, 0));
+        let (s, bad) = Settings::parse(r#"{"overlay_size": 20, "overlay_margin": -5}"#);
+        assert_eq!((s.overlay_size, s.overlay_margin), (100, 140), "out of range: defaults");
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        let out = Settings::default().to_json();
+        assert!(out.contains("\"overlay_size\": 100") && out.contains("\"overlay_margin\": 140"), "{out}");
     }
 
     #[test]

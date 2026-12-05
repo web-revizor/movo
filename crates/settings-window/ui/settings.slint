@@ -1,7 +1,7 @@
 // The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Switch, ComboBox, Button, Palette } from "std-widgets.slint";
+import { Switch, ComboBox, Button, Palette, Slider } from "std-widgets.slint";
 
 component Icon inherits Path {
     width: 18px;
@@ -152,6 +152,9 @@ export component SettingsWindow inherits Window {
     // 0 top left, 1 top centre, 2 top right, 3 bottom left, 4 bottom centre, 5 bottom right
     in-out property <int> position;
     in-out property <int> theme;
+    // the pill's size, %, and its distance from the screen edge, px
+    in-out property <int> size;
+    in-out property <int> margin;
     in-out property <bool> autostart;
 
     in-out property <bool> changed;
@@ -391,6 +394,48 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Розмір";
+                                enabled: root.overlay;
+                                Slider {
+                                    width: 170px;
+                                    enabled: root.overlay;
+                                    minimum: 70;
+                                    maximum: 160;
+                                    value: root.size;
+                                    changed(v) => {
+                                        root.size = Math.round(v / 10) * 10;
+                                        root.changed = true;
+                                    }
+                                }
+                                Text {
+                                    width: 56px;
+                                    horizontal-alignment: right;
+                                    text: root.size + " %";
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: "Відступ від краю екрана";
+                                enabled: root.overlay;
+                                Slider {
+                                    width: 170px;
+                                    enabled: root.overlay;
+                                    minimum: 0;
+                                    maximum: 600;
+                                    value: root.margin;
+                                    changed(v) => {
+                                        root.margin = Math.round(v / 10) * 10;
+                                        root.changed = true;
+                                    }
+                                }
+                                Text {
+                                    width: 56px;
+                                    horizontal-alignment: right;
+                                    text: root.margin + " пкс";
                                 }
                             }
                             Line { }

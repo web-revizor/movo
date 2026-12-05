@@ -28,6 +28,9 @@ pub struct Form {
     pub overlay: bool,
     pub position: usize,
     pub theme: usize,
+    /// the pill's size, % (70..=160), and its distance from the screen edge, logical pixels (0..=600)
+    pub size: usize,
+    pub margin: usize,
     pub autostart: bool,
 }
 
@@ -162,6 +165,8 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_overlay(f.overlay);
     ui.set_position(f.position as i32);
     ui.set_theme(f.theme as i32);
+    ui.set_size(f.size as i32);
+    ui.set_margin(f.margin as i32);
     ui.set_autostart(f.autostart);
     ui.set_changed(false);
 }
@@ -182,6 +187,8 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         overlay: ui.get_overlay(),
         position: ui.get_position().max(0) as usize,
         theme: ui.get_theme().max(0) as usize,
+        size: ui.get_size().max(0) as usize,
+        margin: ui.get_margin().max(0) as usize,
         autostart: ui.get_autostart(),
     }
 }

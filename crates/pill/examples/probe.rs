@@ -8,6 +8,7 @@
 //!   <state>-<theme>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
 //!   --glass-shot <folder>: lets the pill into screen capture for a moment while recording and saves the screen there,
 //!   glass included, as live-glass.rgba.
+//!   --size <factor>: the pill at that size (1.0 = usual), checked to be drawn and sized so.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -103,7 +104,9 @@ fn main() {
     let (s2, c2) = (stops.clone(), cancels.clone());
     let level = Rc::new(Cell::new(0.0f32));
     let l2 = level.clone();
-    let p = pill::Pill::start(Box::new(move || l2.get()), "bottom-center", "auto", move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let look = pill::Look { size, ..pill::Look::default() };
+    let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
     let shots: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--snapshots").nth(1).map(Into::into);
     let glass_shot: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--glass-shot").nth(1).map(Into::into);
     if shots.is_some() {
@@ -192,16 +195,16 @@ fn main() {
                     pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
                     let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
                     pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
-                    let (px, py) = pill::place(mi.rcWork, scale, "bottom-center");
+                    let (px, py, ..) = pill::place(mi.rcWork, scale, &look);
                     pr.check((wr.left, wr.top) == (px, py), &format!("placed at {px},{py} on the cursor's screen (is {},{})", wr.left, wr.top));
                     let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);
-                    pr.check((w - (480.0 * scale) as i32).abs() <= 2 && (hh - (137.0 * scale) as i32).abs() <= 2, &format!("sized 480×137 logical at {scale} ({w}×{hh})"));
+                    pr.check((w - (480.0 * scale * size) as i32).abs() <= 2 && (hh - (137.0 * scale * size) as i32).abs() <= 2, &format!("sized 480×137 logical × {size} at {scale} ({w}×{hh})"));
                     // the middle of the text area: clicks go to the window below
-                    let mid = POINT { x: wr.left + w / 2, y: wr.top + (100.0 * scale) as i32 };
+                    let mid = POINT { x: wr.left + w / 2, y: wr.top + (100.0 * scale * size) as i32 };
                     // SAFETY: plain query.
                     pr.check(unsafe { WindowFromPoint(mid) } != h, "clicks pass through the text area");
                     // a posted click on the stop button (client coordinates of its centre); cancel follows at i == 22
-                    click(h, scale, 420.0);
+                    click(h, scale * size, 420.0);
                 }
             }
             31 => {

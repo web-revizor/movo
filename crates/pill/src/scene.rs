@@ -14,8 +14,8 @@ pub const TEXT_W: f32 = WIDTH - 2.0 * PAD;
 pub const HEIGHT: f32 = TEXT_TOP + LINE_H * LINES as f32 + PAD;
 pub const FONT_PX: f32 = 16.0;
 pub const STATE_FONT_PX: f32 = 13.0;
-pub const BOTTOM_OFFSET: f32 = 90.0;
-pub const TOP_OFFSET: f32 = 60.0;
+/// From the screen edge (bottom or top) to the pill by default, logical pixels: above a chat window's input field.
+pub const EDGE_MARGIN: f32 = 140.0;
 pub const SIDE_OFFSET: f32 = 30.0;
 
 pub const RED: u32 = 0xe24b4a;

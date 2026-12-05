@@ -30,6 +30,8 @@ fn sample() -> Form {
         overlay: true,
         position: 4,
         theme: 0,
+        size: 100,
+        margin: 140,
         autostart: true,
     }
 }
@@ -116,6 +118,8 @@ fn main() {
                 w(|ui| {
                     ui.set_beep(true);
                     ui.set_position(2);
+                    ui.set_size(130);
+                    ui.set_margin(200);
                     ui.invoke_save();
                 });
             }
@@ -123,7 +127,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.size == 130 && f.margin == 200 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
                 ok(w(|ui| {

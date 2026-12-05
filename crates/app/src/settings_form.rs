@@ -3,7 +3,7 @@
 use input::Trigger;
 use settings_window::Form;
 
-use crate::settings::{POSITIONS, Settings, THEMES};
+use crate::settings::{MARGIN_MAX, POSITIONS, SIZE_MAX, SIZE_MIN, Settings, THEMES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
 const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
@@ -81,6 +81,8 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         overlay: s.overlay,
         position: SCREEN_ORDER.iter().position(|p| *p == s.overlay_position).unwrap_or(4),
         theme: THEMES.iter().position(|t| *t == s.overlay_theme).unwrap_or(0),
+        size: s.overlay_size,
+        margin: s.overlay_margin,
         autostart,
     };
     (f, Lists { langs, devices: devs })
@@ -116,6 +118,8 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     if let Some(t) = THEMES.get(f.theme) {
         s.overlay_theme = t.to_string();
     }
+    s.overlay_size = f.size.clamp(SIZE_MIN, SIZE_MAX);
+    s.overlay_margin = f.margin.min(MARGIN_MAX);
 }
 
 #[cfg(test)]
@@ -197,6 +201,22 @@ mod tests {
         assert_eq!(back.input_device.as_deref(), Some("USB"));
         assert_eq!((back.overlay_position.as_str(), back.overlay_theme.as_str()), ("top-left", "light"));
         assert_eq!(back.beep, !s.beep);
+    }
+
+    #[test]
+    fn pill_size_and_margin_reach_the_settings_within_range() {
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!((f.size, f.margin), (100, 140));
+        f.size = 130;
+        f.margin = 200;
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.overlay_size, back.overlay_margin), (130, 200));
+        f.size = 500;
+        f.margin = 5000;
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.overlay_size, back.overlay_margin), (SIZE_MAX, MARGIN_MAX));
     }
 
     #[test]
