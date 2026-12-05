@@ -34,6 +34,8 @@ fn sample() -> Form {
         margin: 140,
         transparency: 50,
         autostart: true,
+        screen_w: 1920.0,
+        screen_h: 1040.0,
     }
 }
 
@@ -48,7 +50,9 @@ fn main() {
         .unwrap();
     let saved: Rc<RefCell<Vec<Form>>> = Rc::default();
     let learns = Rc::new(RefCell::new((0, 0)));
-    let (s2, l2, l3) = (saved.clone(), learns.clone(), learns.clone());
+    // what the pill preview was asked: Some(position) or None
+    let previews: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
+    let (s2, l2, l3, p2) = (saved.clone(), learns.clone(), learns.clone(), previews.clone());
     let interactive = check.is_none();
     settings_window::open(
         sample(),
@@ -61,11 +65,18 @@ fn main() {
                 l2.borrow_mut().0 += 1;
                 if interactive {
                     // a stand-in for the real listening: a button "pressed" after 2 s
-                    slint::Timer::single_shot(Duration::from_millis(1200), || settings_window::learn_text("Миша X1 — натисніть ще раз, щоб підтвердити"));
-                    slint::Timer::single_shot(Duration::from_secs(3), || settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into()))));
+                    slint::Timer::single_shot(Duration::from_millis(1200), || settings_window::learn_press("Миша X1", 1));
+                    slint::Timer::single_shot(Duration::from_millis(2000), || settings_window::learn_press("Миша X1", 2));
+                    slint::Timer::single_shot(Duration::from_millis(2400), || settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into()))));
                 }
             }),
             learn_cancel: Box::new(move || l3.borrow_mut().1 += 1),
+            preview: Box::new(move |f| {
+                if interactive {
+                    println!("preview: {:?}", f.as_ref().map(|f| (f.position, f.margin, f.size, f.transparency, f.theme)));
+                }
+                p2.borrow_mut().push(f.map(|f| f.position));
+            }),
         },
         false,
     )
@@ -104,23 +115,26 @@ fn main() {
         match i {
             1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),
             6 => {
+                ok(*previews.borrow() == [Some(4), None], "the Пігулка section shows the pill, leaving it hides it");
                 w(|ui| ui.set_page(0));
                 ok(w(|ui| !ui.get_changed()) == Some(true), "nothing changed yet: Зберегти is off");
                 w(|ui| ui.invoke_learn());
-                settings_window::learn_text("Миша X1 — натисніть ще раз, щоб підтвердити");
+                settings_window::learn_press("Миша X1", 1);
             }
             8 => {
                 shot("button-learning");
                 ok(learns.borrow().0 == 1, "Змінити… asks the program to listen");
+                ok(w(|ui| ui.get_learn_key() == "Миша X1" && ui.get_presses() == 1) == Some(true), "the key shows the pressed button and one dot");
                 settings_window::learned(Some(("mouse:x1".into(), "Миша X1".into())));
             }
             9 => {
                 ok(w(|ui| ui.get_trigger_label() == "Миша X1" && ui.get_changed() && !ui.get_learning()) == Some(true), "the new button shows, Зберегти is on");
                 w(|ui| {
                     ui.set_beep(true);
-                    ui.set_position(2);
+                    ui.set_page(3);
+                    // dragged near the top left corner of a 1920 × 1040 screen
+                    ui.invoke_pill_dragged(10.0, 63.0, 624.0, 178.0);
                     ui.set_size(130);
-                    ui.set_margin(200);
                     ui.set_transparency(70);
                     ui.invoke_save();
                 });
@@ -129,8 +143,9 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 2 && f.size == 130 && f.margin == 200 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
+                ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the drag");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
                 ok(w(|ui| {
                     let s = ui.window().size();
@@ -138,7 +153,8 @@ fn main() {
                     ((s.width as f32 / k).round(), (s.height as f32 / k).round())
                 }) == Some((760.0, 450.0)), "760 × 450 at any screen scale");
                 settings_window::close();
-                settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}) }, true).unwrap();
+                ok(previews.borrow().last() == Some(&None), "closing the window hides the preview");
+                settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}), preview: Box::new(|_| {}) }, true).unwrap();
             }
             11 => {
                 ok(w(|ui| ui.get_learning()) == Some(true), "opened for a new button: learning starts by itself");

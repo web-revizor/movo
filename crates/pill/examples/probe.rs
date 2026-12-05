@@ -97,6 +97,31 @@ fn click(h: HWND, scale: f32, x: f32) {
     }
 }
 
+/// The pill window's rectangle, its screen's work area and scale (1.0 = 96 dpi), physical pixels.
+fn geometry(h: HWND) -> (RECT, RECT, f32) {
+    let mut wr = RECT::default();
+    let mut cur = POINT::default();
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let (mut dx, mut dy) = (96, 96);
+    // SAFETY: plain queries on our own window and the screen.
+    unsafe {
+        let _ = GetWindowRect(h, &mut wr);
+        let _ = GetCursorPos(&mut cur);
+        let mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
+        let _ = GetMonitorInfoW(mon, &mut mi);
+        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+    }
+    (wr, mi.rcWork, dx as f32 / 96.0)
+}
+
+/// Whether the pill stands where `look` puts it, at its size (±2 px).
+fn placed_as(h: HWND, look: &pill::Look) -> (bool, String) {
+    let (wr, work, scale) = geometry(h);
+    let (x, y, w, hh) = pill::place(work, scale, look);
+    let good = (wr.left, wr.top) == (x, y) && (wr.right - wr.left - w).abs() <= 2 && (wr.bottom - wr.top - hh).abs() <= 2;
+    (good, format!("want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top))
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -220,7 +245,34 @@ fn main() {
             55 => p.failure("Нічого не почуто"),
             60 => pr.check(visible(h), "failure shown without a recording"),
             68 => pr.check(!visible(h), "hidden after failure (0.8 s + slide)"),
-            69 => {
+            // the settings window's preview: no recording, sample text, clicks go through everywhere
+            69 => p.preview(Some(pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() })),
+            75 => {
+                pr.check(visible(h), "preview shows the pill without a recording");
+                let (good, how) = placed_as(h, &pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() });
+                pr.check(good, &format!("preview at its look's place and size ({how})"));
+                // SAFETY: plain query on our own window.
+                let ex = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32;
+                pr.check(ex & WS_EX_TRANSPARENT.0 != 0, "clicks pass through the whole preview");
+                // saved meanwhile: comes back when the preview ends
+                p.configure(pill::Look { margin: 200.0, ..look.clone() });
+                p.preview(Some(pill::Look { position: "bottom-left".into(), size: 0.8, margin: 300.0, ..look.clone() }));
+            }
+            78 => {
+                let (good, how) = placed_as(h, &pill::Look { position: "bottom-left".into(), size: 0.8, margin: 300.0, ..look.clone() });
+                pr.check(good, &format!("preview moves and resizes at once ({how})"));
+                p.preview(None);
+            }
+            86 => {
+                pr.check(!visible(h), "hidden when the preview ends");
+                p.recording();
+            }
+            90 => {
+                let (good, how) = placed_as(h, &pill::Look { margin: 200.0, ..look.clone() });
+                pr.check(visible(h) && good, &format!("the next recording shows at the saved place ({how})"));
+                p.cancelled();
+            }
+            100 => {
                 drop(pr);
                 let mut pr = probe.borrow_mut();
                 pr.check(stops.get() == 1, &format!("stop button click reached ({})", stops.get()));

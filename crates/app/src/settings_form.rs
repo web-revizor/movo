@@ -85,6 +85,9 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         margin: s.overlay_margin,
         transparency: s.overlay_transparency,
         autostart,
+        // the caller fills in the screen the pill shows on
+        screen_w: 0.0,
+        screen_h: 0.0,
     };
     (f, Lists { langs, devices: devs })
 }

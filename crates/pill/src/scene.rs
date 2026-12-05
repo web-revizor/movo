@@ -43,6 +43,9 @@ pub const BARS: usize = 16;
 pub const LEVEL_DB: (f32, f32) = (-58.0, -18.0);
 
 pub const LISTENING: &str = "Слухаю…";
+/// What the pill shows while the settings window previews it.
+pub const PREVIEW_SURE: &str = "Так виглядатиме текст, який ви диктуєте,";
+pub const PREVIEW_DRAFT: &str = "поки ви говорите";
 pub const PROCESSING: &str = "Розпізнаю…";
 pub const DONE: &str = "Готово";
 pub const CANCELLED: &str = "Скасовано";

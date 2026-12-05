@@ -34,6 +34,9 @@ pub struct Form {
     /// of the pill's glass background, % (50 = usual)
     pub transparency: usize,
     pub autostart: bool,
+    /// the work area of the screen the pill shows on, logical pixels (0: a usual 1920 × 1040)
+    pub screen_w: f32,
+    pub screen_h: f32,
 }
 
 /// What the window asks of the program.
@@ -44,16 +47,20 @@ pub struct Hooks {
     pub learn: Box<dyn Fn()>,
     /// stop listening (Скасувати, or the window closed while listening)
     pub learn_cancel: Box<dyn Fn()>,
+    /// show the pill as the form has it (`Some`), or as saved again (`None`): while the Пігулка section is open
+    pub preview: Box<dyn Fn(Option<Form>)>,
 }
 
 struct Open {
     ui: SettingsWindow,
     form: Form,
     hooks: Hooks,
+    previewing: bool,
 }
 
 thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
+    static PREVIEW_DUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Shows the window with `form`, or brings the open one to the front (`form` is then ignored). `learn_now`: start
@@ -74,7 +81,9 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     ui.on_learn(|| {
         with(|o| {
             o.ui.set_learning(true);
-            o.ui.set_learn_text("Натисніть кнопку миші чи клавішу, якою хочете диктувати…".into());
+            o.ui.set_learn_key("".into());
+            o.ui.set_presses(0);
+            o.ui.set_learn_text("Натисніть кнопку миші чи клавішу, якою хочете диктувати.".into());
             (o.hooks.learn)();
         });
     });
@@ -97,13 +106,42 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             with(|o| o.ui.set_saved(false));
         });
     });
+    ui.on_pill_dragged(|x, y, w, h| {
+        with(|o| {
+            let (sw, sh) = screen(&o.form);
+            let (position, margin) = drop_place(x, y, w, h, sw, sh);
+            if position as i32 != o.ui.get_position() || margin as i32 != o.ui.get_margin() {
+                o.ui.set_position(position as i32);
+                o.ui.set_margin(margin as i32);
+                o.ui.set_changed(true);
+            }
+        });
+    });
+    // runs inside the setters of other callbacks: once, after them
+    ui.on_pill_look(|| {
+        if PREVIEW_DUE.replace(true) {
+            return;
+        }
+        slint::Timer::single_shot(std::time::Duration::ZERO, || {
+            PREVIEW_DUE.set(false);
+            with(|o| {
+                if o.ui.get_page() == 3 && o.ui.get_overlay() {
+                    o.previewing = true;
+                    (o.hooks.preview)(Some(read(&o.ui, &o.form)));
+                } else if o.previewing {
+                    o.previewing = false;
+                    (o.hooks.preview)(None);
+                }
+            });
+        });
+    });
     ui.on_cancel(close);
     ui.window().on_close_requested(|| {
         close();
         slint::CloseRequestResponse::HideWindow
     });
     ui.show().map_err(|e| format!("Налаштування: {e}"))?;
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
@@ -115,9 +153,26 @@ pub fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }
 
-/// What learning shows now (the last press, a hint).
+/// While learning: a press that can't be taken, and why; the presses start over.
 pub fn learn_text(text: &str) {
-    with(|o| o.ui.set_learn_text(text.into()));
+    with(|o| {
+        o.ui.set_learn_text(text.into());
+        o.ui.set_learn_key("".into());
+        o.ui.set_presses(0);
+    });
+}
+
+/// While learning: `label` was pressed, `presses` times in a row (the key goes down, a dot lights).
+pub fn learn_press(label: &str, presses: usize) {
+    with(|o| {
+        o.ui.set_learn_key(label.into());
+        o.ui.set_presses(presses as i32);
+        o.ui.set_learn_text("Натисніть ще раз, щоб підтвердити.".into());
+        o.ui.set_key_down(true);
+    });
+    slint::Timer::single_shot(std::time::Duration::from_millis(140), || {
+        with(|o| o.ui.set_key_down(false));
+    });
 }
 
 /// Learning ended: `Some((trigger, label))` is the new button, kept until Зберегти; `None`: nothing chosen.
@@ -125,6 +180,7 @@ pub fn learned(button: Option<(String, String)>) {
     with(|o| {
         o.ui.set_learning(false);
         if let Some((t, label)) = button {
+            o.ui.set_presses(2);
             o.form.trigger = t;
             o.ui.set_trigger_label(label.into());
             o.ui.set_changed(true);
@@ -138,6 +194,9 @@ pub fn close() {
     if let Some(o) = open {
         if o.ui.get_learning() {
             (o.hooks.learn_cancel)();
+        }
+        if o.previewing {
+            (o.hooks.preview)(None);
         }
         let _ = o.ui.hide();
         // dropped after the event that closed it has finished
@@ -171,6 +230,9 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_margin(f.margin as i32);
     ui.set_transparency(f.transparency as i32);
     ui.set_autostart(f.autostart);
+    let (sw, sh) = screen(f);
+    ui.set_screen_w(sw);
+    ui.set_screen_h(sh);
     ui.set_changed(false);
 }
 
@@ -194,7 +256,31 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         margin: ui.get_margin().max(0) as usize,
         transparency: ui.get_transparency().max(0) as usize,
         autostart: ui.get_autostart(),
+        screen_w: f.screen_w,
+        screen_h: f.screen_h,
     }
+}
+
+fn screen(f: &Form) -> (f32, f32) {
+    if f.screen_w > 0.0 && f.screen_h > 0.0 { (f.screen_w, f.screen_h) } else { (1920.0, 1040.0) }
+}
+
+/// Where a pill dragged on the screen picture lands, as (`position`, `margin`): its top-left `x`, `y` and size `w` ×
+/// `h` on a screen `sw` × `sh`, all logical pixels. Its middle picks the column (thirds) and the nearer edge (top or
+/// bottom); the distance from that edge, rounded to 10 and kept within 0..=600, is the margin.
+pub fn drop_place(x: f32, y: f32, w: f32, h: f32, sw: f32, sh: f32) -> (usize, usize) {
+    let cx = x + w / 2.0;
+    let col = if cx < sw / 3.0 {
+        0
+    } else if cx > sw * 2.0 / 3.0 {
+        2
+    } else {
+        1
+    };
+    let top = y + h / 2.0 < sh / 2.0;
+    let m = if top { y } else { sh - y - h };
+    let margin = ((m.clamp(0.0, 600.0) / 10.0).round() * 10.0) as usize;
+    (if top { col } else { 3 + col }, margin)
 }
 
 /// The window as drawn now (RGBA, physical pixels), for checks.
@@ -211,4 +297,24 @@ pub fn with_window<R>(f: impl FnOnce(&SettingsWindow) -> R) -> Option<R> {
     // not borrowed while `f` runs: it may set off the window's own callbacks
     let ui = OPEN.with(|o| o.borrow().as_ref().map(|o| o.ui.as_weak()))?.upgrade()?;
     Some(f(&ui))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::drop_place;
+
+    #[test]
+    fn dragged_pill_lands_in_a_column_and_at_an_edge() {
+        // a 480 × 137 pill on 1920 × 1040, left where the usual bottom-centre place is: 140 from the bottom
+        assert_eq!(drop_place(720.0, 763.0, 480.0, 137.0, 1920.0, 1040.0), (4, 140));
+        // near the top left corner, 63 from the top: rounded to 60
+        assert_eq!(drop_place(10.0, 63.0, 480.0, 137.0, 1920.0, 1040.0), (0, 60));
+        // the middle past two thirds: right; above the screen's middle: top
+        assert_eq!(drop_place(1300.0, 300.0, 480.0, 137.0, 1920.0, 1040.0), (2, 300));
+        // past the edges: margin 0; far from the edge: at most 600
+        assert_eq!(drop_place(700.0, 1100.0, 480.0, 137.0, 1920.0, 1040.0), (4, 0));
+        assert_eq!(drop_place(700.0, -40.0, 480.0, 137.0, 1920.0, 1040.0), (1, 0));
+        assert_eq!(drop_place(700.0, 2000.0 - 1700.0, 480.0, 137.0, 1920.0, 2000.0), (1, 300));
+        assert_eq!(drop_place(700.0, 1500.0, 480.0, 137.0, 1920.0, 2400.0), (4, 600));
+    }
 }

@@ -222,6 +222,12 @@ pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
     (x, y, w, h)
 }
 
+/// The work area of the screen with the cursor, logical pixels (width, height).
+pub fn work_area() -> (f32, f32) {
+    let (r, dpi) = screen_under_cursor();
+    ((r.right - r.left) as f32 / dpi, (r.bottom - r.top) as f32 / dpi)
+}
+
 /// The work area and scale of the screen with the cursor.
 fn screen_under_cursor() -> (RECT, f32) {
     let mut cur = POINT::default();
@@ -252,6 +258,10 @@ struct PillUi {
     shown: bool,
     solid: bool,
     hover: bool,
+    /// shown for the settings window, not for a recording: sample text, a made-up level, clicks go through
+    preview: bool,
+    /// the configured look while a preview shows another one
+    held: Option<Look>,
 }
 
 thread_local! {
@@ -276,7 +286,42 @@ impl PillHandle {
     }
 
     pub fn recording(&self) {
-        Self::with(|p, t| p.scene.recording(t));
+        Self::with(|p, t| {
+            p.end_preview();
+            p.scene.recording(t);
+        });
+    }
+
+    /// Shows the pill as it would look with `look` (sample text, at its place), or hides that preview (`None`). A
+    /// recording or its result on screen comes first: the preview waits for the pill to be free. Changes while shown
+    /// move and resize it at once.
+    pub fn preview(&self, look: Option<Look>) {
+        Self::with(move |p, t| match look {
+            Some(look) => {
+                let busy = !p.preview && !p.scene.is_away();
+                if busy {
+                    return;
+                }
+                let changed = p.look != look;
+                if p.held.is_none() {
+                    p.held = Some(p.look.clone());
+                }
+                p.look = look;
+                if !p.preview || p.scene.is_away() {
+                    p.preview = true;
+                    p.scene.recording(t);
+                    p.scene.text(scene::PREVIEW_SURE, scene::PREVIEW_DRAFT, t);
+                } else if changed && p.shown {
+                    p.layout();
+                }
+            }
+            None => {
+                if p.preview {
+                    p.end_preview();
+                    p.scene.hide(t);
+                }
+            }
+        });
     }
 
     pub fn text(&self, sure: &str, draft: &str) {
@@ -308,7 +353,11 @@ impl PillHandle {
 
     /// Place, theme and size for the next time it appears.
     pub fn configure(&self, look: Look) {
-        Self::with(move |p, _| p.look = look);
+        Self::with(move |p, _| match &mut p.held {
+            // a preview shows: this look comes back when it ends
+            Some(h) => *h = look,
+            None => p.look = look,
+        });
     }
 }
 
@@ -365,6 +414,8 @@ impl Pill {
                 shown: false,
                 solid: false,
                 hover: false,
+                preview: false,
+                held: None,
             })
         });
         // winit makes the window once the event loop runs: styles go on at the first tick that finds it
@@ -411,6 +462,38 @@ impl PillUi {
         if self.scene.mode == scene::Mode::Hidden || self.shown {
             return;
         }
+        self.layout();
+        // SAFETY: our window.
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        self.shown = true;
+        self.timer.start(slint::TimerMode::Repeated, TICK, || {
+            PILL.with(|p| {
+                if let Some(p) = p.borrow_mut().as_mut() {
+                    p.tick();
+                }
+            })
+        });
+        self.tick();
+    }
+
+    /// Back to the configured look; a pill already on screen moves there at once.
+    fn end_preview(&mut self) {
+        self.preview = false;
+        if let Some(look) = self.held.take()
+            && look != self.look
+        {
+            self.look = look;
+            if self.shown {
+                self.layout();
+            }
+        }
+    }
+
+    /// Theme, place, size and glass from `look` and the screen with the cursor.
+    fn layout(&mut self) {
+        let Some(hwnd) = self.hwnd else { return };
         let mut th = theme::read(&self.look.theme);
         th.transparency &= !self.solid;
         let pal = if th.light { scene::LIGHT } else { scene::DARK };
@@ -442,22 +525,13 @@ impl PillUi {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, (&border as *const COLORREF).cast(), 4);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA);
             let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, self.home.1, self.size.0, self.size.1, SWP_NOACTIVATE);
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        self.shown = true;
-        self.timer.start(slint::TimerMode::Repeated, TICK, || {
-            PILL.with(|p| {
-                if let Some(p) = p.borrow_mut().as_mut() {
-                    p.tick();
-                }
-            })
-        });
-        self.tick();
     }
 
     fn tick(&mut self) {
         let Some(hwnd) = self.hwnd else { return };
-        let level = (self.level)();
+        // a preview breathes like a voice instead of listening to the microphone
+        let level = if self.preview { 0.05 + 0.04 * (now() * 5.0).sin().abs() as f32 } else { (self.level)() };
         let m = &self.measure;
         let f = self.scene.frame(now(), level, &mut |w| m.width(w));
         if !f.visible {
@@ -511,7 +585,7 @@ impl PillUi {
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (f.alpha * 255.0).round() as u8, LWA_ALPHA);
         }
         // clicks go through the pill except on its buttons
-        let over = f.buttons && self.cursor_on_buttons(hwnd, y);
+        let over = f.buttons && !self.preview && self.cursor_on_buttons(hwnd, y);
         if over != self.hover {
             self.set_click_through(hwnd, !over);
         }

@@ -289,8 +289,11 @@ fn control(
 
 /// Opens the settings window (or brings the open one to the front) on the UI thread.
 fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Event>, learn_now: bool) {
-    let (form, lists) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
+    let (mut form, lists) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
+    (form.screen_w, form.screen_h) = pill::work_area();
     let tx = tx.clone();
+    // the pill previews the form's look; the rest of the settings do not change what it shows
+    let (base, pill, preview_lists) = (c.parts.s.clone(), c.parts.pill.clone(), lists.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -304,6 +307,15 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             learn_cancel: Box::new(move || {
                 let _ = d.send(Event::LearnCancel);
             }),
+            preview: Box::new(move |f| {
+                if let Some(p) = &pill {
+                    p.preview(f.map(|f| {
+                        let mut s = base.clone();
+                        settings_form::apply(&f, &preview_lists, &mut s);
+                        pill_look(&s)
+                    }));
+                }
+            }),
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
@@ -311,15 +323,14 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     });
 }
 
-/// What the settings window shows while listening for a new button.
+/// What the settings window says while listening for a new button when a press can't be taken.
 fn learn_text(line: &LearnLine) -> Option<String> {
     match line {
-        LearnLine::Event(_) | LearnLine::Step(LearnEvent::Done(_)) => None,
+        LearnLine::Event(_) | LearnLine::Step(LearnEvent::Done(_) | LearnEvent::Candidate { .. }) => None,
         LearnLine::Step(LearnEvent::TooMany(n)) => Some(format!("{n} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)")),
         LearnLine::Step(LearnEvent::Typing(p)) => {
             Some(format!("{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win", input::trigger::part_label(*p)))
         }
-        LearnLine::Step(LearnEvent::Candidate { trigger, .. }) => Some(format!("{} — натисніть ще раз, щоб підтвердити", trigger.describe())),
     }
 }
 
@@ -387,7 +398,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 let tx = tx.clone();
                 std::thread::spawn(move || {
                     let r = input::learn(2, None, &stop, |line| {
-                        if let Some(t) = learn_text(line) {
+                        if let LearnLine::Step(LearnEvent::Candidate { trigger, count }) = line {
+                            let (label, n) = (trigger.describe(), *count);
+                            pill::on_ui(move || settings_window::learn_press(&label, n));
+                        } else if let Some(t) = learn_text(line) {
                             pill::on_ui(move || settings_window::learn_text(&t));
                         }
                     });

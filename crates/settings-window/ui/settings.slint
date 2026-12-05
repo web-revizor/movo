@@ -112,17 +112,181 @@ component Page inherits VerticalLayout {
     alignment: start;
 }
 
-// the screen with six places for the pill
-component Spot inherits Rectangle {
-    in property <bool> on;
-    callback clicked();
-    width: 36px;
-    height: 10px;
-    border-radius: 5px;
-    background: on ? Palette.accent-background : ta.has-hover ? Palette.foreground.with-alpha(0.25) : Palette.foreground.with-alpha(0.12);
-    animate background { duration: 120ms; }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
+// the dictation button as a key: it listens (glows), goes down on each press
+component Keycap inherits Rectangle {
+    in property <string> text;
+    in property <bool> listening;
+    in property <bool> down;
+    width: max(110px, label.preferred-width + 32px);
+    height: 40px;
+    // the glow while listening
+    Rectangle {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+        border-radius: 12px;
+        background: Palette.accent-background;
+        opacity: root.listening ? 0.18 + 0.14 * Math.sin(animation-tick() / 1.4s * 360deg) : 0;
+        animate opacity { duration: 200ms; }
+    }
+    // the key's lower edge, seen under its face
+    Rectangle {
+        y: 3px;
+        height: parent.height - 3px;
+        border-radius: 8px;
+        background: Palette.foreground.with-alpha(0.22);
+    }
+    face := Rectangle {
+        y: root.down ? 3px : 0;
+        height: parent.height - 3px;
+        border-radius: 8px;
+        background: Palette.control-background;
+        border-width: 1px;
+        border-color: root.listening ? Palette.accent-background : Palette.foreground.with-alpha(0.18);
+        animate y { duration: 80ms; easing: ease-out; }
+        animate border-color { duration: 200ms; }
+        label := Text {
+            text: root.text;
+            font-weight: 600;
+            color: Palette.foreground;
+        }
+    }
+}
+
+// the screen in small with the pill on it; the pill is dragged to its place
+component Stage inherits Rectangle {
+    // the screen's work area, logical pixels
+    in property <float> screen-w: 1920;
+    in property <float> screen-h: 1040;
+    in property <int> position;
+    in property <int> margin;
+    in property <int> size;
+    in property <int> transparency;
+    in property <bool> light;
+    in property <bool> enabled;
+    // where the pill is dragged: its top-left and size, screen pixels
+    callback dragged(float, float, float, float);
+    out property <bool> dragging;
+
+    // stage pixels per screen pixel
+    property <float> k: self.width / 1px / root.screen-w;
+    // the pill in screen pixels, placed as on the real screen
+    property <float> pw: 480 * root.size / 100;
+    property <float> ph: 137 * root.size / 100;
+    property <int> column: Math.mod(root.position, 3);
+    property <float> px: root.column == 0 ? 30 : root.column == 1 ? (root.screen-w - root.pw) / 2 : root.screen-w - root.pw - 30;
+    property <float> py: Math.clamp(root.position < 3 ? root.margin : root.screen-h - root.margin - root.ph, 0, Math.max(0, root.screen-h - root.ph));
+    property <bool> top: root.position < 3;
+    property <float> s: root.k * root.size / 100;
+
+    height: self.width * root.screen-h / root.screen-w;
+    border-radius: 8px;
+    clip: true;
+    background: @linear-gradient(140deg, #4a6290 0%, #263049 100%);
+    opacity: root.enabled ? 1 : 0.45;
+    animate opacity { duration: 150ms; }
+
+    // a chat window with its input field at the bottom
+    Rectangle {
+        x: parent.width * 0.2;
+        y: parent.height * 0.08;
+        width: parent.width * 0.6;
+        height: parent.height * 0.92;
+        border-radius: 5px;
+        background: root.light ? #f6f6f8 : #1e1f25;
+        for b in [{ l: 0.06, t: 0.1, w: 0.5 }, { l: 0.44, t: 0.24, w: 0.5 }, { l: 0.06, t: 0.38, w: 0.42 }]: Rectangle {
+            x: parent.width * b.l;
+            y: parent.height * b.t;
+            width: parent.width * b.w;
+            height: 8px;
+            border-radius: 4px;
+            background: root.light ? #00000014 : #ffffff1a;
+        }
+        Rectangle {
+            x: 8px;
+            y: parent.height - 26px;
+            width: parent.width - 16px;
+            height: 18px;
+            border-radius: 9px;
+            border-width: 1px;
+            border-color: root.light ? #00000030 : #ffffff38;
+        }
+    }
+
+    // the distance from the screen edge, while dragging
+    Rectangle {
+        x: (root.px + root.pw / 2) * root.k * 1px;
+        y: root.top ? 0 : (root.py + root.ph) * root.k * 1px;
+        width: 1px;
+        height: (root.top ? root.py : root.screen-h - root.py - root.ph) * root.k * 1px;
+        background: Palette.accent-background;
+        opacity: root.dragging ? 1 : 0;
+        animate opacity { duration: 150ms; }
+    }
+    Text {
+        x: (root.px + root.pw / 2) * root.k * 1px + 5px;
+        y: root.top ? 2px : parent.height - self.preferred-height - 2px;
+        text: root.margin + " пкс";
+        font-size: 11px;
+        font-weight: 600;
+        color: #ffffff;
+        opacity: root.dragging ? 1 : 0;
+        animate opacity { duration: 150ms; }
+    }
+
+    // the pill
+    pill := Rectangle {
+        x: root.px * root.k * 1px;
+        y: root.py * root.k * 1px;
+        width: root.pw * root.k * 1px;
+        height: root.ph * root.k * 1px;
+        animate x, y { duration: 120ms; easing: ease-out; }
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #000000a0;
+        border-radius: 12px * root.s;
+        background: (root.light ? #f3f3f3 : #202024).with-alpha(1 - root.transparency / 100 * 0.75);
+        border-width: 1px;
+        border-color: root.light ? #00000030 : #ffffff50;
+        Rectangle {
+            x: 16px * root.s;
+            y: 22px * root.s;
+            width: max(4px, 10px * root.s);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: #e24b4a;
+        }
+        Rectangle {
+            x: 34px * root.s;
+            y: 23px * root.s;
+            width: 70px * root.s;
+            height: 8px * root.s;
+            border-radius: self.height / 2;
+            background: root.light ? #00000030 : #ffffff40;
+        }
+        for i in 2: Rectangle {
+            x: 16px * root.s;
+            y: (60px + i * 26px) * root.s;
+            width: (i == 0 ? 400px : 260px) * root.s;
+            height: 10px * root.s;
+            border-radius: self.height / 2;
+            background: root.light ? #00000026 : #ffffff33;
+        }
+        TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: root.dragging ? grabbing : grab;
+            moved => {
+                if (self.pressed) {
+                    root.dragging = true;
+                    root.dragged((pill.x + self.mouse-x - self.pressed-x) / 1px / root.k, (pill.y + self.mouse-y - self.pressed-y) / 1px / root.k, root.pw, root.ph);
+                }
+            }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                    root.dragging = false;
+                }
+            }
+        }
     }
 }
 
@@ -158,17 +322,35 @@ export component SettingsWindow inherits Window {
     // of the pill's glass background, %
     in-out property <int> transparency;
     in-out property <bool> autostart;
+    // the work area of the screen the pill shows on, logical pixels
+    in property <float> screen-w: 1920;
+    in property <float> screen-h: 1040;
 
     in-out property <bool> changed;
     // "Збережено" shows for a moment after Зберегти
     in-out property <bool> saved;
     in-out property <bool> learning;
     in property <string> learn-text;
+    // while learning: the button pressed last, how many times, and whether it is down now
+    in property <string> learn-key;
+    in property <int> presses;
+    in property <bool> key-down;
 
     callback learn();
     callback learn-cancel();
     callback save();
     callback cancel();
+    // the pill dragged on the screen picture: its top-left and size, screen pixels
+    callback pill-dragged(float, float, float, float);
+    // anything the pill preview shows changed (section, place, look)
+    callback pill-look();
+    changed page => { root.pill-look(); }
+    changed overlay => { root.pill-look(); }
+    changed position => { root.pill-look(); }
+    changed margin => { root.pill-look(); }
+    changed size => { root.pill-look(); }
+    changed transparency => { root.pill-look(); }
+    changed theme => { root.pill-look(); }
 
     HorizontalLayout {
         // sections
@@ -221,16 +403,28 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: "Кнопка диктування";
-                                Rectangle {
-                                    width: key.preferred-width + 16px;
-                                    height: 28px;
-                                    border-radius: 6px;
-                                    background: Palette.foreground.with-alpha(0.07);
-                                    key := Text {
-                                        text: root.trigger-label == "" ? "Не обрано" : root.trigger-label;
-                                        font-weight: 600;
-                                        color: Palette.foreground;
+                                note: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
+                                // each press of the same button while listening lights a dot
+                                HorizontalLayout {
+                                    spacing: 5px;
+                                    alignment: center;
+                                    opacity: root.learning ? 1 : 0;
+                                    animate opacity { duration: 200ms; }
+                                    for i in 2: VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 8px;
+                                            height: 8px;
+                                            border-radius: 4px;
+                                            background: i < root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.2);
+                                            animate background { duration: 150ms; }
+                                        }
                                     }
+                                }
+                                Keycap {
+                                    text: root.learning ? (root.learn-key == "" ? "Натисніть…" : root.learn-key) : root.trigger-label == "" ? "Не обрано" : root.trigger-label;
+                                    listening: root.learning;
+                                    down: root.key-down;
                                 }
                                 Button {
                                     text: "Змінити…";
@@ -238,52 +432,28 @@ export component SettingsWindow inherits Window {
                                     clicked => { root.learn(); }
                                 }
                             }
-                            HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-bottom: 10px;
-                                Text {
-                                    text: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
-                                    color: Palette.foreground.with-alpha(0.65);
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                            }
-                            // learning a new button unfolds here
+                            // what to do now while listening, and a way out
                             Rectangle {
-                                height: root.learning ? 56px : 0;
+                                height: root.learning ? 50px : 0;
                                 clip: true;
                                 animate height { duration: 200ms; easing: ease-out; }
-                                Rectangle {
-                                    x: 14px;
-                                    y: 4px;
-                                    width: parent.width - 28px;
+                                HorizontalLayout {
+                                    y: 0;
                                     height: 44px;
-                                    border-radius: 6px;
-                                    background: Palette.foreground.with-alpha(0.05);
-                                    HorizontalLayout {
-                                        padding-left: 12px;
-                                        padding-right: 6px;
-                                        spacing: 10px;
-                                        cross-axis-alignment: center;
-                                        Rectangle {
-                                            width: 12px;
-                                            height: 12px;
-                                            border-radius: 6px;
-                                            background: #e24b4a;
-                                            opacity: 0.55 + 0.45 * Math.sin(animation-tick() / 1s * 300deg);
-                                        }
-                                        Text {
-                                            horizontal-stretch: 1;
-                                            text: root.learn-text;
-                                            vertical-alignment: center;
-                                            wrap: word-wrap;
-                                            color: Palette.foreground;
-                                        }
-                                        Button {
-                                            text: "Скасувати";
-                                            clicked => { root.learn-cancel(); }
-                                        }
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    spacing: 10px;
+                                    cross-axis-alignment: center;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.learn-text;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                        color: Palette.foreground.with-alpha(0.8);
+                                    }
+                                    Button {
+                                        text: "Скасувати";
+                                        clicked => { root.learn-cancel(); }
                                     }
                                 }
                             }
@@ -375,38 +545,50 @@ export component SettingsWindow inherits Window {
                                     toggled => { root.changed = true; }
                                 }
                             }
-                            Line { }
-                            Row {
-                                title: "Де показувати";
+                        }
+                        HorizontalLayout {
+                            spacing: 14px;
+                            Stage {
+                                width: 340px;
+                                screen-w: root.screen-w;
+                                screen-h: root.screen-h;
+                                position: root.position;
+                                margin: root.margin;
+                                size: root.size;
+                                transparency: root.transparency;
+                                light: root.theme == 1 || (root.theme == 0 && Palette.color-scheme == ColorScheme.light);
                                 enabled: root.overlay;
-                                Rectangle {
-                                    width: 136px;
-                                    height: 74px;
-                                    border-radius: 6px;
-                                    border-width: 1.5px;
-                                    border-color: Palette.foreground.with-alpha(0.4);
-                                    for i in 6: Spot {
-                                        width: 32px;
-                                        height: 9px;
-                                        border-radius: 4.5px;
-                                        x: Math.mod(i, 3) == 0 ? 8px : Math.mod(i, 3) == 1 ? (parent.width - self.width) / 2 : parent.width - self.width - 8px;
-                                        y: i < 3 ? 8px : parent.height - self.height - 8px;
-                                        on: root.position == i;
-                                        clicked => {
-                                            if (root.overlay) {
-                                                root.position = i;
-                                                root.changed = true;
-                                            }
-                                        }
-                                    }
+                                dragged(x, y, w, h) => { root.pill-dragged(x, y, w, h); }
+                            }
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 6px;
+                                Text {
+                                    text: "Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані.";
+                                    wrap: word-wrap;
+                                    color: Palette.foreground.with-alpha(0.75);
+                                    font-size: 12px;
+                                }
+                                Rectangle { height: 6px; }
+                                Text {
+                                    text: "Тема";
+                                    color: Palette.foreground;
+                                    opacity: root.overlay ? 1 : 0.45;
+                                }
+                                ComboBox {
+                                    enabled: root.overlay;
+                                    model: ["Як у Windows", "Світла", "Темна"];
+                                    current-index <=> root.theme;
+                                    selected => { root.changed = true; }
                                 }
                             }
-                            Line { }
+                        }
+                        Card {
                             Row {
                                 title: "Розмір";
                                 enabled: root.overlay;
                                 Slider {
-                                    width: 170px;
+                                    width: 200px;
                                     enabled: root.overlay;
                                     minimum: 70;
                                     maximum: 160;
@@ -424,31 +606,10 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Відступ від краю екрана";
-                                enabled: root.overlay;
-                                Slider {
-                                    width: 170px;
-                                    enabled: root.overlay;
-                                    minimum: 0;
-                                    maximum: 600;
-                                    value: root.margin;
-                                    changed(v) => {
-                                        root.margin = Math.round(v / 10) * 10;
-                                        root.changed = true;
-                                    }
-                                }
-                                Text {
-                                    width: 56px;
-                                    horizontal-alignment: right;
-                                    text: root.margin + " пкс";
-                                }
-                            }
-                            Line { }
-                            Row {
                                 title: "Прозорість фону";
                                 enabled: root.overlay;
                                 Slider {
-                                    width: 170px;
+                                    width: 200px;
                                     enabled: root.overlay;
                                     minimum: 0;
                                     maximum: 100;
@@ -462,18 +623,6 @@ export component SettingsWindow inherits Window {
                                     width: 56px;
                                     horizontal-alignment: right;
                                     text: root.transparency + " %";
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: "Тема";
-                                enabled: root.overlay;
-                                ComboBox {
-                                    width: 230px;
-                                    enabled: root.overlay;
-                                    model: ["Як у Windows", "Світла", "Темна"];
-                                    current-index <=> root.theme;
-                                    selected => { root.changed = true; }
                                 }
                             }
                         }
