@@ -73,11 +73,14 @@ fn text_of(words: &[tinyasr::Word]) -> String {
     s
 }
 
+/// P(speech) of one chunk, as the session's VAD hook takes it.
+type VadHook = Box<dyn FnMut(&[f32]) -> f32>;
+
 /// Live mode: the audio fed in 320 ms pieces as from a microphone; the session's committed words.
 fn transcribe_live(m: &tinyasr::Models, a: &Args, audio: &[f32]) -> Result<String, String> {
     let langs: Vec<&str> = a.lang.split(',').collect();
     // the session's VAD: earshot through the host hook, or none (all speech)
-    let vad: Option<Box<dyn FnMut(&[f32]) -> f32>> = match a.vad.as_str() {
+    let vad: Option<VadHook> = match a.vad.as_str() {
         "earshot" => {
             let mut v = vad::Stream::new();
             Some(Box::new(move |x: &[f32]| v.chunk(x)))

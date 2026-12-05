@@ -1,4 +1,4 @@
-"""Draws the tray icons (a white microphone on a coloured disc) into engines/tinyasr_ptt/icons/*.ico.
+"""Draws the tray icons (a white microphone on a coloured disc) into crates/app/icons/*.ico (built into the exe; rebuild after a change).
 
 .venv/Scripts/python.exe tools/make_icons.py
 """
@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parent.parent / "engines" / "tinyasr_ptt" / "icons"
+OUT = Path(__file__).resolve().parent.parent / "crates" / "app" / "icons"
 ICONS = {"idle": "#0078d4", "recording": "#e5484d"}
 S = 256
 

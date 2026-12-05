@@ -142,7 +142,7 @@ pub fn text_item(text: &str) -> Saved {
 /// The clipboard's text, if it holds any.
 pub fn read_text() -> Result<Option<String>, String> {
     Ok(snapshot()?.into_iter().find(|s| s.format == CF_UNICODETEXT).map(|s| {
-        let w: Vec<u16> = s.data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+        let w: Vec<u16> = s.data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
         String::from_utf16_lossy(&w)
     }))
 }

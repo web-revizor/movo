@@ -25,6 +25,12 @@ impl Stream {
     }
 }
 
+impl Default for Stream {
+    fn default() -> Stream {
+        Stream::new()
+    }
+}
+
 /// Speech flag per `frame_len` samples: a frame is speech when any earshot frame inside it is.
 pub fn speech_frames(audio: &[f32], frame_len: usize) -> Vec<bool> {
     let mut d = earshot::Detector::default_boxed();

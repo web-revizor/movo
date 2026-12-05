@@ -1,51 +1,55 @@
-"""Runs every check of the tinyasr dictation in order and prints a summary; the summary also goes to
-dev-docs/checks-latest.md (date, version, each check's result, time and what was not verified).
+"""Runs every check of the dictation in order and prints a summary; the summary also goes to dev-docs/checks-latest.md
+(date, version, each check's result, time and what was not verified; the portable build's measurements follow it).
 
-.venv/Scripts/python.exe -X utf8 tools/run_checks.py            everything, the portable build included (~2 min)
-.venv/Scripts/python.exe -X utf8 tools/run_checks.py --fast     lint and unit checks only (seconds)
+python -X utf8 tools/run_checks.py           everything, the portable build included (~5 min after a warm build)
+python -X utf8 tools/run_checks.py --fast    lint, clippy and unit tests only
 
-None of them needs the focus or the mouse (the overlay check runs with --quiet), so the PC can be used meanwhile;
-the pill shows for ~12 s. Each check runs under ~/.claude/tools/sandbox-run/guarded-run.ps1 except check_wav.py, which
-guards each of its runs itself. The portable check needs no other dictation running; else its tray part is reported as
-not verified.
+None of them needs the focus or the mouse (windows open inactive and off screen; the pill shows for ~7 s at its place),
+so the PC can be used meanwhile, also beside the daily copy. Builds and tests run through tools/build-low.ps1 (below
+normal priority, 4 cargo jobs, guarded-run limits); the other checks under guarded-run.ps1, except check_wav.py, which
+guards each of its runs itself.
 """
 import argparse
 import datetime
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PY = ROOT / ".venv" / "Scripts" / "python.exe"
-APP = ROOT / "engines" / "tinyasr_ptt"
 GUARD = Path.home() / ".claude" / "tools" / "sandbox-run" / "guarded-run.ps1"
 REPORT = ROOT / "dev-docs" / "checks-latest.md"
+SNAPSHOTS = Path(tempfile.gettempdir()) / "tinyasr-checks-settings"
 
 
 def guarded(mem_mb: int, sec: int, *cmd) -> list:
     return ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", str(mem_mb), "-TimeSec", str(sec), "--", *map(str, cmd)]
 
 
+def low(*cmd) -> list:
+    return ["pwsh", "-NoProfile", "-File", str(ROOT / "tools" / "build-low.ps1"), *map(str, cmd)]
+
+
 def py(*args) -> list:
-    return [PY, "-X", "utf8", *args]
+    return [sys.executable, "-X", "utf8", *map(str, args)]
 
 
 FAST = [
-    ("lint (pyflakes)", guarded(1024, 120, "uvx", "pyflakes", APP, ROOT / "tools")),
-    ("trigger state machine", guarded(512, 30, *py(APP / "test_step.py"))),
-    ("trigger parsing / learning", guarded(512, 30, *py(APP / "test_trigger.py"))),
-    ("paste keys", guarded(512, 30, *py(APP / "test_keys.py"))),
-    ("tray icon", guarded(512, 30, *py(APP / "test_tray.py"))),
-    ("microphone open / closed", guarded(512, 30, *py(APP / "test_mic.py"))),
-    ("start with Windows (test key)", guarded(512, 30, *py(APP / "test_autostart.py"))),
+    ("lint (pyflakes, tools)", guarded(1024, 120, "uvx", "pyflakes", ROOT / "tools")),
+    ("clippy", low("cargo", "clippy", "--release", "--workspace", "--all-targets", "--", "-D", "warnings")),
+    ("unit tests", low("cargo", "test", "--release", "--workspace")),
 ]
 FULL = [
-    ("recording pill (--quiet)", guarded(2048, 90, *py(APP / "test_overlay.py", "--quiet"))),
+    ("release build", low("cargo", "build", "--release", "--workspace", "--examples", "--bins")),
+    ("pill window (probe)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "probe.exe")),
+    ("settings window (show --check)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+                                               "--check", SNAPSHOTS)),
+    ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
-    ("portable build", guarded(3072, 900, *py(ROOT / "tools" / "make_portable.py"))),
-    ("portable check", guarded(3072, 300, *py(ROOT / "tools" / "check_portable.py"))),
+    ("portable build", low(*py(ROOT / "tools" / "make_portable.py"))),
+    ("portable check", guarded(3072, 300, *py(ROOT / "tools" / "check_portable.py", "--report", REPORT))),
 ]
 
 
@@ -53,7 +57,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--fast", action="store_true")
     a = p.parse_args()
-    version = re.search(r'^VERSION = "([^"]+)"', (APP / "dictate.py").read_text(encoding="utf-8"), re.M).group(1)
+    version = re.search(r'^version = "([^"]+)"', (ROOT / "crates" / "app" / "Cargo.toml").read_text(encoding="utf-8"),
+                        re.M).group(1)
     rows, failed = [], []
     for name, cmd in FAST + ([] if a.fast else FULL):
         print(f"\n=== {name}", flush=True)
@@ -62,17 +67,20 @@ def main():
                              cwd=ROOT)
         took = time.perf_counter() - t0
         text = out.stdout + out.stderr
-        print(text.rstrip(), flush=True)
-        not_verified = sorted({l[5:].strip() for l in text.splitlines() if l.startswith("SKIP ")})
+        print(text.rstrip()[-4000:], flush=True)
+        not_verified = sorted({ln[5:].strip() for ln in text.splitlines() if ln.startswith("SKIP ")})
         ok = out.returncode == 0
         if not ok:
             failed.append(name)
         rows.append(f"| {name} | {'pass' if ok else '**FAIL**'} | {took:.0f} s | {'; '.join(not_verified) or '—'} |")
     when = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     table = "\n".join(["| check | result | time | not verified |", "|---|---|---|---|", *rows])
+    old = REPORT.read_text(encoding="utf-8") if REPORT.exists() else ""
+    portable = re.search(r"\n## Portable build\n.*?(?=\n## |\Z)", old, re.S)
     REPORT.parent.mkdir(exist_ok=True)
     REPORT.write_text(f"# Checks of the tinyasr dictation\n\n{when}, version {version}"
-                      f"{', --fast' if a.fast else ''} (tools/run_checks.py)\n\n{table}\n", encoding="utf-8", newline="\n")
+                      f"{', --fast' if a.fast else ''} (tools/run_checks.py)\n\n{table}\n"
+                      + (portable.group(0) if portable else ""), encoding="utf-8", newline="\n")
     print(f"\n{table}\n\n{'all passed' if not failed else 'FAILED: ' + ', '.join(failed)}  → {REPORT}")
     sys.exit(1 if failed else 0)
 
