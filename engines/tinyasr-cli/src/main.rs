@@ -14,8 +14,7 @@
 use std::process::ExitCode;
 use std::time::Instant;
 
-mod vad;
-mod wav;
+use engine::{resample, vad, wav};
 
 const FRAME: usize = 640; // tinyasr's 40 ms speech-mark frame at 16 kHz
 
@@ -130,7 +129,10 @@ fn run() -> Result<(), String> {
     let mode = if a.live { "live" } else { "file" };
     println!("engine=tinyasr mode={mode} vad={} beam={} threads={}  load: {:.2}s", a.vad, a.beam, a.threads, t0.elapsed().as_secs_f64());
     for path in &a.audio {
-        let audio = wav::read_16k_mono(path)?;
+        let (audio, rate) = wav::read(path)?;
+        let mut rs = resample::Resampler::new(rate)?;
+        let mut audio = rs.push(&audio);
+        audio.extend(rs.finish());
         let dur = audio.len() as f64 / 16000.0;
         let mut text = String::new();
         for label in ["cold", "warm"] {

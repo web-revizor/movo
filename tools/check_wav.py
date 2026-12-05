@@ -4,6 +4,7 @@ budget, so on a long recording the text varies a little with the CPU load (6 % o
 MAX_WER of the saved one.
 
 .venv/Scripts/python.exe -X utf8 tools/check_wav.py            check
+.venv/Scripts/python.exe -X utf8 tools/check_wav.py --exe target/release/tinyasr-ptt.exe   the same on the Rust program
 .venv/Scripts/python.exe -X utf8 tools/check_wav.py --update   save the current texts as expected (after a deliberate
                                                                change of model, DLL or settings; say why in the README)
 
@@ -23,6 +24,7 @@ CASES = [  # (sample, dictate.py options)
     ("samples/tg-crop-12-32.wav", {"gain": "off"}),
     ("samples/tg-crop-12-32-quiet26.wav", {"gain": "on"}),
     ("samples/tg-2026-12-03.wav", {"gain": "on"}),
+    ("samples/tg-crop-12-32-48k.wav", {"gain": "off"}),  # microphone rate: goes through the resampler
 ]
 
 
@@ -33,12 +35,13 @@ def key(wav: str, opts: dict) -> str:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--update", action="store_true")
+    p.add_argument("--exe", type=Path, help="tinyasr-ptt.exe to check instead of dictate.py")
     a = p.parse_args()
     expected = json.loads(EXPECTED.read_text(encoding="utf-8")) if EXPECTED.exists() else {}
     got, failed = {}, []
     for wav, opts in CASES:
         k = key(wav, opts)
-        text, guard = run(ROOT / wav, opts)
+        text, guard = run(ROOT / wav, opts, a.exe.resolve() if a.exe else None)
         got[k] = text
         if a.update:
             print(f"saved  {k}: {text}")

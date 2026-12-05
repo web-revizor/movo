@@ -35,8 +35,21 @@ def wer(ref: list[str], hyp: list[str]) -> float:
     return d[-1] / max(1, len(ref))
 
 
-def run(wav: Path, opts: dict) -> tuple[str, str]:
-    args = [str(PY), "-X", "utf8", str(DICTATE), "--wav", str(wav)]
+def model_from_settings() -> str:
+    import json
+    cfg = ROOT / "tinyasr-ptt.json"
+    model = json.loads(cfg.read_text(encoding="utf-8")).get("model", "") if cfg.exists() else ""
+    return str(model if Path(model).is_absolute() else ROOT / model) if model else ""
+
+
+def run(wav: Path, opts: dict, exe: Path | None = None) -> tuple[str, str]:
+    """exe: the Rust program (tinyasr-ptt.exe --wav) instead of dictate.py; the model comes from the settings file."""
+    if exe:
+        args = [str(exe), "--wav", str(wav)]
+        if model := model_from_settings():
+            args += ["--model", model]
+    else:
+        args = [str(PY), "-X", "utf8", str(DICTATE), "--wav", str(wav)]
     for k, v in opts.items():
         args += [f"--{k}", v]
     cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", "2048", "-TimeSec", "120", "--", *args]

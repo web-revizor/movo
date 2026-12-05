@@ -6,7 +6,7 @@ start-tinyasr.cmd (icon in the tray; the first start opens the button-learning w
 
 Takes: the uv-managed CPython 3.12 this venv was made from (relocatable, has tkinter), the Python packages the
 dictation imports (pinned to the venv's versions, installed with `uv pip install --target`), tinyasr.dll
-built without target-cpu=native (engines/tinyasr-dll/target-portable; cargo runs every time), the model
+built without target-cpu=native (target-portable/; cargo runs every time), the model
 from tinyasr-ptt.json, the dictation scripts and icons, and the licenses. Settings are copied from tinyasr-ptt.json
 with relative dll / model paths and "tray": true.
 
@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "engines" / "tinyasr_ptt"
 DLL_CRATE = ROOT / "engines" / "tinyasr-dll"
-DLL_TARGET = DLL_CRATE / "target-portable"
+DLL_TARGET = ROOT / "target-portable"
 PACKAGES = ["numpy", "pillow", "soxr", "sounddevice", "pyperclip"]
 SKIP_SCRIPTS = {"hid_sniff.py"}  # dev diagnostics; test_*.py are skipped too
 PY_SKIP = {"Lib/test", "Lib/site-packages", "Lib/idlelib", "Lib/ensurepip", "Lib/EXTERNALLY-MANAGED", "include",

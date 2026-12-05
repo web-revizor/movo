@@ -1,6 +1,7 @@
-//! Minimal WAV reader: PCM 16/24/32-bit or float32, any channel count and rate -> 16 kHz mono f32.
+//! Minimal WAV reader: PCM 16/24/32-bit or float32, any channel count -> mono f32 at the file's rate.
 
-pub fn read_16k_mono(path: &str) -> Result<Vec<f32>, String> {
+/// (samples, rate)
+pub fn read(path: &str) -> Result<(Vec<f32>, u32), String> {
     let b = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
         return Err(format!("{path}: not a WAV file"));
@@ -50,20 +51,5 @@ pub fn read_16k_mono(path: &str) -> Result<Vec<f32>, String> {
         }
         mono.push(sum / ch as f32);
     }
-    if rate == 16000 {
-        return Ok(mono);
-    }
-    // linear resampling, as tools/bench.py does
-    let n = (mono.len() as u64 * 16000 / rate as u64) as usize;
-    let step = if n > 1 { (mono.len() - 1) as f64 / (n - 1) as f64 } else { 0.0 };
-    Ok((0..n)
-        .map(|k| {
-            let x = k as f64 * step;
-            let j = x as usize;
-            let t = (x - j as f64) as f32;
-            let a = mono[j];
-            let b = *mono.get(j + 1).unwrap_or(&a);
-            a + (b - a) * t
-        })
-        .collect())
+    Ok((mono, rate))
 }

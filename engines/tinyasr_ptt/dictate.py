@@ -42,7 +42,7 @@ from mic import Mic  # noqa: E402
 CONFIG = ROOT / "tinyasr-ptt.json"
 DEFAULTS = {
     "trigger": "",
-    "dll": "engines/tinyasr-dll/target/release/tinyasr.dll",
+    "dll": "target/release/tinyasr.dll",
     "model": "F:/Models/stt/tinyasr/en-ru-uk.tzf",
     "lang": "uk",
     "beam": 4,
