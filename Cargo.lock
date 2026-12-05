@@ -4423,7 +4423,7 @@ dependencies = [
 
 [[package]]
 name = "tinyasr-ptt"
-version = "2.0.0-dev"
+version = "2.0.0"
 dependencies = [
  "audio",
  "engine",

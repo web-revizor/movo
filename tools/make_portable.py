@@ -1,20 +1,19 @@
-"""Builds a portable folder (and a zip of it) of the tinyasr dictation: copy it to another Windows PC and run
-start-tinyasr.cmd (icon in the tray; the first start opens the button-learning window; right click → Змінити кнопку…
-/ Вийти). learn-button.cmd learns the button without starting.
+"""Builds the portable folder (and a zip of it) of the dictation: copy it to another Windows PC and run
+tinyasr-ptt.exe (icon in the tray; the first start opens the settings window listening for the button).
 
-.venv/Scripts/python.exe -X utf8 tools/make_portable.py [--out dist]
+python -X utf8 tools/make_portable.py [--out dist]
 
-Takes: the uv-managed CPython 3.12 this venv was made from (relocatable, has tkinter), the Python packages the
-dictation imports (pinned to the venv's versions, installed with `uv pip install --target`), tinyasr.dll
-built without target-cpu=native (target-portable/; cargo runs every time), the model
-from tinyasr-ptt.json, the dictation scripts and icons, and the licenses. Settings are copied from tinyasr-ptt.json
-with relative dll / model paths and "tray": true.
+Takes: tinyasr-ptt.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
+CPU; cargo runs every time and is a no-op when nothing changed), the model the settings name (default
+models/en-ru-uk.tzf), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
+the cargo registry, THIRD-PARTY.txt lists each crate with its license). No settings file: the first start makes one
+next to the exe.
 
-Writes <out>/tinyasr-portable-<VERSION>/ (VERSION from dictate.py; replaced on every run) and a zip of it. Check it with
+Run it through tools/build-low.ps1 so the build stays gentle on a PC in use. Writes
+<out>/tinyasr-ptt-<version>/ (version from crates/app/Cargo.toml; replaced on every run) and a zip of it. Check it with
 tools/check_portable.py.
 """
 import argparse
-import importlib.metadata as md
 import json
 import os
 import re
@@ -24,98 +23,108 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APP = ROOT / "engines" / "tinyasr_ptt"
-DLL_CRATE = ROOT / "engines" / "tinyasr-dll"
-DLL_TARGET = ROOT / "target-portable"
-PACKAGES = ["numpy", "pillow", "soxr", "sounddevice", "pyperclip"]
-SKIP_SCRIPTS = {"hid_sniff.py"}  # dev diagnostics; test_*.py are skipped too
-PY_SKIP = {"Lib/test", "Lib/site-packages", "Lib/idlelib", "Lib/ensurepip", "Lib/EXTERNALLY-MANAGED", "include",
-           "libs", "Scripts", "DLLs/_testclinic.pyd"}
-
-START = '@echo off\r\nstart "" "%~dp0python\\pythonw.exe" -I -X utf8 "%~dp0engines\\tinyasr_ptt\\dictate.py"\r\n'
-LEARN = ('@echo off\r\n"%~dp0python\\python.exe" -I -X utf8 "%~dp0engines\\tinyasr_ptt\\dictate.py" --learn\r\n'
-         'pause\r\n')
+APP_CRATE = ROOT / "crates" / "app"
+TARGET = ROOT / "target-portable"
+DEFAULT_MODEL = "models/en-ru-uk.tzf"
+LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)", re.I)
 
 
-def run(cmd: list[str], **kw):
+def run(cmd: list, **kw) -> subprocess.CompletedProcess:
     print("$", " ".join(map(str, cmd)), flush=True)
-    subprocess.run(list(map(str, cmd)), check=True, **kw)
+    return subprocess.run(list(map(str, cmd)), check=True, **kw)
 
 
-def python_home() -> Path:
-    cfg = (ROOT / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
-    home = Path(next(l.split("=", 1)[1].strip() for l in cfg.splitlines() if l.startswith("home")))
-    return home.resolve()
+def cargo() -> Path:
+    c = Path.home() / ".cargo" / "bin" / "cargo.exe"
+    return c if c.exists() else Path(shutil.which("cargo") or sys.exit("cargo not found"))
 
 
-def copy_python(dst: Path):
-    src = python_home()
-    def ignore(d, names):
-        rel = Path(d).relative_to(src).as_posix()
-        return [n for n in names if n == "__pycache__" or (f"{rel}/{n}" if rel != "." else n) in PY_SKIP]
-    shutil.copytree(src, dst, ignore=ignore)
-    (dst / "Lib" / "site-packages").mkdir()
+def version() -> str:
+    text = (APP_CRATE / "Cargo.toml").read_text(encoding="utf-8")
+    return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
-def install_packages(site: Path):
-    pins = [f"{p}=={md.version(p)}" for p in PACKAGES]
-    uv = shutil.which("uv") or sys.exit("uv not found on PATH")
-    run([uv, "pip", "install", "--target", site, "--python", sys.executable, "--no-compile", *pins])
+def build_exe() -> Path:
+    env = {**os.environ, "RUSTFLAGS": "", "CARGO_TARGET_DIR": str(TARGET)}  # RUSTFLAGS beats .cargo's native
+    run([cargo(), "build", "--release", "--locked", "-p", "tinyasr-ptt"], env=env, cwd=ROOT)
+    return TARGET / "release" / "tinyasr-ptt.exe"
 
 
-def build_dll() -> Path:
-    """Always runs cargo (a no-op when nothing changed), so the DLL matches the current source."""
-    cargo = Path.home() / ".cargo" / "bin" / "cargo.exe"
-    env = {**os.environ, "RUSTFLAGS": "", "CARGO_TARGET_DIR": str(DLL_TARGET)}  # RUSTFLAGS beats .cargo's native
-    run([cargo, "build", "--release", "--manifest-path", DLL_CRATE / "Cargo.toml"], env=env)
-    return DLL_TARGET / "release" / "tinyasr.dll"
+def model_file() -> Path:
+    """The model the developer's settings name (the default when there are none)."""
+    s = ROOT / "tinyasr-ptt.json"
+    m = json.loads(s.read_text(encoding="utf-8")).get("model", DEFAULT_MODEL) if s.exists() else DEFAULT_MODEL
+    return Path(m) if Path(m).is_absolute() else ROOT / m
+
+
+def shipped_crates() -> list[dict]:
+    """Packages behind the exe: normal dependencies of tinyasr-ptt with the features this build enables, for Windows
+    x64 (cargo tree; proc-macro crates included, build and dev dependencies not), nothing of this workspace.
+    cargo metadata alone would list the features of the whole workspace at once."""
+    tree = run([cargo(), "tree", "-p", "tinyasr-ptt", "-e", "normal", "--target", "x86_64-pc-windows-msvc",
+                "--prefix", "none", "--format", "{p}", "--locked"], cwd=ROOT, capture_output=True, text=True,
+               encoding="utf-8").stdout
+    used = {tuple(ln.split()[:2]) for ln in tree.splitlines() if ln.strip()}  # ("name", "v1.2.3")
+    meta = json.loads(run([cargo(), "metadata", "--format-version", "1", "--locked"], cwd=ROOT,
+                          capture_output=True, text=True, encoding="utf-8").stdout)
+    members = set(meta["workspace_members"])
+    return sorted((p for p in meta["packages"] if (p["name"], "v" + p["version"]) in used and p["id"] not in members),
+                  key=lambda p: (p["name"], p["version"]))
+
+
+def copy_licenses(lic: Path):
+    lic.mkdir()
+    shutil.copy2(ROOT / "vendor" / "tinyasr" / "LICENSE", lic / "tinyasr-GPL-3.0.txt")
+    shutil.copy2(ROOT / "licenses" / "earshot-MIT.txt", lic / "earshot-MIT.txt")
+    crates, rows, missing, apache = lic / "crates", [], [], None
+    for p in shipped_crates():
+        src = Path(p["manifest_path"]).parent
+        files = [f for f in src.iterdir() if f.is_file() and LICENSE_FILE.match(f.name)]
+        if p.get("license_file"):
+            lf = src / p["license_file"]
+            if lf.is_file() and lf not in files:
+                files.append(lf)
+        rows.append(f"{p['name']} {p['version']}\t{p.get('license') or 'see its license file'}")
+        if not files:
+            missing.append(f"{p['name']} {p['version']}")
+            continue
+        d = crates / f"{p['name']}-{p['version']}"
+        d.mkdir(parents=True)
+        for f in files:
+            shutil.copy(f, d / f.name)  # registry files are dated 1970, which zip cannot store
+            if apache is None and "apache" in f.name.lower():
+                apache = f
+    if apache:
+        shutil.copy(apache, lic / "Apache-2.0.txt")
+    head = ("Rust crates linked into tinyasr-ptt.exe and their licenses; the license texts are in crates\\.\n"
+            "tinyasr (GPL-3.0) and earshot (MIT) are in this folder.\n\n")
+    foot = ("\nThese crates publish no license file of their own; their license is the one named above "
+            "(GPL-3.0 text: tinyasr-GPL-3.0.txt, Apache-2.0 text: Apache-2.0.txt):\n" + "\n".join(missing) + "\n"
+            if missing else "")
+    (lic / "THIRD-PARTY.txt").write_text(head + "\n".join(rows) + "\n" + foot, encoding="utf-8", newline="\r\n")
+    print(f"licenses: {len(rows)} crates" + (f"; no license file in: {', '.join(missing)}" if missing else ""))
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, default=ROOT / "dist")
     a = p.parse_args()
-    version = re.search(r'^VERSION = "([^"]+)"', (APP / "dictate.py").read_text(encoding="utf-8"), re.M).group(1)
-    out = a.out.resolve() / f"tinyasr-portable-{version}"
+    out = a.out.resolve() / f"tinyasr-ptt-{version()}"
+    exe = build_exe()
+    model = model_file()
+    if not model.is_file():
+        sys.exit(f"model not found: {model}")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-
-    copy_python(out / "python")
-    install_packages(out / "python" / "Lib" / "site-packages")
-
-    dll = build_dll()
-    (out / "bin").mkdir()
-    shutil.copy2(dll, out / "bin" / dll.name)
-
-    cfg = json.loads((ROOT / "tinyasr-ptt.json").read_text(encoding="utf-8"))
-    model = Path(cfg["model"]) if Path(cfg["model"]).is_absolute() else ROOT / cfg["model"]
+    shutil.copy2(exe, out / exe.name)
     (out / "models").mkdir()
-    shutil.copy2(model, out / "models" / model.name)
-    cfg.update(dll="bin/tinyasr.dll", model=f"models/{model.name}", tray=True)
-    (out / "tinyasr-ptt.json").write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
-                                          newline="\n")
-    json.loads((out / "tinyasr-ptt.json").read_text(encoding="utf-8"))
-
-    app = out / "engines" / "tinyasr_ptt"
-    app.mkdir(parents=True)
-    for f in APP.glob("*.py"):
-        if not f.name.startswith("test_") and f.name not in SKIP_SCRIPTS:
-            shutil.copy2(f, app / f.name)
-    shutil.copytree(APP / "icons", app / "icons")
-
-    lic = out / "LICENSES"
-    lic.mkdir()
-    shutil.copy2(ROOT / "vendor" / "tinyasr" / "LICENSE", lic / "tinyasr-GPL-3.0.txt")
-    shutil.copy2(ROOT / "licenses" / "earshot-MIT.txt", lic / "earshot-MIT.txt")
-    shutil.copy2(out / "python" / "LICENSE.txt", lic / "python-LICENSE.txt")
-
-    (out / "start-tinyasr.cmd").write_bytes(START.encode("ascii"))
-    (out / "learn-button.cmd").write_bytes(LEARN.encode("ascii"))
-
+    shutil.copy2(model, out / "models" / Path(DEFAULT_MODEL).name)
+    copy_licenses(out / "LICENSES")
     z = shutil.make_archive(str(out), "zip", out.parent, out.name)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())
-    print(f"\n{out}  ({size / 2**20:.0f} MB)\n{z}  ({Path(z).stat().st_size / 2**20:.0f} MB)")
+    print(f"\n{out}  ({size / 2**20:.0f} MB, exe {exe.stat().st_size / 2**20:.1f} MB)\n"
+          f"{z}  ({Path(z).stat().st_size / 2**20:.0f} MB)")
 
 
 if __name__ == "__main__":
