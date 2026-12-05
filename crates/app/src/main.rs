@@ -1,7 +1,6 @@
 //! tinyasr push-to-talk dictation.
 //!
-//! tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--highpass on|off] [--denoise on|off]
-//!             [--clock real|estimated] [--model <f.tzf>] [--lang uk] [--beam 4] [--threads 4]
+//! tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model <f.tzf>] [--lang uk] [--beam 4] [--threads 4]
 //!   offline check: feed a WAV in 20 ms blocks as from the microphone, print the timing and the text, paste nothing.
 //!   --realtime feeds at speaking pace (measures the wait after release). --clock estimated: the same audio always
 //!   gives the same text (re-decodes spaced by an estimate, not the real time they took), for comparisons.
@@ -9,7 +8,7 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use engine::{AutoGain, Filters, Models, Options, Pipeline, wav};
+use engine::{AutoGain, Models, Options, Pipeline, wav};
 
 const DEFAULT_MODEL: &str = "models/en-ru-uk.tzf";
 
@@ -17,7 +16,6 @@ struct WavArgs {
     wav: String,
     realtime: bool,
     gain: bool,
-    filters: Filters,
     wall_clock: bool,
     model: String,
     lang: String,
@@ -26,7 +24,7 @@ struct WavArgs {
 }
 
 fn parse(args: &[String]) -> Result<WavArgs, String> {
-    let mut a = WavArgs { wav: String::new(), realtime: false, gain: true, filters: Filters::default(), wall_clock: true, model: DEFAULT_MODEL.into(), lang: "uk".into(), beam: 4, threads: 4 };
+    let mut a = WavArgs { wav: String::new(), realtime: false, gain: true, wall_clock: true, model: DEFAULT_MODEL.into(), lang: "uk".into(), beam: 4, threads: 4 };
     let mut it = args.iter();
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
@@ -34,8 +32,6 @@ fn parse(args: &[String]) -> Result<WavArgs, String> {
             "--wav" => a.wav = val("--wav")?,
             "--realtime" => a.realtime = true,
             "--gain" => a.gain = on_off("--gain", &val("--gain")?)?,
-            "--highpass" => a.filters.highpass = on_off("--highpass", &val("--highpass")?)?,
-            "--denoise" => a.filters.denoise = on_off("--denoise", &val("--denoise")?)?,
             "--clock" => {
                 a.wall_clock = match val("--clock")?.as_str() {
                     "real" => true,
@@ -51,7 +47,7 @@ fn parse(args: &[String]) -> Result<WavArgs, String> {
         }
     }
     if a.wav.is_empty() {
-        return Err("usage: tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--highpass on|off] [--denoise on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }
@@ -85,7 +81,7 @@ fn run_wav(a: &WavArgs) -> Result<(), String> {
     let (x, rate) = wav::read(&a.wav)?;
     let langs: Vec<&str> = a.lang.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
     let mut gain = a.gain.then(AutoGain::default);
-    let mut p = Pipeline::new(&m, rate, &langs, Options { beam: a.beam, filters: a.filters, wall_clock: a.wall_clock })?;
+    let mut p = Pipeline::new(&m, rate, &langs, Options { beam: a.beam, wall_clock: a.wall_clock })?;
     let step = (rate / 50) as usize; // 20 ms blocks, as from the microphone
     let t0 = Instant::now();
     for (i, block) in x.chunks(step).enumerate() {

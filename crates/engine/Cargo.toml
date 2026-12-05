@@ -9,4 +9,3 @@ publish.workspace = true
 tinyasr = { path = "../../vendor/tinyasr" }
 earshot = "=1.2.2"
 rubato = "=5.1.0"
-nnnoiseless = { version = "=0.5.2", default-features = false }

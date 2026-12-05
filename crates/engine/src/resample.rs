@@ -1,4 +1,4 @@
-//! Sample rate conversion (microphone rate -> 16 kHz, or to 48 kHz for the noise filter), mono, fed in pieces of any size.
+//! Sample rate conversion (microphone rate -> 16 kHz), mono, fed in pieces of any size.
 
 pub const RATE: u32 = 16_000;
 
