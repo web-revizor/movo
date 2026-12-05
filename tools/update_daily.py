@@ -5,6 +5,7 @@ python tools/update_daily.py [--exe target/release/tinyasr-ptt.exe] [--dest dist
 
 Touches only the daily copy's exe (settings and models stay); stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
+Run it directly, never under guarded-run.ps1: the guard ends its whole process tree, the started copy included.
 """
 import argparse
 import ctypes
