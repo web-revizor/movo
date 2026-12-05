@@ -1,15 +1,16 @@
-//! Microphone rate -> 16 kHz, mono, fed in pieces of any size.
+//! Sample rate conversion (microphone rate -> 16 kHz, or to 48 kHz for the noise filter), mono, fed in pieces of any size.
 
 pub const RATE: u32 = 16_000;
 
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Indexing, Resampler as _};
 
-/// push() returns the 16 kHz audio ready so far; finish() the rest. The resampler's own delay is cut off, so the
-/// output lines up with the input and holds input length × 16000 / rate samples in total.
+/// push() returns the converted audio ready so far; finish() the rest. The resampler's own delay is cut off, so the
+/// output lines up with the input and holds input length × to / from samples in total.
 pub struct Resampler {
     fft: Option<Fft<f32>>,
-    rate: u32,
+    from: u32,
+    to: u32,
     pending: Vec<f32>,
     buf: Vec<f32>,
     skip: usize, // output samples still to drop (the resampler's delay)
@@ -18,18 +19,18 @@ pub struct Resampler {
 }
 
 impl Resampler {
-    pub fn new(rate: u32) -> Result<Resampler, String> {
-        if rate == 0 {
+    pub fn new(from: u32, to: u32) -> Result<Resampler, String> {
+        if from == 0 || to == 0 {
             return Err("sample rate 0".into());
         }
-        let fft = if rate == RATE {
+        let fft = if from == to {
             None
         } else {
-            let chunk = (rate / 50) as usize; // 20 ms, as the microphone delivers
-            Some(Fft::<f32>::new(rate as usize, RATE as usize, chunk, 1, FixedSync::Input).map_err(|e| format!("resampler {rate} Hz: {e}"))?)
+            let chunk = (from / 50) as usize; // 20 ms, as the microphone delivers
+            Some(Fft::<f32>::new(from as usize, to as usize, chunk, 1, FixedSync::Input).map_err(|e| format!("resampler {from} -> {to} Hz: {e}"))?)
         };
         let (skip, out) = fft.as_ref().map_or((0, 0), |f| (f.output_delay(), f.output_frames_max()));
-        Ok(Resampler { fft, rate, pending: vec![], buf: vec![0.0; out], skip, taken: 0, given: 0 })
+        Ok(Resampler { fft, from, to, pending: vec![], buf: vec![0.0; out], skip, taken: 0, given: 0 })
     }
 
     pub fn push(&mut self, x: &[f32]) -> Vec<f32> {
@@ -53,7 +54,7 @@ impl Resampler {
     pub fn finish(&mut self) -> Vec<f32> {
         let Some(fft) = self.fft.as_mut() else { return vec![] };
         self.taken += self.pending.len() as u64;
-        let total = (self.taken as f64 * RATE as f64 / self.rate as f64).round() as u64;
+        let total = (self.taken as f64 * self.to as f64 / self.from as f64).round() as u64;
         let mut out = vec![];
         let mut input = std::mem::take(&mut self.pending);
         while self.given + (out.len() as u64) < total {
@@ -96,7 +97,7 @@ mod tests {
     }
 
     fn run(rate: u32, x: &[f32], pieces: &[usize]) -> Vec<f32> {
-        let mut r = Resampler::new(rate).unwrap();
+        let mut r = Resampler::new(rate, RATE).unwrap();
         let mut out = vec![];
         let mut i = 0;
         let mut k = 0;
@@ -108,6 +109,17 @@ mod tests {
         }
         out.extend(r.finish());
         out
+    }
+
+    /// Largest difference from an ideal 16 kHz tone, at the best shift within half a sample.
+    fn error_at_best_shift(out: &[f32], hz: f32, amp: f32) -> f32 {
+        let w = std::f32::consts::TAU * hz / 16_000.0;
+        (-10..=10)
+            .map(|k| {
+                let lag = k as f32 / 20.0;
+                (800..15_200).map(|i| (out[i] - amp * (w * (i as f32 - lag)).sin()).abs()).fold(0.0, f32::max)
+            })
+            .fold(f32::MAX, f32::min)
     }
 
     #[test]
@@ -132,13 +144,7 @@ mod tests {
         let out = run(48_000, &sine(48_000, 1.0, 1000.0, 0.5), &[960]);
         let rms = (out[800..15_200].iter().map(|v| v * v).sum::<f32>() / 14_400.0).sqrt();
         assert!((rms - 0.5 / 2f32.sqrt()).abs() < 0.005, "rms {rms}");
-        let best = (-10..=10)
-            .map(|k| {
-                let lag = k as f32 / 20.0;
-                let w = std::f32::consts::TAU * 1000.0 / 16_000.0;
-                (800..15_200).map(|i| (out[i] - 0.5 * (w * (i as f32 - lag)).sin()).abs()).fold(0.0, f32::max)
-            })
-            .fold(f32::MAX, f32::min);
+        let best = error_at_best_shift(&out, 1000.0, 0.5);
         assert!(best < 0.01, "max error at the best shift {best}");
     }
 
@@ -158,5 +164,20 @@ mod tests {
         assert_eq!(a.len(), b.len());
         let err = a.iter().zip(&b).map(|(p, q)| (p - q).abs()).fold(0.0, f32::max);
         assert!(err < 1e-5, "max difference {err}");
+    }
+
+    #[test]
+    fn up_and_back_down_keeps_the_signal() {
+        let x = sine(16_000, 1.0, 700.0, 0.5);
+        let mut up = Resampler::new(16_000, 48_000).unwrap();
+        let mut y = up.push(&x);
+        y.extend(up.finish());
+        assert_eq!(y.len(), 48_000);
+        let mut down = Resampler::new(48_000, 16_000).unwrap();
+        let mut z = down.push(&y);
+        z.extend(down.finish());
+        assert_eq!(z.len(), x.len());
+        let err = error_at_best_shift(&z, 700.0, 0.5);
+        assert!(err < 0.01, "max error at the best shift {err}");
     }
 }

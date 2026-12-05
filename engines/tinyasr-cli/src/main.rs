@@ -130,7 +130,7 @@ fn run() -> Result<(), String> {
     println!("engine=tinyasr mode={mode} vad={} beam={} threads={}  load: {:.2}s", a.vad, a.beam, a.threads, t0.elapsed().as_secs_f64());
     for path in &a.audio {
         let (audio, rate) = wav::read(path)?;
-        let mut rs = resample::Resampler::new(rate)?;
+        let mut rs = resample::Resampler::new(rate, resample::RATE)?;
         let mut audio = rs.push(&audio);
         audio.extend(rs.finish());
         let dur = audio.len() as f64 / 16000.0;

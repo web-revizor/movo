@@ -2,7 +2,7 @@
 reference text (the first file with every switch off, with the first --dll), by word error rate.
 
 .venv/Scripts/python.exe -X utf8 tools/compare_wav.py <ref.wav> [<other.wav> ...] --switch gain
-    [--fixed gain=on] [--dll a/tinyasr.dll --dll b/tinyasr.dll] [--out results.md]
+    [--fixed gain=on] [--dll a/tinyasr.dll --dll b/tinyasr.dll] [--exe target/release/tinyasr-ptt.exe] [--out results.md]
 
 Each --switch NAME is run off and on (dictate.py --NAME off|on); --fixed NAME=on|off is passed to every run; each
 --dll is a build of tinyasr.dll to compare (named by its folder in the table; default: the one in the settings). Every run
@@ -69,10 +69,12 @@ def main():
     p.add_argument("--fixed", action="append", default=[])
     p.add_argument("--dll", action="append", type=Path, default=[])
     p.add_argument("--out", type=Path)
+    p.add_argument("--exe", type=Path, help="tinyasr-ptt.exe --wav instead of dictate.py (no --dll then)")
     a = p.parse_args()
+    exe = a.exe.resolve() if a.exe else None
     fixed = dict(x.split("=", 1) for x in a.fixed)
     dlls = [{"dll": str(d.resolve())} for d in a.dll] or [{}]
-    ref_text, _ = run(a.wav[0], {**fixed, **dlls[0], **{k: "off" for k in a.switch}})
+    ref_text, _ = run(a.wav[0], {**fixed, **dlls[0], **{k: "off" for k in a.switch}}, exe)
     ref = words(ref_text)
     rows = ["| file | dll | " + " | ".join(a.switch) + " | WER vs reference | peak MB | text |",
             "|" + "---|" * (len(a.switch) + 5)]
@@ -80,9 +82,9 @@ def main():
         for combo in itertools.product(["off", "on"], repeat=len(a.switch)):
             for dll in dlls:
                 opts = {**fixed, **dll, **dict(zip(a.switch, combo))}
-                text, guard = run(wav, opts)
+                text, guard = run(wav, opts, exe)
                 peak = re.search(r"mem_peak_mb=(\d+)", guard)
-                name = Path(dll["dll"]).parent.name if dll else "settings"
+                name = Path(dll["dll"]).parent.name if dll else ("exe" if exe else "settings")
                 row = (f"| {wav.name} | {name} | " + " | ".join(combo)
                        + f" | {wer(ref, words(text)):.0%} | {peak.group(1) if peak else '?'} | {text} |")
                 rows.append(row)

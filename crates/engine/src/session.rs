@@ -41,18 +41,20 @@ impl Update {
 
 /// Feed 16 kHz audio with push(); finish() gives the final text.
 /// langs: one fixes the language; several: each re-decode runs in each and keeps the surest, starting in the first.
+/// wall_clock: re-decodes are spaced by the time they really took (live use); false: by an estimate, so the same
+/// audio always gives the same text (comparisons).
 pub struct Session<'m> {
     s: tinyasr::Session<'m>,
     t: Transcript,
 }
 
 impl<'m> Session<'m> {
-    pub fn new(m: &'m Models, langs: &[&str], beam: usize) -> Session<'m> {
+    pub fn new(m: &'m Models, langs: &[&str], beam: usize, wall_clock: bool) -> Session<'m> {
         let mut v = vad::Stream::new();
         let start = Instant::now();
         let opt = tinyasr::Options {
             start_lang: langs.first().copied().unwrap_or("").into(),
-            clock: Some(Box::new(move || start.elapsed().as_secs_f64())),
+            clock: if wall_clock { Some(Box::new(move || start.elapsed().as_secs_f64())) } else { None },
             beam: if beam == 0 { tinyasr::DEFAULT_BEAM } else { beam },
             vad: Some(Box::new(move |x: &[f32]| v.chunk(x))),
             ..Default::default()

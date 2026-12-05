@@ -1,10 +1,15 @@
 """Makes noisy copies of a 16 kHz mono WAV for VAD / recognition comparisons (tools/compare_wav.py).
 
 .venv/Scripts/python.exe -X utf8 tools/mix_noise.py <in.wav> --snr 10 [--snr 0] [--lead 3] [--seed 1]
+.venv/Scripts/python.exe -X utf8 tools/mix_noise.py <in.wav> --beep off --beep 0 --beep -20
 
 For each --snr writes <in>-pink<snr>.wav next to the input: pink noise at that signal-to-noise ratio (speech power
 measured over the loudest 50 % of 20 ms frames, so pauses do not lower it). --lead S also prepends S seconds of the
 same noise without speech (a press before speaking). The noise is fixed by --seed, so reruns give the same files.
+
+--beep DB writes <in>-beep<DB>.wav: the start beep of the dictation ("Звук запису": 880 Hz, 60 ms, hard edges as
+winsound.Beep) heard by the microphone at DB relative to the speech level, as a press lays it out: 0.5 s pre-roll, the
+beep, 0.3 s until the speech starts. --beep off writes the same layout without the beep (the control file).
 """
 import argparse
 import wave
@@ -44,14 +49,30 @@ def speech_power(x: np.ndarray) -> float:
     return float(np.mean(p[len(p) // 2:]))
 
 
+def beeps(path: Path, x: np.ndarray, levels: list[str]):
+    pre, gap, dur = int(0.5 * SR), int(0.3 * SR), int(0.06 * SR)
+    tone = np.sin(2 * np.pi * 880 * np.arange(dur) / SR)
+    speech_rms = np.sqrt(speech_power(x))
+    for lv in levels:
+        b = np.zeros(pre + dur + gap)
+        if lv != "off":
+            b[pre:pre + dur] = tone * np.sqrt(2) * speech_rms * 10 ** (float(lv) / 20)
+        out = path.with_name(f"{path.stem}-beep{lv}.wav")
+        write(out, np.concatenate([b, x]))
+        print(out)
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("wav", type=Path)
-    p.add_argument("--snr", type=float, action="append", required=True)
+    p.add_argument("--snr", type=float, action="append", default=[])
+    p.add_argument("--beep", action="append", default=[], help="beep level in dB relative to speech, or off")
     p.add_argument("--lead", type=float, default=0.0)
     p.add_argument("--seed", type=int, default=1)
     a = p.parse_args()
     x = read(a.wav)
+    if a.beep:
+        beeps(a.wav, x, a.beep)
     lead = int(a.lead * SR)
     x = np.concatenate([np.zeros(lead), x])
     for snr in a.snr:

@@ -70,7 +70,7 @@ pub unsafe extern "C" fn ptt_session_new(m: *const PttModels, langs: *const c_ch
     // SAFETY: null or NUL-terminated.
     let langs = if langs.is_null() { String::new() } else { unsafe { CStr::from_ptr(langs) }.to_string_lossy().into_owned() };
     let list: Vec<&str> = langs.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-    let s = Session::new(&m.0, &list, beam as usize);
+    let s = Session::new(&m.0, &list, beam as usize, true);
     Box::into_raw(Box::new(PttSession { s: Some(s), out: CString::default(), committed: 0 }))
 }
 
