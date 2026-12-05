@@ -169,6 +169,21 @@ fn esc_cancels_only_while_recording() {
 }
 
 #[test]
+fn esc_passes_when_not_recording_with_a_keyboard_trigger() {
+    // a keyboard trigger keeps the keyboard hook all the time: Esc must still pass between recordings
+    let _g = serial();
+    let c = Catcher::start();
+    let (l, rx) = listen(Trigger::parse("key:124").unwrap(), true).unwrap();
+    send(&[key(0x1B, false), key(0x1B, true)]);
+    assert_eq!(signals(&rx), vec![]);
+    assert_eq!(c.take(), vec![s("key:27", true), s("key:27", false)]);
+    l.set_recording(true);
+    send(&[key(0x1B, false), key(0x1B, true)]);
+    assert_eq!(signals(&rx), vec![Signal::Cancel]);
+    assert_eq!(c.take(), vec![]);
+}
+
+#[test]
 fn esc_does_not_cancel_when_switched_off() {
     let _g = serial();
     let c = Catcher::start();
