@@ -170,6 +170,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
 
     pill::select_backend()?;
     let (tx, rx) = channel::<Event>();
+    let close_tx = tx.clone();
     let feed = Arc::new(Feed::default());
     let pill = if s.overlay {
         let (f, stop, cancel) = (feed.clone(), tx.clone(), tx.clone());
@@ -200,7 +201,9 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
             pill::quit();
         })
         .map_err(|e| e.to_string())?;
-    pill::run()?;
+    pill::run(move || {
+        let _ = close_tx.send(Event::Menu(crate::tray::CLOSED));
+    })?;
     let _ = control.join();
     match failed.lock().ok().and_then(|mut f| f.take()) {
         Some(e) => Err(e),

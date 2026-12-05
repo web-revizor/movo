@@ -7,12 +7,14 @@ pub mod scene;
 pub mod theme;
 
 use std::cell::RefCell;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
-use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::Graphics::Dwm::{DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateFontW, DeleteDC, DeleteObject, GetMonitorInfoW, GetTextExtentPoint32W, HDC, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
@@ -20,10 +22,10 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SetLayeredWindowAttributes,
+    CallWindowProcW, EnumThreadWindows, GWLP_WNDPROC, GetClassNameW, WM_CLOSE, WNDPROC, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::w;
+use windows::core::{BOOL, w};
 
 use scene::{BUTTON, BUTTON_GAP, Flash, HEIGHT, Mark, PAD, Paint, Scene, WIDTH};
 
@@ -53,9 +55,64 @@ pub fn select_backend() -> Result<(), String> {
         .map_err(|e| format!("Slint: {e}"))
 }
 
-/// Runs the UI until `quit` (no window needs to be open).
-pub fn run() -> Result<(), String> {
+/// Runs the UI until `quit` (no window needs to be open). `on_close`: another program asked ours to close (WM_CLOSE
+/// to one of the UI thread's windows, as `taskkill` without /F or an installer sends); the caller ends the program its
+/// usual way. Unhandled, WM_CLOSE would destroy winit's own window that carries `quit` and calls from other threads.
+pub fn run(on_close: impl Fn() + 'static) -> Result<(), String> {
+    ON_CLOSE.with(|c| *c.borrow_mut() = Some(Box::new(on_close)));
+    slint::Timer::single_shot(Duration::ZERO, catch_close);
     slint::run_event_loop_until_quit().map_err(|e| format!("Slint: {e}"))
+}
+
+thread_local! {
+    static ON_CLOSE: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+}
+
+/// winit's window procedure of its event target window.
+static TARGET_PROC: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+fn close_asked() {
+    ON_CLOSE.with(|c| {
+        if let Some(f) = c.borrow().as_ref() {
+            f();
+        }
+    });
+}
+
+/// Routes WM_CLOSE to winit's event target window (made with the event loop, visible, so `taskkill` picks it) to
+/// `on_close` instead of letting it be destroyed.
+fn catch_close() {
+    extern "system" fn find(h: HWND, found: LPARAM) -> BOOL {
+        let mut name = [0u16; 64];
+        // SAFETY: a buffer of its length.
+        let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+        if String::from_utf16_lossy(&name[..n]) == "Winit Thread Event Target" {
+            // SAFETY: `found` points to the caller's HWND.
+            unsafe { *(found.0 as *mut HWND) = h };
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+    extern "system" fn target_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_CLOSE {
+            close_asked();
+            return LRESULT(0);
+        }
+        // SAFETY: the procedure this one replaced, kept in TARGET_PROC before the swap.
+        unsafe {
+            let old: WNDPROC = std::mem::transmute(TARGET_PROC.load(Ordering::SeqCst));
+            CallWindowProcW(old, h, msg, wp, lp)
+        }
+    }
+    let mut target = HWND::default();
+    // SAFETY: enumerates this thread's windows; `find` writes into `target`, which outlives the call.
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(find), LPARAM(&mut target as *mut HWND as isize));
+        if !target.is_invalid() {
+            TARGET_PROC.store(GetWindowLongPtrW(target, GWLP_WNDPROC), Ordering::SeqCst);
+            SetWindowLongPtrW(target, GWLP_WNDPROC, target_proc as *const () as isize);
+        }
+    }
 }
 
 /// Ends `run`; any thread.
@@ -251,6 +308,10 @@ impl Pill {
         let ui = PillWindow::new().map_err(|e| format!("pill: {e}"))?;
         ui.on_stop_clicked(on_stop);
         ui.on_cancel_clicked(on_cancel);
+        ui.window().on_close_requested(|| {
+            close_asked();
+            slint::CloseRequestResponse::KeepWindowShown
+        });
         ui.set_font_px(scene::FONT_PX);
         ui.set_state_font_px(scene::STATE_FONT_PX);
         ui.show().map_err(|e| format!("pill: {e}"))?;

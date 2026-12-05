@@ -1,6 +1,6 @@
 //! Notification-area icon with a menu, on its own thread. Comes back after Explorer restarts (TaskbarCreated) and is
 //! removed when the `Tray` is dropped. A menu choice arrives as WM_COMMAND with its 1-based number (checks post the
-//! same message to "click" it).
+//! same message to "click" it); WM_CLOSE from another program arrives as the choice `CLOSED`.
 
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -22,6 +22,10 @@ use windows::core::{PCWSTR, w};
 
 const CALLBACK: u32 = WM_APP + 1;
 const UPDATE: u32 = WM_APP + 2;
+/// The choice that comes when another program asks ours to close (WM_CLOSE to the tray window).
+pub const CLOSED: usize = usize::MAX;
+/// The `Tray` is dropped: remove the icon and end the thread.
+const REMOVE: u32 = WM_APP + 3;
 const IDLE_ICO: &[u8] = include_bytes!("../icons/idle.ico");
 const RECORDING_ICO: &[u8] = include_bytes!("../icons/recording.ico");
 
@@ -96,7 +100,7 @@ impl Tray {
 impl Drop for Tray {
     fn drop(&mut self) {
         // SAFETY: as in set().
-        let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), REMOVE, WPARAM(0), LPARAM(0)) };
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -210,6 +214,20 @@ fn menu(hwnd: HWND) {
     }
 }
 
+/// Runs the choice callback for `i`.
+fn choose(i: usize) {
+    // take the callback out while it runs (it may not re-enter the window procedure through STATE)
+    let choice = STATE.with(|s| s.borrow_mut().as_mut().map(|st| std::mem::replace(&mut st.choice, Box::new(|_| {}))));
+    if let Some(c) = choice {
+        c(i);
+        STATE.with(|s| {
+            if let Some(st) = s.borrow_mut().as_mut() {
+                st.choice = c;
+            }
+        });
+    }
+}
+
 extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let taskbar_created = STATE.with(|s| s.borrow().as_ref().map_or(0, |st| st.taskbar_created));
     match msg {
@@ -220,24 +238,19 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         WM_COMMAND => {
             let id = wp.0 & 0xFFFF;
             if id >= 1 {
-                // take the callback out while it runs (it may not re-enter the window procedure through STATE)
-                let choice = STATE.with(|s| s.borrow_mut().as_mut().map(|st| std::mem::replace(&mut st.choice, Box::new(|_| {}))));
-                if let Some(c) = choice {
-                    c(id - 1);
-                    STATE.with(|s| {
-                        if let Some(st) = s.borrow_mut().as_mut() {
-                            st.choice = c;
-                        }
-                    });
-                }
+                choose(id - 1);
             }
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            choose(CLOSED);
             LRESULT(0)
         }
         UPDATE => {
             notify(hwnd, NIM_MODIFY);
             LRESULT(0)
         }
-        WM_CLOSE => {
+        REMOVE => {
             notify(hwnd, NIM_DELETE);
             // SAFETY: our window.
             let _ = unsafe { DestroyWindow(hwnd) };
@@ -304,6 +317,23 @@ mod tests {
         assert!(until(|| shown(h)), "icon back after TaskbarCreated");
         unsafe { PostMessageW(Some(h), WM_COMMAND, WPARAM(2), LPARAM(0)) }.unwrap();
         assert!(until(|| *chosen.lock().unwrap() == [1]), "menu line 2 chosen: {:?}", chosen.lock().unwrap());
+        drop(t);
+        assert!(!shown(h), "icon removed");
+    }
+
+    #[test]
+    fn close_from_outside_asks_to_quit() {
+        // WM_CLOSE from another program (taskkill without /F, an installer): the choice CLOSED comes, the icon stays
+        // until the program drops the tray
+        let chosen = Arc::new(Mutex::new(vec![]));
+        let c = chosen.clone();
+        let items: Items = Box::new(Vec::new);
+        let t = Tray::start(Icon::Idle, "test tip", items, Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
+        let h = t.hwnd();
+        assert!(until(|| shown(h)), "icon shown");
+        unsafe { PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)) }.unwrap();
+        assert!(until(|| *chosen.lock().unwrap() == [CLOSED]), "close asked: {:?}", chosen.lock().unwrap());
+        assert!(shown(h), "icon kept until the tray is dropped");
         drop(t);
         assert!(!shown(h), "icon removed");
     }

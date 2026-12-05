@@ -1,8 +1,9 @@
 """Checks the dictation app as a user runs it, without input or focus: a copy of the exe in a temporary folder with its
 own settings (trigger F24, which nobody presses), started, then driven through its tray menu by posted WM_COMMAND
 messages (as a click sends them): icon shown, no error box, sound and microphone items switch their setting in the
-file, start with Windows writes and removes this copy's value, Вийти ends the process and removes the icon. Reports idle
-memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
+file, start with Windows writes and removes this copy's value, Вийти ends the process and removes the icon; started again,
+a close request from another program (WM_CLOSE to its visible window, as `taskkill` without /F sends) ends it the same
+way. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
 
 python tools/check_app.py [--exe target/release/tinyasr-ptt.exe] [--model F:/.../en-ru-uk.tzf]
 """
@@ -132,6 +133,21 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     except subprocess.TimeoutExpired:
         check(False, "Вийти ends the process")
     check(not icon_shown(hwnd), "icon removed")
+    proc.append(subprocess.Popen([str(app)]))
+    pid = proc[1].pid
+    tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 20)
+    target = until(lambda: windows_of(pid, "Winit Thread Event Target"), 20)
+    check(bool(tray and target), "started again")
+    if not (tray and target):
+        return
+    check(until(lambda: icon_shown(tray[0]), 5), "icon in the notification area again")
+    u.PostMessageW(target[0], 0x0010, 0, 0)  # WM_CLOSE
+    try:
+        proc[1].wait(10)
+        check(proc[1].returncode == 0, f"a close request ends the process (exit {proc[1].returncode})")
+    except subprocess.TimeoutExpired:
+        check(False, "a close request ends the process")
+    check(not icon_shown(tray[0]), "icon removed")
 
 
 def main():

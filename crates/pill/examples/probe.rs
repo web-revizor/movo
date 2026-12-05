@@ -65,8 +65,10 @@ fn screen(r: RECT) -> Vec<u8> {
         let bm = CreateCompatibleBitmap(src, w, h);
         let old = SelectObject(dc, bm.into());
         let _ = BitBlt(dc, 0, 0, w, h, Some(src), r.left, r.top, SRCCOPY);
-        let mut bi = BITMAPINFO::default();
-        bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+        let mut bi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() },
+            ..Default::default()
+        };
         GetDIBits(dc, bm, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut bi, DIB_RGB_COLORS);
         SelectObject(dc, old);
         let _ = DeleteObject(bm.into());
@@ -220,5 +222,5 @@ fn main() {
             _ => {}
         }
     });
-    pill::run().unwrap();
+    pill::run(|| {}).unwrap();
 }
