@@ -14,6 +14,7 @@ use input::{Input, Listener, Signal, Trigger};
 use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
+use crate::offers::{self, Offers};
 use crate::recording::{Phase, Records};
 use crate::records_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
@@ -52,6 +53,10 @@ enum Event {
     RecordDelete(String),
     /// (record key, speaker key, name)
     RecordRename(String, String, String),
+    /// a program took or released the microphone
+    Call(crate::calls::Change),
+    /// the call prompt's answer (true: Записати)
+    Offer(bool),
 }
 
 /// The tray menu's lines, by the id their choice reports.
@@ -216,6 +221,16 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     let conversation_stop = tx.clone();
     Pill::on_conversation_stop(move || {
         let _ = conversation_stop.send(Event::RecordStop);
+    });
+    let answer = tx.clone();
+    Pill::on_offer(move |yes| {
+        let _ = answer.send(Event::Offer(yes));
+    });
+    let call = Mutex::new(tx.clone());
+    crate::calls::start(move |ch| {
+        if let Ok(t) = call.lock() {
+            let _ = t.send(Event::Call(ch));
+        }
     });
     let failed: Arc<Mutex<Option<String>>> = Arc::default();
     let (fail, exe2, path2) = (failed.clone(), exe.to_path_buf(), settings_path.to_path_buf());
@@ -545,7 +560,11 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut page_at = Instant::now();
     // the record the last «Запис готовий» was about
     let mut done: Option<String> = None;
+    let mut offers = Offers::default();
     for ev in rx {
+        if c.parts.records.phase() != Phase::Recording {
+            offers.recording_ended();
+        }
         match ev {
             Event::Input(i, t) => {
                 // dictation is paused while a conversation is recorded or processed
@@ -555,7 +574,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             }
             Event::Done(o) => c.done(o),
             Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
-            Event::Menu(RECORD) => record_menu(c),
+            Event::Menu(RECORD) => record_menu(c, None),
             Event::Menu(OPEN_RECORD) => {
                 if let Some(key) = done.clone() {
                     open_settings(c, rv, cmd, &tx, false);
@@ -565,12 +584,15 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             }
             Event::RecordStop => {
                 if c.parts.records.phase() == Phase::Recording {
-                    record_menu(c);
+                    record_menu(c, None);
                 }
             }
             Event::RecordTick => {
                 if let (Some(p), Some(now)) = (c.parts.pill.as_ref().filter(|_| c.parts.s.overlay), c.parts.records.conversation()) {
                     p.conversation(now);
+                }
+                if offers.due(Instant::now()) && c.parts.records.phase() == Phase::Recording {
+                    record_menu(c, None);
                 }
                 // the list's row and an open page follow the draft, rewritten on disk as often
                 if page_at.elapsed() >= records::DRAFT_EVERY {
@@ -579,6 +601,20 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(_) | Event::RecordDelete(_) | Event::RecordRename(..)) => record_asked(c, ev),
+            Event::Call(ch) => {
+                let may = may_offer(c);
+                show_offers(c, offers.change(ch, may, Instant::now()));
+            }
+            Event::Offer(yes) => {
+                let may = may_offer(c);
+                let (app, show) = offers.answered(yes, may);
+                show_offers(c, show);
+                if let Some(app) = app
+                    && c.parts.records.phase() == Phase::Idle
+                {
+                    record_menu(c, Some(&app));
+                }
+            }
             Event::RecordDone(dir, r) => {
                 done = dir.file_name().map(|n| n.to_string_lossy().into_owned());
                 record_done(c, &dir, r);
@@ -676,13 +712,28 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     }
 }
 
-/// «Записати розмову» / «Зупинити запис» from the tray.
-fn record_menu(c: &mut Controller<Live>) {
+/// The call prompt may show: Movo is idle, the setting is on and the pill can show it.
+fn may_offer(c: &Controller<Live>) -> bool {
+    c.parts.s.records_offer && c.parts.pill.is_some() && c.is_idle() && c.parts.records.phase() == Phase::Idle
+}
+
+fn show_offers(c: &Controller<Live>, what: Vec<offers::Do>) {
+    let Some(p) = &c.parts.pill else { return };
+    for d in what {
+        match d {
+            offers::Do::Show(app) => p.offer(&app.name),
+            offers::Do::Hide => p.offer_end(),
+        }
+    }
+}
+
+/// «Записати розмову» / «Зупинити запис» from the tray; `app`: the call the prompt asked about.
+fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
     if c.parts.records.phase() == Phase::Idle && !c.is_idle() {
         c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
         return;
     }
-    let r = c.parts.records.toggle();
+    let r = c.parts.records.toggle_for(app);
     if c.parts.records.phase() != Phase::Recording
         && let Some(p) = &c.parts.pill
     {

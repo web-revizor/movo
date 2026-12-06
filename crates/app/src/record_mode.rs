@@ -3,7 +3,8 @@
 //! - `movo --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass]`: a recording fed from two WAV files
 //!   in 20 ms blocks (as fast as it takes, the clock counting the audio fed; `--realtime`: at speaking pace), then the
 //!   pass.
-//! - `movo --record-live <dir> --seconds N [--no-pass]`: the microphone of the settings and the PC's sound for N s.
+//! - `movo --record-live <dir> --seconds N [--app <exe>] [--no-pass]`: the microphone of the settings and the PC's
+//!   sound (with `--app`: that running program's sound only, as a call recording does) for N s.
 //!
 //! Common options: `[--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx]
 //! [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings file. `<dir>` is the record
@@ -31,6 +32,7 @@ struct Args {
     them: PathBuf,
     realtime: bool,
     seconds: f64,
+    app: Option<PathBuf>,
     pass: bool,
     paths: Paths,
     s: Settings,
@@ -45,6 +47,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         them: PathBuf::new(),
         realtime: false,
         seconds: 0.0,
+        app: None,
         pass: true,
         paths: Paths::beside(&s.model_path(dir, &exe_dir)),
         s: s.clone(),
@@ -60,6 +63,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
             "--me" => a.me = PathBuf::from(val("--me")?),
             "--them" => a.them = PathBuf::from(val("--them")?),
             "--realtime" => a.realtime = true,
+            "--app" => a.app = Some(PathBuf::from(val("--app")?)),
             "--seconds" => a.seconds = val("--seconds")?.parse().map_err(|e| format!("--seconds: {e}"))?,
             "--no-pass" => a.pass = false,
             "--speakers" => {
@@ -86,7 +90,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--no-pass]; options [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass]; options [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }
@@ -202,7 +206,8 @@ fn feed(a: &Args, rec: records::Record) -> Result<records::Record, String> {
 
 /// Records the microphone and the PC's sound for `a.seconds`.
 fn live(a: &Args, rec: records::Record) -> Result<records::Record, String> {
-    let r = crate::recording::Active::begin(rec, &a.s, &a.paths.model, None)?;
+    let app = a.app.as_ref().map(|exe| crate::calls::App { key: String::new(), name: crate::calls::name(&format!(r"NonPackaged\{}", exe.display())), exe: Some(exe.clone()) });
+    let r = crate::recording::Active::begin(rec, &a.s, &a.paths.model, None, app.as_ref())?;
     std::thread::sleep(Duration::from_secs_f64(a.seconds));
     r.end()
 }

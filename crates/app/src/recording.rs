@@ -12,6 +12,7 @@ use audio::{Feed, device};
 
 use texts::{tr, trf};
 
+use crate::calls::App;
 use crate::records_pass::{LiveDraft, Paths};
 use crate::settings::Settings;
 
@@ -80,27 +81,47 @@ pub struct Active {
     mic_feed: Arc<Feed>,
     out_feed: Arc<Feed>,
     _mic: device::Stream,
-    _out: device::Stream,
+    _out: audio::Capture,
     started: Instant,
     /// the ticker runs while this is true
     ticking: Arc<AtomicBool>,
+}
+
+/// Both sides start now: what either stream kept from before is dropped (else one side starts early and the two
+/// tracks are out of step by the time its stream was open before the start).
+fn begin_both(mic: &Feed, out: &Feed) -> ((u32, std::sync::mpsc::Receiver<audio::Msg>), (u32, std::sync::mpsc::Receiver<audio::Msg>)) {
+    mic.clear_preroll();
+    out.clear_preroll();
+    (mic.begin(), out.begin())
 }
 
 /// Called about 5 times a second while a recording runs (the pill's update).
 pub type Tick = Arc<dyn Fn() + Send + Sync>;
 
 impl Active {
-    pub fn begin(mut rec: records::Record, s: &Settings, model: &Path, tick: Option<Tick>) -> Result<Active, String> {
-        rec.meta.source = "endpoint".into();
-        rec.save_meta()?;
+    /// `app`: the program whose call is recorded (its sound only where Windows allows, else the whole PC's).
+    pub fn begin(mut rec: records::Record, s: &Settings, model: &Path, tick: Option<Tick>, app: Option<&App>) -> Result<Active, String> {
         let (mic_feed, out_feed) = (Arc::new(Feed::default()), Arc::new(Feed::default()));
         let (mic, _) = device::open(s.input_device.as_deref(), mic_feed.clone()).map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
-        let (out, _) = device::open_loopback(out_feed.clone()).map_err(|e| trf("Звук комп'ютера не записується: {}", &[&e]))?;
+        let process = app.and_then(|a| a.exe.as_deref()).filter(|_| audio::process_loopback_supported()).and_then(|exe| {
+            let pid = *crate::procs::roots(&crate::procs::list(), exe).first()?;
+            audio::open_process_loopback(pid, out_feed.clone()).ok()
+        });
+        let out = match process {
+            Some((p, _)) => {
+                rec.meta.source = "process".into();
+                audio::Capture::Process(p)
+            }
+            None => {
+                rec.meta.source = "endpoint".into();
+                audio::Capture::Device(device::open_loopback(out_feed.clone()).map_err(|e| trf("Звук комп'ютера не записується: {}", &[&e]))?.0)
+            }
+        };
+        rec.meta.app = app.map(|a| a.name.clone());
+        rec.save_meta()?;
         let half = (s.threads / 2).max(1);
         let (d1, d2) = (LiveDraft::start(s, model, half, true)?, LiveDraft::start(s, model, half, true)?);
-        mic_feed.clear_preroll();
-        let (me_rate, me_rx) = mic_feed.begin();
-        let (them_rate, them_rx) = out_feed.begin();
+        let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
         let t0 = Instant::now();
         let recorder = records::Recorder::start(
             rec,
@@ -213,10 +234,10 @@ impl Records {
         }
     }
 
-    /// Idle: starts a recording; Recording: stops it and queues its pass. The new phase.
-    pub fn toggle(&mut self) -> Result<Phase, String> {
+    /// Idle: starts a recording (of `app`'s call, if given); Recording: stops it and queues its pass. The new phase.
+    pub fn toggle_for(&mut self, app: Option<&App>) -> Result<Phase, String> {
         let r = match self.phases.get() {
-            Phase::Idle => self.begin(),
+            Phase::Idle => self.begin(app),
             Phase::Recording => self.end(),
             Phase::Processing => Err(tr("Попередній запис ще обробляється").into()),
         };
@@ -224,12 +245,12 @@ impl Records {
         r.map(|()| self.phases.get())
     }
 
-    fn begin(&mut self) -> Result<(), String> {
+    fn begin(&mut self, app: Option<&App>) -> Result<(), String> {
         self.phases.start()?;
         let s = self.settings.lock().map_err(|e| e.to_string())?.clone();
         let started = records::create(&self.root, std::time::SystemTime::now()).and_then(|rec| {
             let dir = rec.dir.clone();
-            match Active::begin(rec, &s, &self.model, Some(self.tick.clone())) {
+            match Active::begin(rec, &s, &self.model, Some(self.tick.clone()), app) {
                 Ok(a) => Ok((a, dir)),
                 Err(e) => {
                     let _ = std::fs::remove_dir_all(&dir); // nothing was recorded
@@ -316,6 +337,19 @@ fn below_normal() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn both_sides_start_together_without_what_came_before() {
+        let (mic, out) = (audio::Feed::default(), audio::Feed::default());
+        mic.reset(16000);
+        out.reset(48000);
+        mic.audio(&[0.1; 1600]);
+        out.audio(&[0.1; 4800]); // the loopback was open 0.1 s before the start
+        let ((mr, mrx), (or, orx)) = super::begin_both(&mic, &out);
+        assert_eq!((mr, or), (16000, 48000));
+        assert_eq!(mrx.try_iter().count(), 0);
+        assert_eq!(orx.try_iter().count(), 0, "the PC's sound from before the start would put «Вони» early");
+    }
+
     use super::*;
 
     #[test]
