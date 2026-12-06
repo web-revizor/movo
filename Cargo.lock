@@ -2648,6 +2648,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "movo"
+version = "2.0.0"
+dependencies = [
+ "audio",
+ "engine",
+ "input 0.1.0",
+ "pill",
+ "serde_json",
+ "settings-window",
+ "texts",
+ "velopack",
+ "windows",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4690,21 +4705,6 @@ version = "0.1.0"
 dependencies = [
  "engine",
  "tinyasr",
-]
-
-[[package]]
-name = "tinyasr-ptt"
-version = "2.0.0"
-dependencies = [
- "audio",
- "engine",
- "input 0.1.0",
- "pill",
- "serde_json",
- "settings-window",
- "texts",
- "velopack",
- "windows",
 ]
 
 [[package]]

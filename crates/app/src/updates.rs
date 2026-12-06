@@ -10,7 +10,7 @@ use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
 /// Where releases are published (a GitHub repository URL); empty until the repository is public.
 pub const RELEASES_REPO: &str = "";
 /// For checks: a folder or an http(s) address with releases, used instead of `RELEASES_REPO`, looked at at once.
-pub const SOURCE_ENV: &str = "TINYASR_PTT_UPDATES";
+pub const SOURCE_ENV: &str = "MOVO_UPDATES";
 
 const FIRST_LOOK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);

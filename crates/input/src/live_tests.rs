@@ -219,7 +219,7 @@ impl Drop for KeepClipboard {
 fn paste_sends_ctrl_v_with_the_text_and_restores_the_clipboard() {
     let _g = serial();
     let _keep = KeepClipboard(paste::snapshot().unwrap());
-    let custom = paste::register_name("tinyasr-ptt check format");
+    let custom = paste::register_name("movo check format");
     let before = vec![paste::text_item("до вставки"), paste::Saved { format: custom, data: vec![1, 2, 3, 250] }];
     paste::put(&before, true).unwrap();
     let c = Catcher::start();

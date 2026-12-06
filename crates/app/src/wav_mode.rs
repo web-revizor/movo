@@ -1,4 +1,4 @@
-//! Offline check: `tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model <f.tzf>]
+//! Offline check: `movo --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model <f.tzf>]
 //! [--lang uk] [--beam 4] [--threads 4]` feeds a WAV in 20 ms blocks as from the microphone, prints the timing and the
 //! text, pastes nothing. --realtime feeds at speaking pace (measures the wait after release). --clock estimated: the
 //! same audio always gives the same text (re-decodes spaced by an estimate, not the real time they took). Model,
@@ -60,7 +60,7 @@ fn parse(args: &[String], s: &Settings, dir: &std::path::Path) -> Result<WavArgs
         }
     }
     if a.wav.is_empty() {
-        return Err("usage: tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4] [--paragraphs on|off]".into());
+        return Err("usage: movo --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4] [--paragraphs on|off]".into());
     }
     Ok(a)
 }

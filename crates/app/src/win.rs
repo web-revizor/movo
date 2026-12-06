@@ -6,7 +6,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_ICONWARNING, MESSAGEBOX_STYLE, MessageBoxW};
 use windows::core::PCWSTR;
 
-pub const TITLE: &str = "tinyasr dictation";
+pub const TITLE: &str = "Movo";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -43,7 +43,7 @@ fn instance_name(settings: &std::path::Path) -> String {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     settings.to_string_lossy().to_lowercase().hash(&mut h);
-    format!(r"Local\tinyasr-ptt-{:016x}", h.finish())
+    format!(r"Local\movo-{:016x}", h.finish())
 }
 
 /// Output goes to the console the program was started from, unless it is already redirected (pipes, files).
@@ -63,9 +63,9 @@ mod tests {
 
     #[test]
     fn one_name_per_settings_file() {
-        let a = instance_name(std::path::Path::new(r"F:\Apps\Dictation\tinyasr-ptt.json"));
-        assert_eq!(a, instance_name(std::path::Path::new(r"f:\apps\dictation\TINYASR-PTT.json")), "same file, other case");
-        assert_ne!(a, instance_name(std::path::Path::new(r"C:\Temp\check\tinyasr-ptt.json")));
-        assert!(a.starts_with(r"Local\tinyasr-ptt-") && !a.contains('\t'), "{a:?}");
+        let a = instance_name(std::path::Path::new(r"F:\Apps\Dictation\movo.json"));
+        assert_eq!(a, instance_name(std::path::Path::new(r"f:\apps\dictation\MOVO.json")), "same file, other case");
+        assert_ne!(a, instance_name(std::path::Path::new(r"C:\Temp\check\movo.json")));
+        assert!(a.starts_with(r"Local\movo-") && !a.contains('\t'), "{a:?}");
     }
 }

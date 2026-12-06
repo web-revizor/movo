@@ -3,10 +3,10 @@
 python -X utf8 tools/check_release.py
 
 Needs the portable folder (tools/make_portable.py). Packs it twice with tools/make_release.py under its own id
-(tinyasr-ptt-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
+(movo-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
   Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
   menu shortcut runs does, windows open off screen and inactive through
-  TINYASR_PTT_QUIET_WINDOWS; updates come from the feed through TINYASR_PTT_UPDATES); the settings file appears above
+  MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); the settings file appears above
   the program's folder; a setting written there by hand is kept through what follows;
   started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 3) quits it,
   Update.exe applies 2.0.1 and starts it again, the setting is still there;
@@ -30,14 +30,14 @@ import check_app  # noqa: E402
 from check_app import check, icon_shown, until, windows_of  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-ID = "tinyasr-ptt-check"
+ID = "movo-check"
 UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{ID}"
-EXE = "tinyasr-ptt.exe"
+EXE = "movo.exe"
 
 
 def pids(exe: Path) -> list[int]:
     """Processes running this very exe."""
-    ps = ("Get-Process tinyasr-ptt -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + str(exe) + "' } | "
+    ps = ("Get-Process movo -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + str(exe) + "' } | "
           "ForEach-Object { $_.Id }")
     r = subprocess.run(["pwsh", "-NoProfile", "-Command", ps], capture_output=True, text=True)
     return [int(x) for x in r.stdout.split()]
@@ -57,13 +57,13 @@ def uninstall_entry() -> bool:
 
 
 def tray_of(pid: int):
-    t = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 30)
+    t = until(lambda: windows_of(pid, "movo-tray"), 30)
     return t[0] if t else None
 
 
 def quit_app(exe: Path):
     for pid in pids(exe):
-        for h in windows_of(pid, "tinyasr-ptt-tray"):
+        for h in windows_of(pid, "movo-tray"):
             check_app.u.PostMessageW(h, 0x0111, 3, 0)  # Вийти
     until(lambda: not pids(exe), 15)
 
@@ -93,8 +93,8 @@ def steps(feed: Path, root: Path, env: dict):
         return
     tray = tray_of(started[0])
     check(bool(tray) and until(lambda: icon_shown(tray), 5), "its tray icon shows")
-    settings = root / "tinyasr-ptt.json"
-    check(bool(until(settings.is_file, 10)) and not (root / "current" / "tinyasr-ptt.json").exists(),
+    settings = root / "movo.json"
+    check(bool(until(settings.is_file, 10)) and not (root / "current" / "movo.json").exists(),
           "settings above the program's folder, not in it")
     quit_app(exe)
     check(not pids(exe), "Вийти ends it")
@@ -119,7 +119,7 @@ def steps(feed: Path, root: Path, env: dict):
 
     def chosen():
         # the line shows once the copy has taken the download; until then choosing it does nothing
-        if time.monotonic() - last[0] > 2 and windows_of(started[0], "tinyasr-ptt-tray"):
+        if time.monotonic() - last[0] > 2 and windows_of(started[0], "movo-tray"):
             last[0] = time.monotonic()
             check_app.u.PostMessageW(tray, 0x0111, 4, 0)
         return version_of(root) == "2.0.1"
@@ -138,11 +138,11 @@ def steps(feed: Path, root: Path, env: dict):
 
 
 def main():
-    if not (ROOT / "dist").glob("tinyasr-ptt-*/tinyasr-ptt.exe"):
+    if not (ROOT / "dist").glob("movo-*/movo.exe"):
         sys.exit("run tools/make_portable.py first")
     tmp = Path(tempfile.mkdtemp(prefix="tinyasr-release-check-"))
     feed, root = tmp / "feed", tmp / "install"
-    env = {**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1", "TINYASR_PTT_UPDATES": str(feed)}
+    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_UPDATES": str(feed)}
     try:
         steps(feed, root, env)
     finally:

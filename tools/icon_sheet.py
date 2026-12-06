@@ -35,7 +35,7 @@ def main():
             d = tmp / sc
             d.mkdir()
             subprocess.run([str(a.probe), "--size", sc, "--snapshots", str(d)],
-                           env={**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1"}, capture_output=True, timeout=60)
+                           env={**os.environ, "MOVO_QUIET_WINDOWS": "1"}, capture_output=True, timeout=60)
             subprocess.run([sys.executable, str(ROOT / "tools" / "rgba_to_png.py"), str(d)], check=True, capture_output=True)
             s, tiles = float(sc), []
             for st in STATES:

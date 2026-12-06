@@ -1,9 +1,9 @@
 """Builds the portable folder (and a zip of it) of the dictation: copy it to another Windows PC and run
-tinyasr-ptt.exe (icon in the tray; the first start opens the settings window listening for the button).
+movo.exe (icon in the tray; the first start opens the settings window listening for the button).
 
 python -X utf8 tools/make_portable.py [--out dist]
 
-Takes: tinyasr-ptt.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
+Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
 CPU; cargo runs every time and is a no-op when nothing changed), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
 not there), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
@@ -11,7 +11,7 @@ the cargo registry, THIRD-PARTY.txt lists each crate with its license). No setti
 next to the exe.
 
 Run it through tools/build-low.ps1 so the build stays gentle on a PC in use. Writes
-<out>/tinyasr-ptt-<version>/ (version from crates/app/Cargo.toml; replaced on every run) and a zip of it. Check it with
+<out>/movo-<version>/ (version from crates/app/Cargo.toml; replaced on every run) and a zip of it. Check it with
 tools/check_portable.py.
 """
 import argparse
@@ -49,13 +49,13 @@ def version() -> str:
 
 def build_exe() -> Path:
     env = {**os.environ, "RUSTFLAGS": "", "CARGO_TARGET_DIR": str(TARGET)}  # RUSTFLAGS beats .cargo's native
-    run([cargo(), "build", "--release", "--locked", "-p", "tinyasr-ptt"], env=env, cwd=ROOT)
-    return TARGET / "release" / "tinyasr-ptt.exe"
+    run([cargo(), "build", "--release", "--locked", "-p", "movo"], env=env, cwd=ROOT)
+    return TARGET / "release" / "movo.exe"
 
 
 def model_file() -> Path:
     """The model the developer's settings name (the default when there are none)."""
-    s = ROOT / "tinyasr-ptt.json"
+    s = ROOT / "movo.json"
     m = json.loads(s.read_text(encoding="utf-8")).get("model", DEFAULT_MODEL) if s.exists() else DEFAULT_MODEL
     return Path(m) if Path(m).is_absolute() else ROOT / m
 
@@ -70,10 +70,10 @@ def paragraph_model(model: Path) -> Path:
 
 
 def shipped_crates() -> list[dict]:
-    """Packages behind the exe: normal dependencies of tinyasr-ptt with the features this build enables, for Windows
+    """Packages behind the exe: normal dependencies of movo with the features this build enables, for Windows
     x64 (cargo tree; proc-macro crates included, build and dev dependencies not), nothing of this workspace.
     cargo metadata alone would list the features of the whole workspace at once."""
-    tree = run([cargo(), "tree", "-p", "tinyasr-ptt", "-e", "normal", "--target", "x86_64-pc-windows-msvc",
+    tree = run([cargo(), "tree", "-p", "movo", "-e", "normal", "--target", "x86_64-pc-windows-msvc",
                 "--prefix", "none", "--format", "{p}", "--locked"], cwd=ROOT, capture_output=True, text=True,
                encoding="utf-8").stdout
     used = {tuple(ln.split()[:2]) for ln in tree.splitlines() if ln.strip()}  # ("name", "v1.2.3")
@@ -108,7 +108,7 @@ def copy_licenses(lic: Path):
                 apache = f
     if apache:
         shutil.copy(apache, lic / "Apache-2.0.txt")
-    head = ("Rust crates linked into tinyasr-ptt.exe and their licenses; the license texts are in crates\\.\n"
+    head = ("Rust crates linked into movo.exe and their licenses; the license texts are in crates\\.\n"
             "tinyasr (GPL-3.0) and earshot (MIT) are in this folder.\n\n")
     foot = ("\nThese crates publish no license file of their own; their license is the one named above "
             "(GPL-3.0 text: tinyasr-GPL-3.0.txt, Apache-2.0 text: Apache-2.0.txt):\n" + "\n".join(missing) + "\n"
@@ -121,7 +121,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, default=ROOT / "dist")
     a = p.parse_args()
-    out = a.out.resolve() / f"tinyasr-ptt-{version()}"
+    out = a.out.resolve() / f"movo-{version()}"
     exe = build_exe()
     model = model_file()
     if not model.is_file():

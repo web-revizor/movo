@@ -127,9 +127,9 @@ fn run(state: State, ready: mpsc::Sender<Result<isize, String>>) {
         // SAFETY: a plain hidden window owned by this thread.
         unsafe {
             let inst = GetModuleHandleW(None).map_err(|e| e.to_string())?;
-            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("tinyasr-ptt-tray"), ..Default::default() };
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: w!("movo-tray"), ..Default::default() };
             RegisterClassW(&wc); // already registered by an earlier Tray of this process: fine
-            CreateWindowExW(WINDOW_EX_STYLE(0), w!("tinyasr-ptt-tray"), w!("tinyasr dictation"), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, Some(inst.into()), None)
+            CreateWindowExW(WINDOW_EX_STYLE(0), w!("movo-tray"), w!("Movo"), WINDOW_STYLE(0), 0, 0, 0, 0, None, None, Some(inst.into()), None)
                 .map_err(|e| format!("tray window: {e}"))
         }
     })();

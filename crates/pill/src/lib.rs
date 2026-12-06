@@ -33,7 +33,7 @@ slint::include_modules!();
 
 pub const TITLE: &str = "tinyasr-pill";
 /// Set by checks: windows open without taking the focus, off the screen.
-pub const QUIET_WINDOWS: &str = "TINYASR_PTT_QUIET_WINDOWS";
+pub const QUIET_WINDOWS: &str = "MOVO_QUIET_WINDOWS";
 const TICK: Duration = Duration::from_millis(25);
 
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,

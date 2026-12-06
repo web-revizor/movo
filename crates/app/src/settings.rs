@@ -1,11 +1,11 @@
-//! The settings file `tinyasr-ptt.json`: read with a fallback per key (a bad value takes its default and is reported),
+//! The settings file `movo.json`: read with a fallback per key (a bad value takes its default and is reported),
 //! written back with every key the file held, unknown ones included, in their order.
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-pub const FILE: &str = "tinyasr-ptt.json";
+pub const FILE: &str = "movo.json";
 pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
 /// The program's language: as Windows, Ukrainian, English.
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn missing_file_gives_defaults() {
-        let (s, bad) = Settings::load(Path::new("Z:/surely/not/here/tinyasr-ptt.json"));
+        let (s, bad) = Settings::load(Path::new("Z:/surely/not/here/movo.json"));
         assert!(bad.is_empty());
         assert_eq!(s, Settings::default());
     }
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn installed_copies_keep_settings_above_the_program() {
-        let root = std::env::temp_dir().join(format!("tinyasr-ptt-test-installed-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("movo-test-installed-{}", std::process::id()));
         let current = root.join("current");
         std::fs::create_dir_all(current.join("models")).unwrap();
         // a folder named current without Update.exe beside it is an ordinary folder

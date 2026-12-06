@@ -81,7 +81,7 @@ def main():
     old = REPORT.read_text(encoding="utf-8") if REPORT.exists() else ""
     portable = re.search(r"\n## Portable build\n.*?(?=\n## |\Z)", old, re.S)
     REPORT.parent.mkdir(exist_ok=True)
-    REPORT.write_text(f"# Checks of the tinyasr dictation\n\n{when}, version {version}"
+    REPORT.write_text(f"# Checks of the Movo\n\n{when}, version {version}"
                       f"{', --fast' if a.fast else ''} (tools/run_checks.py)\n\n{table}\n"
                       + (portable.group(0) if portable else ""), encoding="utf-8", newline="\n")
     print(f"\n{table}\n\n{'all passed' if not failed else 'FAILED: ' + ', '.join(failed)}  → {REPORT}")

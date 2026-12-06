@@ -1,8 +1,8 @@
-"""Runs the dictation's recognition (tinyasr-ptt.exe --wav) on WAV files with switches on / off and scores each text
+"""Runs the dictation's recognition (movo.exe --wav) on WAV files with switches on / off and scores each text
 against a reference text (the first file with every switch off), by word error rate.
 
 python -X utf8 tools/compare_wav.py <ref.wav> [<other.wav> ...] --switch gain [--fixed gain=on]
-    [--exe target/release/tinyasr-ptt.exe] [--out results.md]
+    [--exe target/release/movo.exe] [--out results.md]
 
 Each --switch NAME is run off and on (--NAME off|on); --fixed NAME=on|off is passed to every run; the model comes from
 the settings file. Every run goes through ~/.claude/tools/sandbox-run/guarded-run.ps1 (2 GB, 120 s). Prints a table
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXE = ROOT / "target" / "release" / "tinyasr-ptt.exe"
+EXE = ROOT / "target" / "release" / "movo.exe"
 GUARD = Path.home() / ".claude" / "tools" / "sandbox-run" / "guarded-run.ps1"
 
 
@@ -35,13 +35,13 @@ def wer(ref: list[str], hyp: list[str]) -> float:
 
 def model_from_settings() -> str:
     import json
-    cfg = ROOT / "tinyasr-ptt.json"
+    cfg = ROOT / "movo.json"
     model = json.loads(cfg.read_text(encoding="utf-8")).get("model", "") if cfg.exists() else ""
     return str(model if Path(model).is_absolute() else ROOT / model) if model else ""
 
 
 def run(wav: Path, opts: dict, exe: Path = EXE) -> tuple[str, str]:
-    """tinyasr-ptt.exe --wav; the model comes from the developer's settings file."""
+    """movo.exe --wav; the model comes from the developer's settings file."""
     args = [str(exe), "--wav", str(wav)]
     if model := model_from_settings():
         args += ["--model", model]

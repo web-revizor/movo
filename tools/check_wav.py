@@ -1,9 +1,9 @@
-"""Recognition regression check: runs tinyasr-ptt.exe --wav on the stored samples and compares each text with the text
+"""Recognition regression check: runs movo.exe --wav on the stored samples and compares each text with the text
 saved in samples/expected.json. Not exactly deterministic: tinyasr re-decodes the open sentence within a wall-clock
 budget, so on a long recording the text varies a little with the CPU load (6 % of words seen); a text passes within
 MAX_WER of the saved one.
 
-python -X utf8 tools/check_wav.py [--exe target/release/tinyasr-ptt.exe]   check
+python -X utf8 tools/check_wav.py [--exe target/release/movo.exe]   check
 python -X utf8 tools/check_wav.py --update   save the current texts as expected (after a deliberate change of model,
                                              engine or settings; say why in the README)
 

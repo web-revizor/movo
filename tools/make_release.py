@@ -2,7 +2,7 @@
 
 python -X utf8 tools/make_release.py [--version X.Y.Z] [--out dist/releases] [--id ID] [--no-shortcuts]
 
-Takes dist/tinyasr-ptt-<version from crates/app/Cargo.toml>/ (made by tools/make_portable.py; run that first) and
+Takes dist/movo-<version from crates/app/Cargo.toml>/ (made by tools/make_portable.py; run that first) and
 runs Velopack's vpk (a repository-local dotnet tool, dotnet-tools.json; `dotnet tool restore` installs it) on it.
 Writes into --out, which keeps earlier releases so each new one gets a delta package from the one before:
   <id>-win-Setup.exe           installs for the current user into %LocalAppData%\\<id> (no admin), Start menu shortcut
@@ -22,14 +22,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_portable import ROOT, version  # noqa: E402
 
-APP_ID = "tinyasr-ptt"
-TITLE = "tinyasr-ptt"
+APP_ID = "movo"
+TITLE = "movo"
 ICON = ROOT / "crates" / "app" / "icons" / "idle.ico"
 
 
 def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None:
     cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes",
-           "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "tinyasr-ptt.exe",
+           "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "movo.exe",
            "--packTitle", TITLE, "--icon", ICON, "--outputDir", out,
            "--shortcuts", "StartMenuRoot" if shortcuts else ""]
     env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
@@ -44,8 +44,8 @@ def main():
     p.add_argument("--id", default=APP_ID)
     p.add_argument("--no-shortcuts", action="store_true")
     a = p.parse_args()
-    stage = ROOT / "dist" / f"tinyasr-ptt-{version()}"
-    if not (stage / "tinyasr-ptt.exe").is_file():
+    stage = ROOT / "dist" / f"movo-{version()}"
+    if not (stage / "movo.exe").is_file():
         sys.exit(f"no portable folder at {stage}: run tools/make_portable.py first")
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

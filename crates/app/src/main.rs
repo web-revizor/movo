@@ -1,7 +1,7 @@
 //! tinyasr push-to-talk dictation.
 //!
-//! tinyasr-ptt              the app: tray icon, hold the trigger and speak, the text is pasted at the cursor
-//! tinyasr-ptt --wav <f>    offline check, prints the text (see wav_mode.rs)
+//! movo              the app: tray icon, hold the trigger and speak, the text is pasted at the cursor
+//! movo --wav <f>    offline check, prints the text (see wav_mode.rs)
 
 #![windows_subsystem = "windows"]
 

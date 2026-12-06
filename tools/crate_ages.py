@@ -22,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "target" / "crate-ages.json"
-AGENT = {"User-Agent": "tinyasr-ptt crate-age check"}
+AGENT = {"User-Agent": "movo crate-age check"}
 
 
 def versions(name: str) -> list[dict]:

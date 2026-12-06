@@ -1,17 +1,17 @@
-"""Checks the portable build as it will be used: the newest dist/tinyasr-ptt-*.zip is unpacked into a fresh folder
+"""Checks the portable build as it will be used: the newest dist/movo-*.zip is unpacked into a fresh folder
 under %TEMP% (another drive than this repo's), then
 
-1. tinyasr-ptt.exe --wav on a sample (the model from the folder): text within check_wav.MAX_WER of the saved text;
+1. movo.exe --wav on a sample (the model from the folder): text within check_wav.MAX_WER of the saved text;
    with --realtime (fed as a microphone would) the wait after the end of the audio and the peak memory are printed,
-2. tinyasr-ptt.exe started as a user starts it on a new PC (no settings file): tray icon, the settings window opens by
+2. movo.exe started as a user starts it on a new PC (no settings file): tray icon, the settings window opens by
    itself listening for a button, no error box; every DLL it loaded comes from Windows (nothing from this repo, the
    cargo registry or the user's folders; DLLs drivers inject, such as audio software under ProgramData, are listed);
    idle memory printed; the settings file is written next to the exe with the defaults and no button; Вийти ends it
    and removes the icon.
 
-python -X utf8 tools/check_portable.py [--zip dist/tinyasr-ptt-<version>.zip] [--report dev-docs/checks-latest.md]
+python -X utf8 tools/check_portable.py [--zip dist/movo-<version>.zip] [--report dev-docs/checks-latest.md]
 
-Windows open inactive and off screen (TINYASR_PTT_QUIET_WINDOWS); runs beside the daily copy. --report replaces the
+Windows open inactive and off screen (MOVO_QUIET_WINDOWS); runs beside the daily copy. --report replaces the
 "Portable build" section of that file with the measurements. The folder and the started process are removed at the
 end, also after a failure.
 """
@@ -93,7 +93,7 @@ def steps(zip_path: Path, tmp: Path, started: list):
     with zipfile.ZipFile(zip_path) as z:
         z.extractall(tmp)
     root = next(tmp.iterdir())
-    exe = root / "tinyasr-ptt.exe"
+    exe = root / "movo.exe"
     print(f"{zip_path.name} → {root}", flush=True)
     facts["zip"] = f"{zip_path.stat().st_size / 2**20:.0f} MB"
     facts["folder"] = f"{sum(f.stat().st_size for f in root.rglob('*') if f.is_file()) / 2**20:.0f} MB"
@@ -117,10 +117,10 @@ def steps(zip_path: Path, tmp: Path, started: list):
             print(f"     {lines[i]}; peak working set {peak:.0f} MB", flush=True)
 
     # 2. first start on a new PC
-    quiet = {**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1"}
+    quiet = {**os.environ, "MOVO_QUIET_WINDOWS": "1"}
     started.append(subprocess.Popen([str(exe)], cwd=root, env=quiet))
     pid = started[-1].pid
-    tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 30)
+    tray = until(lambda: windows_of(pid, "movo-tray"), 30)
     check(bool(tray), "tray window of the portable exe")
     if not tray:
         return
@@ -145,7 +145,7 @@ def steps(zip_path: Path, tmp: Path, started: list):
     except subprocess.TimeoutExpired:
         check(False, "Вийти ends it")
     check(not icon_shown(tray[0]), "icon removed")
-    written = json.loads((root / "tinyasr-ptt.json").read_text(encoding="utf-8")) if (root / "tinyasr-ptt.json").exists() else None
+    written = json.loads((root / "movo.json").read_text(encoding="utf-8")) if (root / "movo.json").exists() else None
     check(written is not None and not written.get("trigger") and written.get("model") == "models/en-ru-uk.tzf",
           f"settings written next to the exe with the defaults, no button yet ({sorted(written or {})[:4]}…)")
 
@@ -155,20 +155,20 @@ def report(path: Path, version: str):
     block = (f"## Portable build\n\n{datetime.datetime.now():%Y-%m-%d %H:%M}, version {version} "
              f"(tools/check_portable.py: unpacked zip, sample {SAMPLE[0]}, this PC)\n\n"
              f"| measure | value |\n|---|---|\n{rows}\n")
-    text = path.read_text(encoding="utf-8") if path.exists() else "# Checks of the tinyasr dictation\n"
+    text = path.read_text(encoding="utf-8") if path.exists() else "# Checks of the Movo\n"
     text = re.sub(r"\n## Portable build\n.*?(?=\n## |\Z)", "", text, flags=re.S).rstrip("\n")
     path.write_text(text + "\n\n" + block, encoding="utf-8", newline="\n")
     print(f"measurements written to {path}")
 
 
 def main():
-    zips = sorted((ROOT / "dist").glob("tinyasr-ptt-*.zip"), key=lambda p: p.stat().st_mtime)
+    zips = sorted((ROOT / "dist").glob("movo-*.zip"), key=lambda p: p.stat().st_mtime)
     p = argparse.ArgumentParser()
     p.add_argument("--zip", type=Path, default=zips[-1] if zips else None)
     p.add_argument("--report", type=Path)
     a = p.parse_args()
     if not a.zip:
-        sys.exit("no dist/tinyasr-ptt-*.zip: run tools/make_portable.py first")
+        sys.exit("no dist/movo-*.zip: run tools/make_portable.py first")
     tmp = Path(tempfile.mkdtemp(prefix="tinyasr-portable-check-"))
     started: list = []
     try:
@@ -181,7 +181,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
         print(f"removed {tmp}" if not tmp.exists() else f"could not remove {tmp}", flush=True)
     if a.report and not fails:
-        report(a.report, a.zip.stem.removeprefix("tinyasr-ptt-"))
+        report(a.report, a.zip.stem.removeprefix("movo-"))
     print("all passed" if not fails else f"FAILED: {fails}")
     sys.exit(1 if fails else 0)
 

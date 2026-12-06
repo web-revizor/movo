@@ -9,7 +9,7 @@ use windows::Win32::System::Registry::{
 use windows::core::PCWSTR;
 
 pub const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-pub const NAME: &str = "tinyasr dictation";
+pub const NAME: &str = "Movo";
 
 /// A value in a key under HKEY_CURRENT_USER (checks use their own key).
 pub struct RunValue {
@@ -117,7 +117,7 @@ mod tests {
 
     impl TestKey {
         fn new(tag: &str) -> TestKey {
-            TestKey(RunValue { key: format!(r"Software\tinyasr-ptt-test-{}-{tag}", std::process::id()), name: NAME.into() })
+            TestKey(RunValue { key: format!(r"Software\movo-test-{}-{tag}", std::process::id()), name: NAME.into() })
         }
     }
 
@@ -140,7 +140,7 @@ mod tests {
     #[test]
     fn enable_disable_on_a_test_key() {
         let t = TestKey::new("onoff");
-        let me = r#""C:\here\tinyasr-ptt.exe""#;
+        let me = r#""C:\here\movo.exe""#;
         assert!(!t.0.is_on(me));
         t.0.enable(me).unwrap();
         assert!(t.0.is_on(me));
@@ -154,7 +154,7 @@ mod tests {
         let exe = std::env::current_exe().unwrap(); // a program that exists
         let other = command_for(&exe);
         t.0.enable(&other).unwrap();
-        let me = r#""C:\here\tinyasr-ptt.exe""#;
+        let me = r#""C:\here\movo.exe""#;
         assert!(!t.0.refresh(me).unwrap(), "the other copy still exists");
         t.0.disable(me).unwrap();
         assert_eq!(t.0.read().as_deref(), Some(other.as_str()), "disable leaves another copy's value");
@@ -163,8 +163,8 @@ mod tests {
     #[test]
     fn moved_folder_is_repointed() {
         let t = TestKey::new("moved");
-        t.0.enable(r#""Z:\gone\tinyasr-ptt.exe""#).unwrap();
-        let me = r#""C:\here\tinyasr-ptt.exe""#;
+        t.0.enable(r#""Z:\gone\movo.exe""#).unwrap();
+        let me = r#""C:\here\movo.exe""#;
         assert!(t.0.refresh(me).unwrap());
         assert!(t.0.is_on(me));
         assert!(!t.0.refresh(me).unwrap());

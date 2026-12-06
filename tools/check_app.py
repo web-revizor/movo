@@ -6,7 +6,7 @@ running, Вийти ends the process and removes the icon; started again, a clos
 its visible window, as `taskkill` without /F sends) ends it the same way; started with no button, the settings window
 opens by itself. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
 
-python tools/check_app.py [--exe target/release/tinyasr-ptt.exe] [--model F:/.../en-ru-uk.tzf]
+python tools/check_app.py [--exe target/release/movo.exe] [--model F:/.../en-ru-uk.tzf]
 """
 import argparse
 import ctypes
@@ -30,7 +30,7 @@ def windows_title() -> str:
     """The settings window's title when the program follows the Windows language."""
     ukrainian = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x22
     return SETTINGS_TITLE if ukrainian else SETTINGS_TITLE_EN
-RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "tinyasr dictation"
+RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "Movo"
 u = ctypes.windll.user32
 k = ctypes.windll.kernel32
 u.FindWindowExW.argtypes = [wt.HWND, wt.HWND, wt.LPCWSTR, wt.LPCWSTR]
@@ -98,17 +98,17 @@ def run_value():
 
 
 def setting(folder: Path, name: str):
-    return json.loads((folder / "tinyasr-ptt.json").read_text(encoding="utf-8")).get(name)
+    return json.loads((folder / "movo.json").read_text(encoding="utf-8")).get(name)
 
 
 def steps(exe: Path, model: Path, folder: Path, proc: list):
-    app = folder / "tinyasr-ptt.exe"
-    quiet = {**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1"}  # windows open without taking the focus
+    app = folder / "movo.exe"
+    quiet = {**os.environ, "MOVO_QUIET_WINDOWS": "1"}  # windows open without taking the focus
     shutil.copy2(exe, app)
-    (folder / "tinyasr-ptt.json").write_text(json.dumps({"trigger": "key:135", "model": str(model), "ui_language": "uk"}), encoding="utf-8")
+    (folder / "movo.json").write_text(json.dumps({"trigger": "key:135", "model": str(model), "ui_language": "uk"}), encoding="utf-8")
     proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[0].pid
-    tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 20)
+    tray = until(lambda: windows_of(pid, "movo-tray"), 20)
     check(bool(tray), "tray window created")
     if not tray:
         return
@@ -143,7 +143,7 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     check(not icon_shown(hwnd), "icon removed")
     proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[1].pid
-    tray = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 20)
+    tray = until(lambda: windows_of(pid, "movo-tray"), 20)
     target = until(lambda: windows_of(pid, "Winit Thread Event Target"), 20)
     check(bool(tray and target), "started again")
     if not (tray and target):
@@ -156,11 +156,11 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     except subprocess.TimeoutExpired:
         check(False, "a close request ends the process")
     check(not icon_shown(tray[0]), "icon removed")
-    (folder / "tinyasr-ptt.json").write_text(json.dumps({"model": str(model), "ui_language": "en"}), encoding="utf-8")
+    (folder / "movo.json").write_text(json.dumps({"model": str(model), "ui_language": "en"}), encoding="utf-8")
     proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[2].pid
     check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE_EN), 20)), "no button yet, English chosen: the settings window opens by itself in English")
-    tray = windows_of(pid, "tinyasr-ptt-tray")
+    tray = windows_of(pid, "movo-tray")
     if tray:
         u.PostMessageW(tray[0], 0x0111, 3, 0)
     try:
@@ -171,10 +171,10 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
 
 
 def main():
-    with open(ROOT / "tinyasr-ptt.json", encoding="utf-8") as f:
+    with open(ROOT / "movo.json", encoding="utf-8") as f:
         default_model = json.load(f).get("model", "")
     p = argparse.ArgumentParser()
-    p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "tinyasr-ptt.exe")
+    p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "movo.exe")
     p.add_argument("--model", type=Path, default=Path(default_model))
     a = p.parse_args()
     folder = Path(tempfile.mkdtemp(prefix="tinyasr-app-check-"))

@@ -1,9 +1,9 @@
 """Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
 window), waits for it to end, copies the exe over, starts it again.
 
-python tools/update_daily.py [--exe target/release/tinyasr-ptt.exe] [--dest <folder>]
+python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>]
 
-The daily copy is the one installed by Setup.exe (%LocalAppData%\tinyasr-ptt\current; --dest names another).
+The daily copy is the one installed by Setup.exe (%LocalAppData%\movo\current; --dest names another).
 Touches only the daily copy's exe, and adds the paragraph model (models/tinypar.tpar) when it is missing (settings
 and other models stay); stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
@@ -44,7 +44,7 @@ def exe_of(pid: int) -> str:
 
 def daily_trays(app: Path) -> list[tuple[int, int]]:
     out, h = [], None
-    while h := u.FindWindowExW(None, h, "tinyasr-ptt-tray", None):
+    while h := u.FindWindowExW(None, h, "movo-tray", None):
         p = wt.DWORD()
         u.GetWindowThreadProcessId(h, ctypes.byref(p))
         if Path(exe_of(p.value) or "nul").resolve() == app.resolve():
@@ -54,10 +54,10 @@ def daily_trays(app: Path) -> list[tuple[int, int]]:
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "tinyasr-ptt.exe")
-    a.add_argument("--dest", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "tinyasr-ptt" / "current")
+    a.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "movo.exe")
+    a.add_argument("--dest", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "movo" / "current")
     args = a.parse_args()
-    app = args.dest / "tinyasr-ptt.exe"
+    app = args.dest / "movo.exe"
     for hwnd, pid in daily_trays(app):
         u.PostMessageW(hwnd, 0x0111, QUIT_ITEM, 0)
         end = time.monotonic() + 10
