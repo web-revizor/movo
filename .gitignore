@@ -24,3 +24,4 @@ movo.json
 # development docs
 dev-docs/
 .backups/
+.superpowers/

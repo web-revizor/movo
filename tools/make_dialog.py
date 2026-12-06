@@ -9,7 +9,9 @@ others' sound goes through a call path (300-3400 Hz band, Opus at 16 kbit/s and 
 
 Writes samples/dialog/<name>/ (git-ignored, like all samples): me.wav (the microphone stream: «Я» only),
 them.wav (the PC's sound: the others only), mix.wav (both), all 16 kHz mono 16-bit, and truth.rttm (who speaks when,
-RTTM as VoxConverse writes it; speaker names: me and the voice names). Needs ffmpeg on PATH.
+RTTM as VoxConverse writes it; speaker names: me and the voice names), truth.tsv (start, duration, speaker, text per
+turn; text empty for me). --echo <dB> adds the others' sound into me.wav at that level, 50 ms late (speakers heard by
+the microphone). Needs ffmpeg on PATH.
 """
 import argparse
 import array
@@ -89,29 +91,34 @@ def main() -> int:
     ap.add_argument("--others", default="tetiana,oleksa,kateryna")
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--echo", type=float, help="add the others' sound into me.wav at this level in dB, 50 ms late")
     a = ap.parse_args()
     rnd = random.Random(a.seed)
     others = [o.strip() for o in a.others.split(",") if o.strip()]
     clips: dict[str, list] = {"me": pieces_at_pauses(load(ME_SRC))}
+    texts: dict[str, list] = {}
     for o in others:
         files = sorted((VOICES / o).glob("*.wav"))
         if not files:
             print(f"no clips for {o}: run tools/fetch_dialog_voices.py first", file=sys.stderr)
             return 1
         clips[o] = [load(f) for f in files]
+        said = dict(line.split("\t")[0::2] for line in (VOICES / o / "texts.tsv").read_text(encoding="utf-8").splitlines())
+        texts[o] = [said.get(f.stem, "").strip() for f in files]
     rnd.shuffle(clips["me"])
     used = {k: 0 for k in clips}
     speakers = list(clips)
     turns, last = [], None
     for _ in range(a.turns):
         s = rnd.choice([k for k in speakers if k != last])
-        c = clips[s][used[s] % len(clips[s])]
+        k = used[s] % len(clips[s])
+        c = clips[s][k]
         used[s] += 1
-        turns.append((s, level(c, rnd.uniform(-3, 3))))
+        turns.append((s, level(c, rnd.uniform(-3, 3)), texts[s][k] if s in texts else ""))
         last = s
 
-    me, them, rttm, t = [], [], [], int(0.5 * RATE)
-    for s, x in turns:
+    me, them, rttm, tsv, t = [], [], [], [], int(0.5 * RATE)
+    for s, x, said in turns:
         start = max(0, t)
         buf = me if s == "me" else them
         need = start + len(x)
@@ -121,12 +128,17 @@ def main() -> int:
         for i, v in enumerate(x):
             buf[start + i] += v
         rttm.append(f"SPEAKER {a.name} 1 {start / RATE:.3f} {len(x) / RATE:.3f} <NA> <NA> {s} <NA> <NA>")
+        tsv.append(f"{start / RATE:.3f}\t{len(x) / RATE:.3f}\t{s}\t{said}")
         overlap = rnd.random() < 0.15
         t = need - int(rnd.uniform(0.3, 0.8) * RATE) if overlap else need + int(rnd.uniform(0.2, 1.0) * RATE)
     tail = int(0.5 * RATE)
     me.extend([0.0] * tail)
     them.extend([0.0] * tail)
     them = call_path(them)
+    if a.echo is not None:
+        k, lag = 10 ** (a.echo / 20), int(0.05 * RATE)
+        for i in range(lag, len(me)):
+            me[i] += them[i - lag] * k
 
     out = ROOT / "samples" / "dialog" / a.name
     out.mkdir(parents=True, exist_ok=True)
@@ -134,7 +146,8 @@ def main() -> int:
     save(out / "them.wav", them)
     save(out / "mix.wav", [p + q for p, q in zip(me, them)])
     (out / "truth.rttm").write_text("\n".join(rttm) + "\n", encoding="utf-8", newline="\n")
-    talk = {s: round(sum(len(x) for k, x in turns if k == s) / RATE, 1) for s in speakers}
+    (out / "truth.tsv").write_text("\n".join(tsv) + "\n", encoding="utf-8", newline="\n")
+    talk = {s: round(sum(len(x) for k, x, _ in turns if k == s) / RATE, 1) for s in speakers}
     print(f"{out}: {len(me) / RATE:.1f} s, {len(turns)} turns, seconds per speaker {talk}")
     return 0
 
