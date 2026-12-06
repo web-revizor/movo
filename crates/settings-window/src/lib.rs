@@ -42,6 +42,60 @@ pub struct Form {
     pub screen_h: f32,
     /// the program's language: 0 as Windows, 1 Ukrainian, 2 English
     pub ui_lang: usize,
+    pub records_offer: bool,
+    pub records_speakers: bool,
+    pub records_keep_audio: bool,
+    /// «Зберегти як…»: 0 Markdown, 1 plain text
+    pub records_format: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowState {
+    Done,
+    Recording,
+    Processing,
+    Failed,
+}
+
+/// A record in the list; `key`: its folder name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub key: String,
+    pub when: String,
+    pub title: String,
+    pub meta: String,
+    pub state: RowState,
+}
+
+/// One line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextLine {
+    pub time: String,
+    pub who: String,
+    pub color: i32,
+    pub text: String,
+}
+
+/// A record's page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordView {
+    pub key: String,
+    pub title: String,
+    /// «Сьогодні, 11:00 · 32 хв»
+    pub meta: String,
+    /// a line above the text (the draft is shown, recognition failed); empty: none
+    pub note: String,
+    /// still recording or processing: it cannot be deleted
+    pub busy: bool,
+    pub lines: Vec<TextLine>,
+}
+
+/// The phase of the conversation recording, for the section's button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordPhase {
+    Idle,
+    Recording,
+    Processing,
 }
 
 /// What the window asks of the program.
@@ -54,6 +108,14 @@ pub struct Hooks {
     pub learn_cancel: Box<dyn Fn()>,
     /// show the pill as the form has it (`Some`), or as saved again (`None`): while the Пігулка section is open
     pub preview: Box<dyn Fn(Option<Form>)>,
+    /// Записати розмову / Зупинити запис
+    pub record_toggle: Box<dyn Fn()>,
+    /// a row clicked: answer with `record_page`
+    pub record_open: Box<dyn Fn(String)>,
+    pub record_copy: Box<dyn Fn(String)>,
+    pub record_save: Box<dyn Fn(String)>,
+    /// confirmed by a second click
+    pub record_delete: Box<dyn Fn(String)>,
 }
 
 struct Open {
@@ -61,6 +123,8 @@ struct Open {
     form: Form,
     hooks: Hooks,
     previewing: bool,
+    /// the record whose page is open
+    record: Option<String>,
 }
 
 thread_local! {
@@ -139,7 +203,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         slint::Timer::single_shot(std::time::Duration::ZERO, || {
             PREVIEW_DUE.set(false);
             with(|o| {
-                if o.ui.get_page() == 3 && o.ui.get_overlay() {
+                if o.ui.get_page() == 4 && o.ui.get_overlay() {
                     o.previewing = true;
                     (o.hooks.preview)(Some(read(&o.ui, &o.form)));
                 } else if o.previewing {
@@ -149,6 +213,28 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             });
         });
     });
+    ui.on_record_toggle(|| {
+        with(|o| (o.hooks.record_toggle)());
+    });
+    ui.on_record_show(|key| {
+        with(|o| (o.hooks.record_open)(key.into()));
+    });
+    let on_record = |f: fn(&Hooks) -> &dyn Fn(String)| {
+        move || {
+            with(|o| {
+                if let Some(k) = o.record.clone().filter(|_| o.ui.get_record_open()) {
+                    f(&o.hooks)(k);
+                }
+            });
+        }
+    };
+    ui.on_record_copy(on_record(|h| &h.record_copy));
+    ui.on_record_save(on_record(|h| &h.record_save));
+    let delete = on_record(|h| &h.record_delete);
+    ui.on_record_delete(move || {
+        with(|o| o.ui.set_confirm_delete(false));
+        delete();
+    });
     ui.on_cancel(close);
     ui.window().on_close_requested(|| {
         close();
@@ -156,7 +242,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     taskbar_icon(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
@@ -220,6 +306,106 @@ pub fn learned(button: Option<(String, String)>) {
     });
 }
 
+/// The records list and the recording phase.
+pub fn records(rows: &[Row], phase: RecordPhase) {
+    with(|o| {
+        let model: Vec<RecordRow> = rows
+            .iter()
+            .map(|r| RecordRow {
+                key: r.key.as_str().into(),
+                when: r.when.as_str().into(),
+                title: r.title.as_str().into(),
+                meta: r.meta.as_str().into(),
+                state: match r.state {
+                    RowState::Done => 0,
+                    RowState::Recording => 1,
+                    RowState::Processing => 2,
+                    RowState::Failed => 3,
+                },
+            })
+            .collect();
+        o.ui.set_records(ModelRc::new(VecModel::from(model)));
+        o.ui.set_record_phase(match phase {
+            RecordPhase::Idle => 0,
+            RecordPhase::Recording => 1,
+            RecordPhase::Processing => 2,
+        });
+    });
+}
+
+/// Opens (or refreshes) a record's page; `None`: back to the list.
+pub fn record_page(view: Option<RecordView>) {
+    with(|o| match view {
+        Some(v) => {
+            if o.record.as_deref() != Some(v.key.as_str()) {
+                o.ui.set_confirm_delete(false);
+            }
+            o.ui.set_record_title(v.title.as_str().into());
+            o.ui.set_record_meta(v.meta.as_str().into());
+            o.ui.set_record_note(v.note.as_str().into());
+            o.ui.set_record_busy(v.busy);
+            let lines: Vec<RecordLine> = v
+                .lines
+                .iter()
+                .map(|l| RecordLine { time: l.time.as_str().into(), who: l.who.as_str().into(), color: l.color, text: l.text.as_str().into() })
+                .collect();
+            o.ui.set_record_lines(ModelRc::new(VecModel::from(lines)));
+            o.record = Some(v.key);
+            o.ui.set_record_open(true);
+        }
+        None => {
+            o.ui.set_record_open(false);
+            o.ui.set_confirm_delete(false);
+            o.record = None;
+        }
+    });
+}
+
+/// The record whose page is open now.
+pub fn shown_record() -> Option<String> {
+    with(|o| o.record.clone().filter(|_| o.ui.get_record_open())).flatten()
+}
+
+/// «Зберегти як…»: the file the person chose (None: cancelled), owned by the window when it is open. `plain`: plain
+/// text offered first. Runs a modal dialog on the UI thread.
+pub fn save_dialog(name: &str, plain: bool) -> Option<std::path::PathBuf> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
+    use windows::core::{HSTRING, PCWSTR, w};
+    let owner = with(|o| {
+        o.ui.window().with_winit_window(|ww: &winit::window::Window| {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            match ww.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::Win32(h)) => Some(HWND(h.hwnd.get() as *mut _)),
+                _ => None,
+            }
+        })
+    })
+    .flatten()
+    .flatten();
+    let (md_name, txt_name) = (HSTRING::from("Markdown (*.md)"), HSTRING::from(texts::tr("Текст (*.txt)")));
+    let md = COMDLG_FILTERSPEC { pszName: PCWSTR(md_name.as_ptr()), pszSpec: w!("*.md") };
+    let txt = COMDLG_FILTERSPEC { pszName: PCWSTR(txt_name.as_ptr()), pszSpec: w!("*.txt") };
+    let filters = if plain { [txt, md] } else { [md, txt] };
+    // SAFETY: COM calls on this thread with values that outlive them; the returned string is freed once.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // already initialised by the window: fine
+        let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetFileTypes(&filters).ok()?;
+        d.SetFileTypeIndex(1).ok()?;
+        d.SetDefaultExtension(if plain { w!("txt") } else { w!("md") }).ok()?;
+        d.SetFileName(&HSTRING::from(name)).ok()?;
+        d.Show(owner).ok()?;
+        let item = d.GetResult().ok()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        path.map(std::path::PathBuf::from)
+    }
+}
+
 /// Closes the window without saving; stops learning if it runs.
 pub fn close() {
     let open = OPEN.with(|o| o.borrow_mut().take());
@@ -265,6 +451,10 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_transparency(f.transparency as i32);
     ui.set_autostart(f.autostart);
     ui.set_ui_lang(f.ui_lang as i32);
+    ui.set_records_offer(f.records_offer);
+    ui.set_records_speakers(f.records_speakers);
+    ui.set_records_keep_audio(f.records_keep_audio);
+    ui.set_records_format(f.records_format as i32);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
@@ -294,6 +484,10 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         transparency: ui.get_transparency().max(0) as usize,
         autostart: ui.get_autostart(),
         ui_lang: ui.get_ui_lang().max(0) as usize,
+        records_offer: ui.get_records_offer(),
+        records_speakers: ui.get_records_speakers(),
+        records_keep_audio: ui.get_records_keep_audio(),
+        records_format: ui.get_records_format().max(0) as usize,
         screen_w: f.screen_w,
         screen_h: f.screen_h,
     }

@@ -7,6 +7,12 @@ publish.workspace = true
 
 [dependencies]
 texts = { path = "../texts" }
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }
 slint = { version = "=1.19.0", default-features = false, features = [
     "std",
     "compat-1-2",

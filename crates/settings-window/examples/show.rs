@@ -27,8 +27,15 @@ use slint::winit_030::WinitWindowAccessor;
 fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
     use settings_window::with_window as w;
     // (name, page, listening for a new button)
-    const STATES: [(&str, i32, bool); 6] =
-        [("button", 0, false), ("text", 1, false), ("microphone", 2, false), ("pill", 3, false), ("system", 4, false), ("button-learning", 0, true)];
+    const STATES: [(&str, i32, bool); 7] = [
+        ("records", 0, false),
+        ("button", 1, false),
+        ("text", 2, false),
+        ("microphone", 3, false),
+        ("pill", 4, false),
+        ("system", 5, false),
+        ("button-learning", 1, true),
+    ];
     let at = Rc::new(RefCell::new((0usize, false)));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
@@ -39,6 +46,9 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
         };
         let file = |ext: &str| dir.join(format!("{name}{suffix}.{ext}"));
         if !waiting {
+            if page == 0 {
+                show_records();
+            }
             w(|ui| ui.set_page(page));
             if learning {
                 w(|ui| ui.invoke_learn());
@@ -84,6 +94,73 @@ fn sample() -> Form {
         screen_w: 1920.0,
         screen_h: 1040.0,
         ui_lang: 0,
+        records_offer: true,
+        records_speakers: true,
+        records_keep_audio: false,
+        records_format: 0,
+    }
+}
+
+fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
+    let (r1, r2, r3, r4, r5) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
+    Hooks {
+        record_toggle: Box::new(move || r1.borrow_mut().push("toggle".into())),
+        record_open: Box::new(move |k| {
+            r2.borrow_mut().push(format!("open {k}"));
+            // the program answers later, never inside the call
+            slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view())));
+        }),
+        record_copy: Box::new(move |k| r3.borrow_mut().push(format!("copy {k}"))),
+        record_save: Box::new(move |k| r4.borrow_mut().push(format!("save {k}"))),
+        record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
+        ..quiet_hooks()
+    }
+}
+
+fn quiet_hooks() -> Hooks {
+    Hooks {
+        save: Box::new(|_| {}),
+        learn: Box::new(|| {}),
+        learn_cancel: Box::new(|| {}),
+        preview: Box::new(|_| {}),
+        record_toggle: Box::new(|| {}),
+        record_open: Box::new(|_| {}),
+        record_copy: Box::new(|_| {}),
+        record_save: Box::new(|_| {}),
+        record_delete: Box::new(|_| {}),
+    }
+}
+
+const OPENED: &str = "2026-12-05_16-30-00";
+
+/// Sample records: one recording now, one processing, one done.
+fn show_records() {
+    use settings_window::{RecordPhase, Row, RowState};
+    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state };
+    settings_window::records(
+        &[
+            row("2026-12-06_14-05-00", "Сьогодні, 14:05", "Розмова", "12 хв", RowState::Recording),
+            row("2026-12-06_11-00-00", "Сьогодні, 11:00", "Zoom", "48 хв · 4 учасники", RowState::Processing),
+            row(OPENED, "Вчора, 16:30", "Teams", "32 хв · 3 учасники · є аудіо", RowState::Done),
+        ],
+        RecordPhase::Recording,
+    );
+}
+
+fn record_view() -> settings_window::RecordView {
+    let line = |time: &str, who: &str, color, text: &str| settings_window::TextLine { time: time.into(), who: who.into(), color, text: text.into() };
+    settings_window::RecordView {
+        key: OPENED.into(),
+        title: "Teams".into(),
+        meta: "Вчора, 16:30 · 32 хв".into(),
+        note: String::new(),
+        busy: false,
+        lines: vec![
+            line("00:00:04", "Я", 0, "Добрий день, усі на зв'язку? Тоді почнімо з релізу."),
+            line("00:00:11", "Мовець 1", 1, "Так, чути добре. Збірку вчора закінчили, інсталятор перевірили на двох машинах."),
+            line("00:00:24", "Я", 0, "Чудово. Що лишилося до четверга?"),
+            line("00:00:29", "Мовець 2", 2, "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе."),
+        ],
     }
 }
 
@@ -95,7 +172,7 @@ fn main() {
     let on_screen = screen.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
-    let title = |en: bool| if en { "Dictation settings" } else { "Налаштування диктування" };
+    let title = |_: bool| "Movo";
     let suffix = if english { "-en" } else { "" };
     // the check never takes the focus from whoever uses the computer: off screen, not activated
     slint::BackendSelector::new()
@@ -117,6 +194,9 @@ fn main() {
     // what the pill preview was asked: Some(position) or None
     let previews: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
     let (s2, l2, l3, p2) = (saved.clone(), learns.clone(), learns.clone(), previews.clone());
+    // what the Записи section asked of the program
+    let asked: Rc<RefCell<Vec<String>>> = Rc::default();
+    let first_run: Rc<RefCell<Vec<String>>> = Rc::default();
     let interactive = check.is_none() && record.is_none() && screen.is_none();
     // the tour starts as on a first run: no button chosen yet
     let form = if record.is_some() { Form { trigger: "".into(), trigger_label: "".into(), ..sample() } } else { sample() };
@@ -143,6 +223,7 @@ fn main() {
                 }
                 p2.borrow_mut().push(f.map(|f| f.position));
             }),
+            ..record_hooks(first_run)
         },
         false,
     )
@@ -182,13 +263,13 @@ fn main() {
         *step.borrow_mut() += 1;
         use settings_window::with_window as w;
         if (0..=4).contains(&i) {
-            w(|ui| ui.set_page(i));
+            w(|ui| ui.set_page(i + 1));
         }
         match i {
             1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),
             6 => {
                 ok(*previews.borrow() == [Some(4), None], "the Пігулка section shows the pill, leaving it hides it");
-                w(|ui| ui.set_page(0));
+                w(|ui| ui.set_page(1));
                 ok(w(|ui| !ui.get_changed()) == Some(true), "nothing changed yet: Зберегти is off");
                 w(|ui| ui.invoke_learn());
                 settings_window::learn_press("Миша X1", 1);
@@ -203,7 +284,7 @@ fn main() {
                 ok(w(|ui| ui.get_trigger_label() == "Миша X1" && ui.get_changed() && !ui.get_learning()) == Some(true), "the new button shows, Зберегти is on");
                 w(|ui| {
                     ui.set_beep(true);
-                    ui.set_page(3);
+                    ui.set_page(4);
                     // the top left spot, then both distances
                     ui.invoke_pick(0);
                     ui.set_margin(60);
@@ -217,6 +298,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
+                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
@@ -228,7 +310,7 @@ fn main() {
                 }) == Some((900.0, 540.0)), "900 × 540 at any screen scale");
                 settings_window::close();
                 ok(previews.borrow().last() == Some(&None), "closing the window hides the preview");
-                settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}), preview: Box::new(|_| {}) }, true).unwrap();
+                settings_window::open(sample(), quiet_hooks(), true).unwrap();
             }
             11 => {
                 ok(w(|ui| ui.get_learning()) == Some(true), "opened for a new button: learning starts by itself");
@@ -241,8 +323,40 @@ fn main() {
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(!english).into())), "a new language shows at once in the open window");
                 ok(w(|ui| ui.get_langs().row_count() == 1 && ui.get_devices().row_data(0).is_some_and(|d| d == "D")) == Some(true), "and its lists are made again");
                 settings_window::close();
+                texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
+                settings_window::open(sample(), record_hooks(asked.clone()), false).unwrap();
+                w(|ui| ui.set_page(0));
+                show_records();
             }
             13 => {
+                shot("records");
+                ok(w(|ui| ui.get_records().row_count() == 3 && ui.get_record_phase() == 1) == Some(true), "the list shows the records and the recording now");
+                w(|ui| ui.invoke_record_toggle());
+                w(|ui| ui.invoke_record_show(OPENED.into()));
+            }
+            14 => {
+                shot("record");
+                ok(*asked.borrow() == ["toggle".to_string(), format!("open {OPENED}")], "the button and a row reach the program, the row by its key");
+                ok(w(|ui| ui.get_record_open() && ui.get_record_lines().row_count() == 4) == Some(true), "the record's page opens with its lines");
+                ok(settings_window::shown_record().as_deref() == Some(OPENED), "the program knows which record is open");
+                w(|ui| {
+                    ui.invoke_record_copy();
+                    ui.invoke_record_save();
+                    ui.set_confirm_delete(true);
+                });
+            }
+            15 => {
+                shot("record-delete");
+                w(|ui| ui.invoke_record_delete());
+                ok(asked.borrow()[2..] == [format!("copy {OPENED}"), format!("save {OPENED}"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
+                ok(w(|ui| !ui.get_confirm_delete()) == Some(true), "the delete question closes after the answer");
+                settings_window::record_page(None);
+            }
+            16 => {
+                ok(w(|ui| !ui.get_record_open()) == Some(true) && settings_window::shown_record().is_none(), "back to the list");
+                settings_window::close();
+            }
+            17 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -275,8 +389,8 @@ mod tour {
         (46, 829.0, 46.0),
         (64, 752.0, 220.0),
         (150, 752.0, 220.0),
-        (168, 90.0, 69.0),
-        (171, 90.0, 69.0),
+        (168, 90.0, 118.0),
+        (171, 90.0, 118.0),
         (190, 755.0, 39.0),
         (193, 755.0, 39.0),
         (205, 755.0, 43.0),
@@ -285,8 +399,8 @@ mod tour {
         (229, 755.0, 123.0),
         (250, 850.0, 145.0),
         (270, 850.0, 145.0),
-        (304, 90.0, 145.0),
-        (308, 90.0, 145.0),
+        (304, 90.0, 194.0),
+        (308, 90.0, 194.0),
         (325, 403.0, 122.0),
         (330, 403.0, 122.0),
         (352, 672.0, 349.0),

@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Language: en\n"
 
-msgid "Налаштування диктування"
-msgstr "Dictation settings"
-
 msgid "Кнопка"
 msgstr "Button"
 
@@ -115,3 +112,72 @@ msgstr "From the bottom"
 
 msgid "Відступ збоку"
 msgstr "From the side"
+
+msgid "Telegram, Zoom, Teams та інші, що вмикають мікрофон"
+msgstr "Telegram, Zoom, Teams and others that turn on the microphone"
+
+msgid "Близько 230 МБ на годину. Без цього лишається тільки текст"
+msgstr "About 230 MB per hour. Without it only the text is kept"
+
+msgid "Видалити"
+msgstr "Delete"
+
+msgid "Для «Зберегти як…»"
+msgstr "For “Save as…”"
+
+msgid "Запис"
+msgstr "Recording"
+
+msgid "Записати розмову"
+msgstr "Record a conversation"
+
+msgid "Записи"
+msgstr "Recordings"
+
+msgid "Записів ще немає. Натисніть «Записати розмову», щоб почати."
+msgstr "No recordings yet. Click “Record a conversation” to start."
+
+msgid "Зберегти як…"
+msgstr "Save as…"
+
+msgid "Зберігати аудіо"
+msgstr "Keep the audio"
+
+msgid "Зупинити запис"
+msgstr "Stop recording"
+
+msgid "Копіювати"
+msgstr "Copy"
+
+msgid "Мовець 1, Мовець 2… у кожній розмові окремо"
+msgstr "Speaker 1, Speaker 2… in each conversation separately"
+
+msgid "Налаштування запису"
+msgstr "Recording settings"
+
+msgid "Не вдався"
+msgstr "Failed"
+
+msgid "Ні"
+msgstr "No"
+
+msgid "Обробляється"
+msgstr "Processing"
+
+msgid "Обробляється запис…"
+msgstr "Processing the recording…"
+
+msgid "Пропонувати запис, коли програма починає дзвінок"
+msgstr "Offer to record when a program starts a call"
+
+msgid "Розрізняти співрозмовників"
+msgstr "Tell the speakers apart"
+
+msgid "Так, видалити"
+msgstr "Yes, delete"
+
+msgid "Текст (.txt)"
+msgstr "Text (.txt)"
+
+msgid "Формат файлу"
+msgstr "File format"
