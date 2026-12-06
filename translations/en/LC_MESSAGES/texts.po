@@ -240,3 +240,39 @@ msgstr "December"
 
 msgid "чернетка"
 msgstr "draft"
+
+msgid "Записати розмову"
+msgstr "Record a conversation"
+
+msgid "Зупинити запис"
+msgstr "Stop recording"
+
+msgid "Обробляється запис…"
+msgstr "Processing the recording…"
+
+msgid "Movo: запис розмови"
+msgstr "Movo: recording a conversation"
+
+msgid "Movo: обробляється запис"
+msgstr "Movo: processing the recording"
+
+msgid "Запис розмови"
+msgstr "Conversation recording"
+
+msgid "Спершу завершіть диктування"
+msgstr "Finish the dictation first"
+
+msgid "Запис не вдався"
+msgstr "Recording failed"
+
+msgid "Запис готовий"
+msgstr "Recording ready"
+
+msgid "Запис уже йде"
+msgstr "A recording is already running"
+
+msgid "Попередній запис ще обробляється"
+msgstr "The previous recording is still being processed"
+
+msgid "Звук комп'ютера не записується: {}"
+msgstr "The PC's sound cannot be recorded: {}"

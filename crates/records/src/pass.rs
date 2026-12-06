@@ -358,6 +358,29 @@ mod tests {
     }
 
     #[test]
+    fn unfinished_record_is_found_and_passed() {
+        let root = temp_root("recover");
+        let rec = record_with_audio(&root);
+        // a crash leaves the header sizes zero and the state Recording
+        for name in ["me.wav", "them.wav"] {
+            let p = rec.dir.join(name);
+            let mut b = std::fs::read(&p).unwrap();
+            b[4..8].fill(0);
+            b[40..44].fill(0);
+            std::fs::write(&p, b).unwrap();
+        }
+        let mut found = crate::folder::list(&root).into_iter().find(crate::folder::Record::unfinished).expect("found as unfinished");
+        assert_eq!(found.meta.state, State::Recording);
+        run(&mut found, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        let back = crate::folder::list(&root).into_iter().find(|r| r.dir == rec.dir).unwrap();
+        assert_eq!(back.meta.state, State::Done);
+        assert!(!back.unfinished());
+        assert!((back.meta.duration_s - 1.0).abs() < 0.01, "{}", back.meta.duration_s);
+        assert!(rec.dir.join("record.md").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn run_failure_keeps_audio_and_marks_failed() {
         let root = temp_root("fail");
         let mut rec = record_with_audio(&root);

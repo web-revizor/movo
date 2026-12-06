@@ -14,6 +14,7 @@ use input::{Input, Listener, Signal, Trigger};
 use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
+use crate::recording::{Phase, Records};
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
 use crate::settings_form::{self, Lists};
@@ -37,6 +38,8 @@ enum Event {
     Learned(Result<Option<Trigger>, String>),
     /// a new version is downloaded
     UpdateReady(updates::Ready),
+    /// a conversation record's clean pass ended: its folder, its title or why it failed
+    RecordDone(PathBuf, Result<String, String>),
 }
 
 /// The tray menu's lines, by the id their choice reports.
@@ -44,6 +47,7 @@ const SETTINGS: usize = 0;
 const NEW_BUTTON: usize = 1;
 const QUIT: usize = 2;
 const UPDATE: usize = 3;
+const RECORD: usize = 4;
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -65,6 +69,7 @@ struct Live {
     pill: Option<PillHandle>,
     cancel: Arc<AtomicBool>,
     recording: bool,
+    records: Records,
 }
 
 fn tip(s: &Settings) -> String {
@@ -266,16 +271,37 @@ fn control(
         s.mic_only_recording,
     );
 
+    let pass_tx = Mutex::new(tx.clone());
+    let records = Records::start(
+        &s,
+        &model,
+        &dir,
+        Box::new(move |d, r| {
+            if let Ok(t) = pass_tx.lock() {
+                let _ = t.send(Event::RecordDone(d, r));
+            }
+        }),
+    )?;
+    let phase = records.view();
     // the version a downloaded update brings, offered in the menu
     let offer: Arc<Mutex<Option<String>>> = Arc::default();
     let shown = offer.clone();
     let items = Box::new(move || {
-        let mut lines = vec![(SETTINGS, tr("Налаштування…").to_string()), (NEW_BUTTON, tr("Змінити кнопку…").to_string())];
+        let (record, busy) = match phase.lock().map_or(Phase::Idle, |g| *g) {
+            Phase::Idle => (tr("Записати розмову"), false),
+            Phase::Recording => (tr("Зупинити запис"), false),
+            Phase::Processing => (tr("Обробляється запис…"), true),
+        };
+        let mut lines = vec![
+            (RECORD, record.to_string(), busy),
+            (SETTINGS, tr("Налаштування…").to_string(), false),
+            (NEW_BUTTON, tr("Змінити кнопку…").to_string(), false),
+        ];
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
-            lines.push((UPDATE, trf("Оновити до {} (перезапуск)", &[&v])));
+            lines.push((UPDATE, trf("Оновити до {} (перезапуск)", &[&v]), false));
         }
-        lines.push((QUIT, tr("Вийти").to_string()));
-        lines.into_iter().map(|(id, label)| Item { id, label, checked: false }).collect()
+        lines.push((QUIT, tr("Вийти").to_string(), false));
+        lines.into_iter().map(|(id, label, disabled)| Item { id, label, checked: false, disabled }).collect()
     });
     let menu_tx = Mutex::new(tx.clone());
     let tray = Tray::start(
@@ -293,7 +319,7 @@ fn control(
     let rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
@@ -310,6 +336,7 @@ fn control(
         let _ = found.send(Event::UpdateReady(r));
     });
     events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer);
+    c.parts.records.quit();
     pill::on_ui(settings_window::close);
     c.parts.listener = None;
     c.parts.mic.close();
@@ -408,16 +435,20 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     for ev in rx {
         match ev {
             Event::Input(i, t) => {
-                if learning.is_none() {
+                // dictation is paused while a conversation is recorded or processed
+                if learning.is_none() && c.parts.records.dictation_allowed() {
                     c.input(i, t);
                 }
             }
             Event::Done(o) => c.done(o),
             Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
+            Event::Menu(RECORD) => record_menu(c),
+            Event::RecordDone(dir, r) => record_done(c, &dir, r),
             Event::Menu(UPDATE) => {
                 // never in the middle of a recording; the line stays for later
                 if let Some(r) = &ready
                     && c.is_idle()
+                    && c.parts.records.phase() == Phase::Idle
                 {
                     match updates::apply_after_exit(r) {
                         Ok(()) => break,
@@ -492,6 +523,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 // the first button saved starts dictation, so it gets the notice a start with a button gets
                 let started = c.parts.s.trigger.is_empty() && !new.trigger.is_empty();
                 apply_live(c, new, &tx);
+                c.parts.records.settings_changed(&c.parts.s);
                 if started {
                     c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
                 }
@@ -502,6 +534,34 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
         }
+    }
+}
+
+/// «Записати розмову» / «Зупинити запис» from the tray.
+fn record_menu(c: &mut Controller<Live>) {
+    if c.parts.records.phase() == Phase::Idle && !c.is_idle() {
+        c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
+        return;
+    }
+    match c.parts.records.toggle() {
+        Ok(Phase::Recording) => c.parts.tray.set(Icon::Recording, tr("Movo: запис розмови")),
+        Ok(Phase::Processing) => c.parts.tray.set(Icon::Idle, tr("Movo: обробляється запис")),
+        Ok(Phase::Idle) => c.parts.tray.set(Icon::Idle, &tip(&c.parts.s)),
+        Err(e) => {
+            c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
+            c.parts.tray.notice(tr("Запис не вдався"), &e);
+        }
+    }
+}
+
+/// A record's pass ended: a notice, and dictation back when it was the current recording.
+fn record_done(c: &mut Controller<Live>, dir: &Path, r: Result<String, String>) {
+    if c.parts.records.finished(dir) {
+        c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
+    }
+    match r {
+        Ok(title) => c.parts.tray.notice(tr("Запис готовий"), &title),
+        Err(e) => c.parts.tray.notice(tr("Запис не вдався"), &e),
     }
 }
 

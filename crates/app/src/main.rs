@@ -10,6 +10,7 @@ mod control;
 mod live;
 mod recognizer;
 mod record_mode;
+mod recording;
 mod records_pass;
 mod settings;
 mod settings_form;

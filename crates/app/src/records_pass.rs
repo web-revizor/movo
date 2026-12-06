@@ -27,6 +27,17 @@ impl Paths {
             threshold: 0.6,
         }
     }
+
+    /// Beside the speech model; where they are not, the repository's `models/diarize` under `dir` (dev builds).
+    pub fn find(model: &Path, dir: &Path) -> Paths {
+        let mut p = Paths::beside(model);
+        let dev = dir.join("models").join("diarize");
+        if !p.seg.is_file() && dev.join("segmentation.onnx").is_file() {
+            p.seg = dev.join("segmentation.onnx");
+            p.emb = dev.join("3dspeaker-campp.onnx");
+        }
+        p
+    }
 }
 
 fn load(model: &Path, threads: usize) -> Result<Models, String> {
@@ -68,7 +79,9 @@ fn seconds(p: &Path) -> f64 {
 /// keep-audio choice.
 pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), String> {
     let m = load(&p.model, s.threads)?;
-    let voices = if s.records_speakers {
+    // without the speaker models the other side is one «Вони»
+    let speakers = s.records_speakers && p.seg.is_file() && p.emb.is_file();
+    let voices = if speakers {
         let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.threads };
         Some(Voices(diarize::Diarizer::new(&c)?))
     } else {
@@ -77,7 +90,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), Str
     let audio_s = seconds(&rec.dir.join("me.wav")).max(seconds(&rec.dir.join("them.wav")));
     let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
     let o = records::PassOptions {
-        speakers: s.records_speakers,
+        speakers,
         keep_audio: s.records_keep_audio,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };

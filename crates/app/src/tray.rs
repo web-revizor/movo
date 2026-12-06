@@ -14,7 +14,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
     RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
@@ -43,6 +43,8 @@ pub struct Item {
     pub id: usize,
     pub label: String,
     pub checked: bool,
+    /// shown grey, not choosable
+    pub disabled: bool,
 }
 
 type Items = Box<dyn Fn() -> Vec<Item> + Send>;
@@ -238,7 +240,10 @@ fn menu(hwnd: HWND) {
         let Ok(m) = CreatePopupMenu() else { return };
         for it in &items {
             let label: Vec<u16> = it.label.encode_utf16().chain([0]).collect();
-            let flags = if it.checked { MF_STRING | MF_CHECKED } else { MF_STRING };
+            let mut flags = if it.checked { MF_STRING | MF_CHECKED } else { MF_STRING };
+            if it.disabled {
+                flags |= MF_GRAYED;
+            }
             let _ = AppendMenuW(m, flags, it.id + 1, PCWSTR(label.as_ptr()));
         }
         let mut pt = POINT::default();
@@ -341,7 +346,7 @@ mod tests {
     fn icon_shows_changes_comes_back_and_goes() {
         let chosen = Arc::new(Mutex::new(vec![]));
         let c = chosen.clone();
-        let items: Items = Box::new(|| vec![Item { id: 0, label: "Один".into(), checked: false }, Item { id: 1, label: "Два".into(), checked: true }]);
+        let items: Items = Box::new(|| vec![Item { id: 0, label: "Один".into(), checked: false, disabled: false }, Item { id: 1, label: "Два".into(), checked: true, disabled: true }]);
         let t = Tray::start(Icon::Idle, "test tip", items, Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
         let h = t.hwnd();
         assert!(until(|| shown(h)), "icon shown");

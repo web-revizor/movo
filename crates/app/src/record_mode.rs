@@ -150,24 +150,9 @@ fn feed(a: &Args, rec: records::Record) -> Result<records::Record, String> {
 
 /// Records the microphone and the PC's sound for `a.seconds`.
 fn live(a: &Args, rec: records::Record) -> Result<records::Record, String> {
-    let (mic_feed, out_feed) = (Arc::new(audio::Feed::default()), Arc::new(audio::Feed::default()));
-    let (_mic, _) = audio::device::open(a.s.input_device.as_deref(), mic_feed.clone())?;
-    let (_out, _) = audio::device::open_loopback(out_feed.clone())?;
-    let (d1, d2) = drafts(a, true)?;
-    mic_feed.clear_preroll();
-    let (me_rate, me_rx) = mic_feed.begin();
-    let (them_rate, them_rx) = out_feed.begin();
-    let t0 = Instant::now();
-    let r = records::Recorder::start(
-        rec,
-        records::Stream { rate: me_rate, rx: me_rx, draft: Box::new(d1) },
-        records::Stream { rate: them_rate, rx: them_rx, draft: Box::new(d2) },
-        Arc::new(move || t0.elapsed().as_secs_f64()),
-    )?;
+    let r = crate::recording::Active::begin(rec, &a.s, &a.paths.model)?;
     std::thread::sleep(Duration::from_secs_f64(a.seconds));
-    mic_feed.end();
-    out_feed.end();
-    r.stop()
+    r.end()
 }
 
 pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
