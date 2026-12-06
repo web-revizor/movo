@@ -23,8 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_portable import ROOT, version  # noqa: E402
 
 APP_ID = "movo"
-TITLE = "movo"
-ICON = ROOT / "crates" / "app" / "icons" / "idle.ico"
+TITLE = "Movo"
+ICON = ROOT / "crates" / "app" / "icons" / "app.ico"
 
 
 def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None:

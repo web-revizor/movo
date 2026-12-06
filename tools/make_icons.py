@@ -1,6 +1,6 @@
-"""Draws the tray icons and the app icon (built into the exe as its resource, see crates/app/build.rs) into crates/app/icons/*.ico and the settings window's own icon crates/settings-window/ui/icon.png (built into the exe; rebuild after a change): sound waves that end
-in a text caret, no background (voice becomes text); pale pink when idle, bright magenta while recording. Each size is drawn on its
-own at 16x supersampling, so the small ones stay sharp.
+"""Draws the tray icons and the app icon (built into the exe as its resource, see crates/app/build.rs) into crates/app/icons/*.ico and the settings window's own icon crates/settings-window/ui/icon.png (built into the exe; rebuild after a change): the letter M
+drawn as one wave stroke, then a plain text cursor, no background (voice becomes text); pale pink when idle, bright magenta while
+recording. Each size is drawn on its own at 16x supersampling, so the small ones stay sharp.
 
 .venv/Scripts/python.exe tools/make_icons.py
 """
@@ -14,7 +14,9 @@ WINDOW_ICON = ROOT / "crates" / "settings-window" / "ui" / "icon.png"
 ICONS = {"idle": "#ffb0d0", "recording": "#e6139b", "app": "#bd0078"}  # the brand: pale pink idle, bright magenta recording; app = the exe's and the windows' own icon in the deep brand purple (readable on a light taskbar)
 SIZES = [16, 20, 24, 32, 48, 64, 256]
 SS = 16
-BAR_X, BAR_H, BAR_W = [4, 20, 36, 52], [26, 52, 76, 46], 11  # in 1/100 of the icon
+# in 1/100 of the icon
+M_WAVE, M_WIDTH = [(9, 80), (9, 26), (33, 60), (57, 26), (57, 80)], 13
+CURSOR_X, CURSOR_W, CURSOR_TOP, CURSOR_BOTTOM = 80, 11, 8, 92
 
 
 def draw(color: str, size: int) -> Image.Image:
@@ -22,11 +24,12 @@ def draw(color: str, size: int) -> Image.Image:
     u = s / 100
     im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    for x, h in zip(BAR_X, BAR_H):
-        d.rounded_rectangle((x * u, (50 - h / 2) * u, (x + BAR_W) * u, (50 + h / 2) * u), radius=BAR_W / 2 * u, fill=color)
-    d.rounded_rectangle((74 * u, 12 * u, 86 * u, 88 * u), radius=5 * u, fill=color)  # caret stem
-    d.rounded_rectangle((64 * u, 12 * u, 96 * u, 21 * u), radius=4 * u, fill=color)  # top serif
-    d.rounded_rectangle((64 * u, 79 * u, 96 * u, 88 * u), radius=4 * u, fill=color)  # bottom serif
+    pts = [(x * u, y * u) for x, y in M_WAVE]
+    d.line(pts, fill=color, width=round(M_WIDTH * u), joint="curve")
+    r = M_WIDTH / 2 * u
+    for x, y in pts:  # round ends and joints
+        d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+    d.rounded_rectangle((CURSOR_X * u, CURSOR_TOP * u, (CURSOR_X + CURSOR_W) * u, CURSOR_BOTTOM * u), radius=CURSOR_W / 2 * u, fill=color)
     return im.resize((size, size), Image.LANCZOS)
 
 
