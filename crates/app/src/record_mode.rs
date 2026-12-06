@@ -102,12 +102,66 @@ fn drafts(a: &Args, wall_clock: bool) -> Result<(LiveDraft, LiveDraft), String> 
     Ok((LiveDraft::start(&a.s, &a.paths.model, half, wall_clock)?, LiveDraft::start(&a.s, &a.paths.model, half, wall_clock)?))
 }
 
+/// A 16-bit PCM mono WAV read from disk block by block (a long check file never sits in memory whole).
+struct Blocks {
+    r: std::io::BufReader<std::fs::File>,
+    left: u64,
+    rate: u32,
+}
+
+impl Blocks {
+    fn open(p: &Path) -> Result<Blocks, String> {
+        use std::io::Read;
+        let err = |e: std::io::Error| format!("{}: {e}", p.display());
+        let mut r = std::io::BufReader::new(std::fs::File::open(p).map_err(err)?);
+        let mut head = [0u8; 12];
+        r.read_exact(&mut head).map_err(err)?;
+        if &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+            return Err(format!("{}: not a WAV", p.display()));
+        }
+        let mut rate = 0;
+        loop {
+            let mut c = [0u8; 8];
+            r.read_exact(&mut c).map_err(err)?;
+            let size = u32::from_le_bytes([c[4], c[5], c[6], c[7]]);
+            match &c[0..4] {
+                b"fmt " => {
+                    let mut f = vec![0u8; size as usize + (size as usize & 1)];
+                    r.read_exact(&mut f).map_err(err)?;
+                    let u16_at = |i: usize| u16::from_le_bytes([f[i], f[i + 1]]);
+                    if f.len() < 16 || u16_at(0) != 1 || u16_at(2) != 1 || u16_at(14) != 16 {
+                        return Err(format!("{}: only 16-bit PCM mono is read", p.display()));
+                    }
+                    rate = u32::from_le_bytes([f[4], f[5], f[6], f[7]]);
+                }
+                b"data" if rate > 0 => return Ok(Blocks { r, left: u64::from(size), rate }),
+                _ => {
+                    std::io::copy(&mut (&mut r).take(u64::from(size) + u64::from(size & 1)), &mut std::io::sink()).map_err(err)?;
+                }
+            }
+        }
+    }
+
+    /// The next `n` samples or fewer; empty at the end.
+    fn next(&mut self, n: usize) -> Vec<f32> {
+        use std::io::Read;
+        let want = (n as u64 * 2).min(self.left & !1) as usize;
+        let mut b = vec![0u8; want];
+        if self.r.read_exact(&mut b).is_err() {
+            self.left = 0;
+            return vec![];
+        }
+        self.left -= want as u64;
+        b.chunks_exact(2).map(|x| f32::from(i16::from_le_bytes([x[0], x[1]])) / 32768.0).collect()
+    }
+}
+
 /// Feeds two WAV files into a recording; returns the recorded seconds.
 fn feed(a: &Args, rec: records::Record) -> Result<records::Record, String> {
-    let read = |p: &Path| engine::wav::read(&p.to_string_lossy());
-    let ((me, me_rate), (them, them_rate)) = (read(&a.me)?, read(&a.them)?);
-    let (me_tx, me_rx) = std::sync::mpsc::channel();
-    let (them_tx, them_rx) = std::sync::mpsc::channel();
+    let (mut me, mut them) = (Blocks::open(&a.me)?, Blocks::open(&a.them)?);
+    let (me_rate, them_rate) = (me.rate, them.rate);
+    let (me_tx, me_rx) = std::sync::mpsc::sync_channel(50); // the feed waits for the recorder, as a device would
+    let (them_tx, them_rx) = std::sync::mpsc::sync_channel(50);
     let fed = Arc::new(AtomicU64::new(0)); // milliseconds of audio fed
     let t0 = Instant::now();
     let clock: records::Clock = if a.realtime {
@@ -123,13 +177,11 @@ fn feed(a: &Args, rec: records::Record) -> Result<records::Record, String> {
         records::Stream { rate: them_rate, rx: them_rx, draft: Box::new(d2) },
         clock,
     )?;
-    let blocks = me.len().max(them.len()).div_ceil(me_rate as usize / 50);
-    for i in 0..blocks {
-        let cut = |x: &[f32], rate: u32| {
-            let n = rate as usize / 50;
-            x.get(i * n..((i + 1) * n).min(x.len())).map(<[f32]>::to_vec).unwrap_or_default()
-        };
-        let (m, t) = (cut(&me, me_rate), cut(&them, them_rate));
+    for i in 0.. {
+        let (m, t) = (me.next(me_rate as usize / 50), them.next(them_rate as usize / 50));
+        if m.is_empty() && t.is_empty() {
+            break;
+        }
         if !m.is_empty() {
             let _ = me_tx.send(audio::Msg::Audio(m));
         }
