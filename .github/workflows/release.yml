@@ -1,0 +1,99 @@
+# Builds Movo from source and publishes a GitHub release with the installer, the portable zip and the update
+# packages. Runs on a pushed tag v<version>, which must match the version in crates/app/Cargo.toml.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TINYASR_REPO: https://github.com/dkaraush/tinyasr
+  TINYASR_COMMIT: 70dc7786290e6481693242ab9f296b6e446576e1
+  CARGO_TERM_COLOR: never
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag matches the app version
+        shell: bash
+        run: |
+          ver=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | head -1)
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, app version $ver"; exit 1; }
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: tinyasr at the pinned commit, with the patch
+        shell: bash
+        run: |
+          git init -q vendor/tinyasr
+          git -C vendor/tinyasr fetch -q --depth 1 "$TINYASR_REPO" "$TINYASR_COMMIT"
+          git -C vendor/tinyasr checkout -q FETCH_HEAD
+          git -C vendor/tinyasr apply ../tinyasr-external-vad.patch
+
+      - name: Speech model
+        shell: bash
+        run: mkdir -p models && gzip -dc vendor/tinyasr/models/en-ru-uk.tzf.gz > models/en-ru-uk.tzf
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            . -> target-portable
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Clippy
+        run: cargo clippy --release --locked --workspace --all-targets -- -D warnings
+
+      # live_tests need a microphone and a desktop session, which the runner does not have
+      - name: Unit tests
+        run: cargo test --release --locked --workspace -- --skip live_tests
+
+      - name: Portable build
+        run: python -X utf8 tools/make_portable.py
+
+      - name: Previous release (for the delta package)
+        continue-on-error: true
+        run: |
+          dotnet tool restore
+          dotnet vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --outputDir dist/releases
+
+      - name: Installer and update packages
+        run: |
+          dotnet tool restore
+          python -X utf8 tools/make_release.py --out dist/releases
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          r=dist/releases
+          files=("$r/movo-win-Setup.exe" "$r/movo-win-Portable.zip" "$r/releases.win.json" "$r/assets.win.json" "$r/RELEASES")
+          files+=("$r"/movo-"$VERSION"-*.nupkg)
+          ls -l "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" --title "Movo $VERSION" --notes-file .github/release-notes.md "${files[@]}"

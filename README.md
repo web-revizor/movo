@@ -1,15 +1,38 @@
+<div align="center">
+
+<img src="docs/logo.png" alt="Movo" width="128">
+
 # Movo
+
+**Push-to-talk dictation for Windows that runs on your PC**
 
 **English** | [Українська](README.uk.md)
 
-Push-to-talk dictation for Windows. Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with [tinyasr](https://github.com/dkaraush/tinyasr), the speech model Telegram ships in its Android app.
+[![release](https://img.shields.io/github/v/release/web-revizor/movo?label=release)](../../releases/latest)
+[![build](https://img.shields.io/github/actions/workflow/status/web-revizor/movo/release.yml?label=build)](../../actions/workflows/release.yml)
+[![downloads](https://img.shields.io/github/downloads/web-revizor/movo/total)](../../releases)
+[![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
+[![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#install)
+[![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Slint](https://img.shields.io/badge/Slint-1.19-2379F4)](https://slint.dev/)
+[![Velopack](https://img.shields.io/badge/Velopack-1.2-6E40C9)](https://velopack.io/)
+[![windows-rs](https://img.shields.io/badge/windows--rs-0.62-0078D4)](https://github.com/microsoft/windows-rs)
+[![built on tinyasr](https://img.shields.io/badge/built%20on-tinyasr-bd0078)](https://github.com/dkaraush/tinyasr)
 
 [![Download the installer](https://img.shields.io/badge/Download-Setup.exe-bd0078?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Setup.exe)
 [![Download the portable zip](https://img.shields.io/badge/Download-Portable%20zip-6e6e78?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Portable.zip)
 
 Windows 10 or 11, 64-bit. [All releases](../../releases)
 
+</div>
+
+Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with [tinyasr](https://github.com/dkaraush/tinyasr), the speech model Telegram ships in its Android app.
+
+<div align="center">
+
 ![The recording indicator](docs/screenshots/pill/recording.png)
+
+</div>
 
 ## Contents
 
