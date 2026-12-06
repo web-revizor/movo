@@ -150,7 +150,7 @@ fn feed(a: &Args, rec: records::Record) -> Result<records::Record, String> {
 
 /// Records the microphone and the PC's sound for `a.seconds`.
 fn live(a: &Args, rec: records::Record) -> Result<records::Record, String> {
-    let r = crate::recording::Active::begin(rec, &a.s, &a.paths.model)?;
+    let r = crate::recording::Active::begin(rec, &a.s, &a.paths.model, None)?;
     std::thread::sleep(Duration::from_secs_f64(a.seconds));
     r.end()
 }

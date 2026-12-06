@@ -1,0 +1,139 @@
+//! Conversation records as the settings window shows them: the list rows and a record's page.
+
+use std::path::Path;
+
+use records::{Record, State, Who};
+use settings_window::{RecordView, Row, RowState, TextLine};
+use texts::{tr, trf};
+
+/// The record's key: its folder name.
+pub fn key(r: &Record) -> String {
+    r.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+fn name(r: &Record) -> String {
+    r.meta.app.clone().unwrap_or_else(|| tr("Розмова").to_string())
+}
+
+pub fn rows(list: &[Record], today: (i32, u32, u32)) -> Vec<Row> {
+    list.iter()
+        .map(|r| Row {
+            key: key(r),
+            when: records::when(&key(r), today),
+            title: name(r),
+            meta: if r.unfinished() { String::new() } else { records::summary(&r.meta) },
+            state: match r.meta.state {
+                State::Done => RowState::Done,
+                State::Recording => RowState::Recording,
+                State::Processing => RowState::Processing,
+                State::Failed => RowState::Failed,
+            },
+        })
+        .collect()
+}
+
+pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
+    let (_, lines, _) = records::text(r);
+    let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
+    let when = records::when(&key(r), today);
+    RecordView {
+        key: key(r),
+        title: name(r),
+        meta: if r.meta.state == State::Recording { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
+        note: match r.meta.state {
+            State::Recording => tr("Іде запис; поки показано чернетку.").into(),
+            State::Processing => tr("Чистовий текст готується; поки показано чернетку.").into(),
+            State::Failed => tr("Запис не вдалося обробити; аудіо збережено.").into(),
+            State::Done => String::new(),
+        },
+        busy: r.unfinished(),
+        lines: lines
+            .iter()
+            .map(|l| TextLine {
+                time: records::clock(l.start),
+                who: records::who(l.who),
+                color: match l.who {
+                    Who::Me => 0,
+                    Who::Speaker(n) => n as i32,
+                    Who::Them => -1,
+                },
+                text: l.text.clone(),
+            })
+            .collect(),
+    }
+}
+
+/// The record `key` under `root`.
+pub fn find(root: &Path, key: &str) -> Option<Record> {
+    records::list(root).into_iter().find(|r| self::key(r) == key)
+}
+
+/// The file name «Зберегти як…» offers: the program and the start time.
+pub fn file_name(r: &Record, plain: bool) -> String {
+    format!("{} {}.{}", name(r), key(r), if plain { "txt" } else { "md" })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn root(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("movo-records-ui-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    fn record(root: &Path, state: State, app: Option<&str>) -> Record {
+        let mut r = records::create(root, std::time::SystemTime::now()).unwrap();
+        r.meta.state = state;
+        r.meta.app = app.map(str::to_string);
+        r.meta.duration_s = 1920.0;
+        r.meta.speakers = 2;
+        r.save_meta().unwrap();
+        r
+    }
+
+    #[test]
+    fn rows_name_the_program_and_keep_the_folder_key() {
+        let d = root("rows");
+        let done = record(&d, State::Done, Some("Teams"));
+        let live = record(&d, State::Recording, None);
+        let rows = rows(&[done.clone(), live.clone()], records::today());
+        assert_eq!((rows[0].title.as_str(), rows[0].state, rows[0].key.clone()), ("Teams", RowState::Done, key(&done)));
+        assert_eq!(rows[0].meta, "32 хв · 3 учасники");
+        assert_eq!((rows[1].title.as_str(), rows[1].state, rows[1].meta.as_str()), ("Розмова", RowState::Recording, ""));
+        assert!(rows[1].when.starts_with("Сьогодні, "), "{}", rows[1].when);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn page_colours_by_speaker_and_says_what_is_shown() {
+        let d = root("page");
+        let r = record(&d, State::Done, None);
+        let lines = vec![
+            records::Line { start: 4.0, who: Who::Me, text: "a".into() },
+            records::Line { start: 65.0, who: Who::Speaker(2), text: "b".into() },
+            records::Line { start: 70.0, who: Who::Them, text: "c".into() },
+        ];
+        std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
+        let p = page(&r, records::today());
+        assert_eq!(p.lines.iter().map(|l| (l.time.as_str(), l.who.as_str(), l.color)).collect::<Vec<_>>(), [("00:00:04", "Я", 0), ("00:01:05", "Мовець 2", 2), ("00:01:10", "Вони", -1)]);
+        assert!(p.note.is_empty() && !p.busy);
+        assert!(p.meta.ends_with(" · 32 хв"), "{}", p.meta);
+        let busy = page(&record(&d, State::Processing, None), records::today());
+        assert!(busy.busy && !busy.note.is_empty(), "a record in work: no Видалити, a note above the draft");
+        assert!(page(&record(&d, State::Failed, None), records::today()).note.contains("аудіо"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn find_by_key_and_file_name_has_no_colons() {
+        let d = root("find");
+        let r = record(&d, State::Done, Some("Zoom"));
+        assert_eq!(find(&d, &key(&r)), Some(r.clone()));
+        assert_eq!(find(&d, "nope"), None);
+        let n = file_name(&r, true);
+        assert!(n.starts_with("Zoom ") && n.ends_with(".txt") && !n.contains(':'), "{n}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

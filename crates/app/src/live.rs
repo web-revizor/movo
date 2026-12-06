@@ -15,6 +15,7 @@ use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
 use crate::recording::{Phase, Records};
+use crate::records_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
 use crate::settings_form::{self, Lists};
@@ -23,7 +24,7 @@ use crate::win;
 use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
-use settings_window::{Form, Hooks};
+use settings_window::{Form, Hooks, RecordPhase};
 
 enum Event {
     Input(Input, f64),
@@ -40,6 +41,15 @@ enum Event {
     UpdateReady(updates::Ready),
     /// a conversation record's clean pass ended: its folder, its title or why it failed
     RecordDone(PathBuf, Result<String, String>),
+    /// the pill's stop of a conversation recording
+    RecordStop,
+    /// a recording runs: the pill shows it anew
+    RecordTick,
+    /// the settings window asks about a record, by its folder name
+    RecordOpen(String),
+    RecordCopy(String),
+    RecordSave(String),
+    RecordDelete(String),
 }
 
 /// The tray menu's lines, by the id their choice reports.
@@ -199,6 +209,10 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
             },
         )?)
     };
+    let conversation_stop = tx.clone();
+    Pill::on_conversation_stop(move || {
+        let _ = conversation_stop.send(Event::RecordStop);
+    });
     let failed: Arc<Mutex<Option<String>>> = Arc::default();
     let (fail, exe2, path2) = (failed.clone(), exe.to_path_buf(), settings_path.to_path_buf());
     let control = std::thread::Builder::new()
@@ -271,7 +285,7 @@ fn control(
         s.mic_only_recording,
     );
 
-    let pass_tx = Mutex::new(tx.clone());
+    let (pass_tx, tick_tx) = (Mutex::new(tx.clone()), Mutex::new(tx.clone()));
     let records = Records::start(
         &s,
         &model,
@@ -279,6 +293,11 @@ fn control(
         Box::new(move |d, r| {
             if let Ok(t) = pass_tx.lock() {
                 let _ = t.send(Event::RecordDone(d, r));
+            }
+        }),
+        Arc::new(move || {
+            if let Ok(t) = tick_tx.lock() {
+                let _ = t.send(Event::RecordTick);
             }
         }),
     )?;
@@ -350,6 +369,14 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let tx = tx.clone();
     // the pill previews the form's look; the rest of the settings do not change what it shows
     let (base, pill, preview_lists) = (c.parts.s.clone(), c.parts.pill.clone(), lists.clone());
+    let ask = |make: fn(String) -> Event, tx: &Sender<Event>| -> Box<dyn Fn(String) + Send> {
+        let tx = tx.clone();
+        Box::new(move |key| {
+            let _ = tx.send(make(key));
+        })
+    };
+    let (open, copy, save, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordSave, &tx), ask(Event::RecordDelete, &tx));
+    let toggle = tx.clone();
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -372,11 +399,76 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                     }));
                 }
             }),
+            record_toggle: Box::new(move || {
+                let _ = toggle.send(Event::Menu(RECORD));
+            }),
+            record_open: open,
+            record_copy: copy,
+            record_save: save,
+            record_delete: delete,
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
         }
     });
+    refresh_records(c);
+}
+
+/// The records list (and the open record's page) in the settings window, as they are now.
+fn refresh_records(c: &Controller<Live>) {
+    let list = records::list(c.parts.records.root());
+    let rows = records_ui::rows(&list, records::today());
+    let phase = match c.parts.records.phase() {
+        Phase::Idle => RecordPhase::Idle,
+        Phase::Recording => RecordPhase::Recording,
+        Phase::Processing => RecordPhase::Processing,
+    };
+    pill::on_ui(move || {
+        settings_window::records(&rows, phase);
+        if let Some(key) = settings_window::shown_record() {
+            // a deleted record's page goes back to the list
+            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today())));
+        }
+    });
+}
+
+/// The settings window asked about a record.
+fn record_asked(c: &mut Controller<Live>, ev: Event) {
+    let root = c.parts.records.root().to_path_buf();
+    match ev {
+        Event::RecordOpen(key) => {
+            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today()));
+            pill::on_ui(move || settings_window::record_page(view));
+        }
+        Event::RecordCopy(key) => {
+            if let Some(r) = records_ui::find(&root, &key) {
+                let (title, lines, _) = records::text(&r);
+                if let Err(e) = input::paste::put(&[input::paste::text_item(&records::to_text(&title, &lines))], false) {
+                    c.parts.tray.notice(tr("Не вдалося скопіювати"), &e);
+                }
+            }
+        }
+        Event::RecordSave(key) => {
+            let plain = c.parts.s.records_format == "txt";
+            pill::on_ui(move || {
+                let Some(r) = records_ui::find(&root, &key) else { return };
+                let Some(path) = settings_window::save_dialog(&records_ui::file_name(&r, plain), plain) else { return };
+                let as_text = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+                if let Err(e) = records::export(&r, &path, as_text) {
+                    win::error_box(&trf("Не вдалося зберегти: {}", &[&e]));
+                }
+            });
+        }
+        Event::RecordDelete(key) => {
+            if let Some(r) = records_ui::find(&root, &key)
+                && let Err(e) = records::delete(&root, &r)
+            {
+                c.parts.tray.notice(tr("Не вдалося видалити запис"), &e);
+            }
+            refresh_records(c);
+        }
+        _ => {}
+    }
 }
 
 /// What the settings window says while listening for a new button when a press can't be taken.
@@ -443,6 +535,17 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::Done(o) => c.done(o),
             Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
             Event::Menu(RECORD) => record_menu(c),
+            Event::RecordStop => {
+                if c.parts.records.phase() == Phase::Recording {
+                    record_menu(c);
+                }
+            }
+            Event::RecordTick => {
+                if let (Some(p), Some(now)) = (c.parts.pill.as_ref().filter(|_| c.parts.s.overlay), c.parts.records.conversation()) {
+                    p.conversation(now);
+                }
+            }
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(_) | Event::RecordDelete(_)) => record_asked(c, ev),
             Event::RecordDone(dir, r) => record_done(c, &dir, r),
             Event::Menu(UPDATE) => {
                 // never in the middle of a recording; the line stays for later
@@ -543,7 +646,14 @@ fn record_menu(c: &mut Controller<Live>) {
         c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
         return;
     }
-    match c.parts.records.toggle() {
+    let r = c.parts.records.toggle();
+    if c.parts.records.phase() != Phase::Recording
+        && let Some(p) = &c.parts.pill
+    {
+        p.conversation_end();
+    }
+    refresh_records(c);
+    match r {
         Ok(Phase::Recording) => c.parts.tray.set(Icon::Recording, tr("Movo: запис розмови")),
         Ok(Phase::Processing) => c.parts.tray.set(Icon::Idle, tr("Movo: обробляється запис")),
         Ok(Phase::Idle) => c.parts.tray.set(Icon::Idle, &tip(&c.parts.s)),
@@ -559,6 +669,7 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: Result<String, String>) 
     if c.parts.records.finished(dir) {
         c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
     }
+    refresh_records(c);
     match r {
         Ok(title) => c.parts.tray.notice(tr("Запис готовий"), &title),
         Err(e) => c.parts.tray.notice(tr("Запис не вдався"), &e),

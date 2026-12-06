@@ -4,7 +4,7 @@ use input::Trigger;
 use settings_window::Form;
 use texts::{tr, trf};
 
-use crate::settings::{MARGIN_MAX, POSITIONS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
+use crate::settings::{MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
 const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
@@ -94,6 +94,10 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         // the caller fills in the screen the pill shows on
         screen_w: 0.0,
         screen_h: 0.0,
+        records_offer: s.records_offer,
+        records_speakers: s.records_speakers,
+        records_keep_audio: s.records_keep_audio,
+        records_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
     };
     (f, Lists { langs, devices: devs })
 }
@@ -135,6 +139,12 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.overlay_transparency = f.transparency.min(100);
     if let Some(l) = UI_LANGUAGES.get(f.ui_lang) {
         s.ui_language = l.to_string();
+    }
+    s.records_offer = f.records_offer;
+    s.records_speakers = f.records_speakers;
+    s.records_keep_audio = f.records_keep_audio;
+    if let Some(r) = RECORD_FORMATS.get(f.records_format) {
+        s.records_format = r.to_string();
     }
 }
 
@@ -238,6 +248,17 @@ mod tests {
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_side_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, MARGIN_MAX, 70));
         assert_eq!(back.ui_language, "en");
+    }
+
+    #[test]
+    fn records_settings_reach_the_settings() {
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!((f.records_offer, f.records_speakers, f.records_keep_audio, f.records_format), (true, true, false, 0));
+        (f.records_offer, f.records_speakers, f.records_keep_audio, f.records_format) = (false, false, true, 1);
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio, back.records_format.as_str()), (false, false, true, "txt"));
     }
 
     #[test]

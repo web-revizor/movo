@@ -4,8 +4,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use audio::{Feed, device};
 
@@ -80,10 +81,16 @@ pub struct Active {
     out_feed: Arc<Feed>,
     _mic: device::Stream,
     _out: device::Stream,
+    started: Instant,
+    /// the ticker runs while this is true
+    ticking: Arc<AtomicBool>,
 }
 
+/// Called about 5 times a second while a recording runs (the pill's update).
+pub type Tick = Arc<dyn Fn() + Send + Sync>;
+
 impl Active {
-    pub fn begin(mut rec: records::Record, s: &Settings, model: &Path) -> Result<Active, String> {
+    pub fn begin(mut rec: records::Record, s: &Settings, model: &Path, tick: Option<Tick>) -> Result<Active, String> {
         rec.meta.source = "endpoint".into();
         rec.save_meta()?;
         let (mic_feed, out_feed) = (Arc::new(Feed::default()), Arc::new(Feed::default()));
@@ -101,11 +108,31 @@ impl Active {
             records::Stream { rate: them_rate, rx: them_rx, draft: Box::new(d2) },
             Arc::new(move || t0.elapsed().as_secs_f64()),
         )?;
-        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out })
+        let ticking = Arc::new(AtomicBool::new(true));
+        if let Some(tick) = tick {
+            let on = ticking.clone();
+            std::thread::Builder::new()
+                .name("record-tick".into())
+                .spawn(move || {
+                    while on.load(Ordering::SeqCst) {
+                        tick();
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                })
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out, started: Instant::now(), ticking })
+    }
+
+    /// What the pill shows now.
+    pub fn conversation(&self) -> pill::Conversation {
+        let (me, them) = self.recorder.draft();
+        pill::Conversation { seconds: self.started.elapsed().as_secs(), me_level: self.mic_feed.level(), them_level: self.out_feed.level(), me, them }
     }
 
     /// Stops both streams; the record is left in state Processing for the pass.
     pub fn end(self) -> Result<records::Record, String> {
+        self.ticking.store(false, Ordering::SeqCst);
         self.mic_feed.end();
         self.out_feed.end();
         self.recorder.stop()
@@ -157,17 +184,18 @@ pub struct Records {
     settings: Arc<Mutex<Settings>>,
     root: PathBuf,
     model: PathBuf,
+    tick: Tick,
 }
 
 impl Records {
-    pub fn start(s: &Settings, model: &Path, dir: &Path, done: PassDone) -> Result<Records, String> {
+    pub fn start(s: &Settings, model: &Path, dir: &Path, done: PassDone, tick: Tick) -> Result<Records, String> {
         let settings = Arc::new(Mutex::new(s.clone()));
         let passes = Passes::start(settings.clone(), Paths::find(model, dir), done)?;
         let root = records::root();
         for r in records::list(&root).into_iter().rev().filter(records::Record::unfinished) {
             passes.add(r.dir);
         }
-        Ok(Records { phases: Phases::new(), view: Arc::new(Mutex::new(Phase::Idle)), active: None, current: None, passes, settings, root, model: model.to_path_buf() })
+        Ok(Records { phases: Phases::new(), view: Arc::new(Mutex::new(Phase::Idle)), active: None, current: None, passes, settings, root, model: model.to_path_buf(), tick })
     }
 
     /// The phase as the tray menu reads it.
@@ -201,7 +229,7 @@ impl Records {
         let s = self.settings.lock().map_err(|e| e.to_string())?.clone();
         let started = records::create(&self.root, std::time::SystemTime::now()).and_then(|rec| {
             let dir = rec.dir.clone();
-            match Active::begin(rec, &s, &self.model) {
+            match Active::begin(rec, &s, &self.model, Some(self.tick.clone())) {
                 Ok(a) => Ok((a, dir)),
                 Err(e) => {
                     let _ = std::fs::remove_dir_all(&dir); // nothing was recorded
@@ -254,6 +282,16 @@ impl Records {
 
     pub fn dictation_allowed(&self) -> bool {
         self.phases.dictation_allowed()
+    }
+
+    /// The records folder.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// What the pill shows while a recording runs.
+    pub fn conversation(&self) -> Option<pill::Conversation> {
+        self.active.as_ref().map(Active::conversation)
     }
 
     pub fn settings_changed(&self, s: &Settings) {

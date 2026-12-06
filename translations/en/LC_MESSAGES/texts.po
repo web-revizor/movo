@@ -300,3 +300,21 @@ msgstr "The recording is not finished yet"
 
 msgid "Текст (*.txt)"
 msgstr "Text (*.txt)"
+
+msgid "Іде запис; поки показано чернетку."
+msgstr "Recording; the draft is shown for now."
+
+msgid "Запис не вдалося обробити; аудіо збережено."
+msgstr "The recording could not be processed; the audio is kept."
+
+msgid "Не вдалося видалити запис"
+msgstr "Could not delete the recording"
+
+msgid "Не вдалося зберегти: {}"
+msgstr "Could not save: {}"
+
+msgid "Не вдалося скопіювати"
+msgstr "Could not copy"
+
+msgid "Чистовий текст готується; поки показано чернетку."
+msgstr "The final text is being prepared; the draft is shown for now."

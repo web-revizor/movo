@@ -18,7 +18,8 @@ pub struct Line {
     pub text: String,
 }
 
-fn who(w: Who) -> String {
+/// The speaker's name as the text shows it.
+pub fn who(w: Who) -> String {
     match w {
         Who::Me => tr("Я").to_string(),
         Who::Them => tr("Вони").to_string(),
@@ -26,7 +27,8 @@ fn who(w: Who) -> String {
     }
 }
 
-fn clock(s: f64) -> String {
+/// «00:01:05».
+pub fn clock(s: f64) -> String {
     let t = s.max(0.0) as u64;
     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
 }

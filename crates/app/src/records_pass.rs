@@ -2,7 +2,7 @@
 //! pass with the speech and speaker models.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
@@ -101,7 +101,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), Str
 /// The live draft of one stream: a thread with its own model copy and pipeline; `push` hands it audio and returns the
 /// newest text it has.
 pub struct LiveDraft {
-    tx: Option<Sender<Vec<f32>>>,
+    tx: Option<SyncSender<Vec<f32>>>,
     text: Arc<Mutex<(u64, String)>>,
     seen: u64,
     worker: Option<JoinHandle<String>>,
@@ -113,31 +113,39 @@ impl LiveDraft {
         let m = load(model, threads.max(1))?;
         let (lang, beam) = (s.lang.clone(), s.beam);
         Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock })?;
-        let (tx, rx) = channel::<Vec<f32>>();
+        LiveDraft::spawn(move |rx, shared| {
+            let Ok(mut p) = Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock }) else { return String::new() };
+            for x in rx {
+                if let Some(u) = p.push(&x, None)
+                    && let Ok(mut g) = shared.lock()
+                {
+                    *g = (g.0 + 1, u.text);
+                }
+            }
+            p.finish(None)
+        })
+    }
+
+    /// The draft thread runs `work` on the audio queue; the text it sets (with a change count) is what `push` returns.
+    fn spawn(work: impl FnOnce(Receiver<Vec<f32>>, Arc<Mutex<(u64, String)>>) -> String + Send + 'static) -> Result<LiveDraft, String> {
+        let (tx, rx) = sync_channel::<Vec<f32>>(BACKLOG);
         let text = Arc::new(Mutex::new((0u64, String::new())));
         let shared = text.clone();
-        let worker = std::thread::Builder::new()
-            .name("record-draft-asr".into())
-            .spawn(move || {
-                let Ok(mut p) = Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock }) else { return String::new() };
-                for x in rx {
-                    if let Some(u) = p.push(&x, None)
-                        && let Ok(mut g) = shared.lock()
-                    {
-                        *g = (g.0 + 1, u.text);
-                    }
-                }
-                p.finish(None)
-            })
-            .map_err(|e| e.to_string())?;
+        let worker = std::thread::Builder::new().name("record-draft-asr".into()).spawn(move || work(rx, shared)).map_err(|e| e.to_string())?;
         Ok(LiveDraft { tx: Some(tx), text, seen: 0, worker: Some(worker) })
     }
 }
 
+/// Audio blocks the draft may lag behind (device blocks are 10-20 ms: 15-30 s). Beyond that blocks are left out of
+/// the draft only: the WAV and the clean pass have them all.
+const BACKLOG: usize = 1500;
+
 impl records::Draft for LiveDraft {
     fn push(&mut self, x16: &[f32]) -> Option<String> {
-        if let Some(tx) = &self.tx {
-            let _ = tx.send(x16.to_vec());
+        if let Some(tx) = &self.tx
+            && let Err(TrySendError::Disconnected(_)) = tx.try_send(x16.to_vec())
+        {
+            self.tx = None;
         }
         let g = self.text.lock().ok()?;
         if g.0 == self.seen {
@@ -150,5 +158,30 @@ impl records::Draft for LiveDraft {
     fn finish(mut self: Box<Self>) -> String {
         self.tx = None;
         self.worker.take().and_then(|w| w.join().ok()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use records::Draft;
+
+    #[test]
+    fn draft_backlog_is_bounded_and_push_never_waits() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let d = LiveDraft::spawn(move |rx, _| {
+            let _ = wait.recv(); // a draft far behind the recording
+            rx.iter().count().to_string()
+        })
+        .unwrap();
+        let mut d: Box<dyn Draft> = Box::new(d);
+        let t = std::time::Instant::now();
+        for _ in 0..BACKLOG * 3 {
+            d.push(&[0.0; 320]);
+        }
+        assert!(t.elapsed() < std::time::Duration::from_secs(2), "push waited for the draft");
+        go.send(()).unwrap();
+        let queued: usize = d.finish().parse().unwrap();
+        assert!(queued <= BACKLOG, "{queued} blocks kept in memory");
     }
 }
