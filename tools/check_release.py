@@ -153,6 +153,12 @@ def steps(feed: Path, root: Path, env: dict):
     check(s.get("overlay_size") == 140 and s.get("trigger") == "key:135", "settings kept through a reinstall")
 
     check(uninstall_entry(), "listed in the installed programs")
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as k:
+            publisher = winreg.QueryValueEx(k, "Publisher")[0]
+    except FileNotFoundError:
+        publisher = None
+    check(publisher == "Web Revizor", f"published by Web Revizor ({publisher!r})")
     subprocess.run([str(root / "Update.exe"), "--silent", "uninstall"], env=env, timeout=120)
     check(bool(until(lambda: not (root / "current").exists(), 30)), "uninstalling removes the program")
     check(not uninstall_entry(), "and its entry in the installed programs")

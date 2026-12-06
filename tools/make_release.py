@@ -24,13 +24,14 @@ from make_portable import ROOT, version  # noqa: E402
 
 APP_ID = "movo"
 TITLE = "Movo"
+PUBLISHER = "Web Revizor"  # the publisher Windows shows in Installed apps
 ICON = ROOT / "crates" / "app" / "icons" / "app.ico"
 
 
 def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None:
     cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes",
            "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "movo.exe",
-           "--packTitle", TITLE, "--icon", ICON, "--outputDir", out,
+           "--packTitle", TITLE, "--packAuthors", PUBLISHER, "--icon", ICON, "--outputDir", out,
            "--shortcuts", "StartMenuRoot" if shortcuts else ""]
     env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
     print("$", " ".join(map(str, cmd)), flush=True)

@@ -110,6 +110,8 @@ Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores),
 
 ## Credits and license
 
+Copyright © 2026 Vitalii Nykyforenko, [Web Revizor](https://github.com/web-revizor).
+
 Movo is free software under the GNU GPL v3 or later (see [LICENSE](LICENSE)), the same as the engine it builds on.
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) by dkaraush (GPL-3.0): the recognizer and its models, trained on YODAS v3 (CC BY 3.0).

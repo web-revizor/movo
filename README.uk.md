@@ -110,6 +110,8 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 
 ## Подяки й ліцензія
 
+Copyright © 2026 Vitalii Nykyforenko, [Web Revizor](https://github.com/web-revizor).
+
 Movo — вільне програмне забезпечення за ліцензією GNU GPL v3 або новішою (див. [LICENSE](LICENSE)), як і рушій, на якому воно побудоване.
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) від dkaraush (GPL-3.0): розпізнавач і його моделі, навчені на YODAS v3 (CC BY 3.0).
