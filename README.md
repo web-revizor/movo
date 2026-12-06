@@ -26,7 +26,7 @@ Windows 10 or 11, 64-bit. [All releases](../../releases)
 
 </div>
 
-Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with [tinyasr](https://github.com/dkaraush/tinyasr), the speech model Telegram ships in its Android app.
+Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with the [tinyasr](https://github.com/dkaraush/tinyasr) speech model.
 
 <div align="center">
 

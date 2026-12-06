@@ -4,10 +4,10 @@
 //!             [--mode file|live] [--lang uk|uk,ru|...] [--beam 4] [--threads N]
 //!
 //! --lang: one fixes the language; several (comma-separated): each full-context pass runs in each and keeps the
-//! transcript the model is surest of, as the Telegram app does with the user's languages.
+//! transcript the model is surest of.
 //!
 //! --mode file (default): tinyasr's Transcription (full-context pass over pieces of at most 20 s); live: a Session fed
-//! 320 ms pieces as from a microphone (streaming pass plus re-decodes of the open sentence), as the Telegram app dictates.
+//! 320 ms pieces as from a microphone (streaming pass plus re-decodes of the open sentence).
 //! --vad earshot: earshot VAD (file mode: speech marks, live: the session's VAD); none: all audio counts as speech.
 //! Default: earshot.
 
