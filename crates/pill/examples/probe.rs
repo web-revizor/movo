@@ -159,7 +159,7 @@ fn main() {
     };
     let shown_on = Rc::new(Cell::new(cursor_screen()));
     let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
-    let words = "Спочатку вони додали просто перемикач у самій програмі щоб можна було обрати ліміт токенів і ще трохи слів щоб текст перейшов на четвертий рядок і прокрутився вгору".split(' ').collect::<Vec<_>>();
+    let words = "Нову версію вже встановлено, налаштування збережено, а зауваження з минулої зустрічі виправлено. Завтра покажу результат команді".split(' ').collect::<Vec<_>>();
     let step = Rc::new(Cell::new(0usize));
     let cpu_mark = Rc::new(Cell::new(0.0f64));
     let timer = slint::Timer::default();

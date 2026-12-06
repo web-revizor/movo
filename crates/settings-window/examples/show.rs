@@ -16,11 +16,13 @@ use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 
 fn sample() -> Form {
+    let cap = |s: &str| s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect::<String>();
+    let (uk, en) = (texts::tr("українська"), texts::tr("англійська"));
     Form {
         trigger: "mouse:x2".into(),
         trigger_label: texts::tr("Бокова кнопка миші X2 (Вперед)").into(),
         esc_cancels: true,
-        langs: vec!["Українська".into(), "Англійська".into(), "Українська й англійська".into()],
+        langs: vec![cap(uk).into(), cap(en).into(), cap(&texts::trf("{} й {}", &[&uk, &en])).into()],
         lang: 0,
         trailing_space: true,
         paragraphs: false,
