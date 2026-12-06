@@ -5,6 +5,14 @@ pub mod beep;
 pub mod device;
 pub mod feed;
 pub mod mic;
+pub mod process;
 
 pub use feed::{Feed, Msg};
 pub use mic::Mic;
+pub use process::{ProcessStream, open_process_loopback, process_loopback_supported};
+
+/// Either kind of open capture, for holders that record the whole output or one program; closed when dropped.
+pub enum Capture {
+    Device(device::Stream),
+    Process(ProcessStream),
+}
