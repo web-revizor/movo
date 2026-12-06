@@ -17,6 +17,11 @@
 //!   place, clicks through outside its stop button, a posted click reaches the conversation stop (not the dictation
 //!   one), hidden after `conversation_end`, a dictation replacing it takes the dictation size; saves conv-dark.rgba
 //!   and conv-light.rgba there.
+//!   --offer <folder>: the call prompt, run with MOVO_QUIET_WINDOWS=1 (the card stays off every screen): shown, styles,
+//!   size, button hit areas, posted clicks on Записати / Не зараз / the text give true / false / nothing, a prompt
+//!   shown again restarts its 15 s and its timeout answers false once, `offer_end` answers nothing, a dictation
+//!   starting meanwhile keeps both (the pill shows at its place for a moment, the card moves past it), the focus never
+//!   comes to us; saves offer-dark.rgba, offer-light.rgba and offer-ring.rgba (a third of the time gone) there. About 30 s.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -296,6 +301,172 @@ fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32
     pill::run(|| {}).unwrap();
 }
 
+fn offer_hwnd() -> HWND {
+    // SAFETY: plain query.
+    unsafe { FindWindowW(None, w!("movo-offer")) }.unwrap_or_default()
+}
+
+fn window_rect(h: HWND) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: plain query on our own window.
+    let _ = unsafe { GetWindowRect(h, &mut r) };
+    r
+}
+
+/// A click posted to the card at (`x`, `y`) in logical client coordinates.
+fn click_at(h: HWND, scale: f32, x: f32, y: f32) {
+    let lp = LPARAM((((y * scale) as isize) << 16) | ((x * scale) as isize & 0xffff));
+    // SAFETY: messages to our own window.
+    unsafe {
+        let _ = PostMessageW(Some(h), WM_MOUSEMOVE, WPARAM(0), lp);
+        let _ = PostMessageW(Some(h), WM_LBUTTONDOWN, WPARAM(1), lp);
+        let _ = PostMessageW(Some(h), WM_LBUTTONUP, WPARAM(0), lp);
+    }
+}
+
+/// The call prompt with its checks.
+fn offer_states(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf) {
+    use pill::offer;
+    let answers = Rc::new(RefCell::new(Vec::<bool>::new()));
+    let a2 = answers.clone();
+    pill::Pill::on_offer(move |yes| a2.borrow_mut().push(yes));
+    p.solid(true);
+    let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
+    let shown_on = Rc::new(Cell::new(cursor_screen()));
+    let step = Rc::new(Cell::new(0usize));
+    let timer = slint::Timer::default();
+    let pr0 = probe.clone();
+    // the timeout case: the prompt is shown at T0 and again at T1; it must answer false 15 s after T1, once
+    const T0: usize = 50;
+    const T1: usize = 80;
+    const END: usize = T1 + 150;
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let i = step.get();
+        step.set(i + 1);
+        let mut pr = pr0.borrow_mut();
+        let h = offer_hwnd();
+        if focus_is_ours() && !pr.fails.iter().any(|f| f.starts_with("focus")) {
+            pr.check(false, "focus never comes to the prompt");
+        }
+        let scale = (window_rect(h).right - window_rect(h).left) as f32 / offer::W;
+        let center = |r: offer::Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let got = |pr: &mut Probe, want: &[bool], what: &str| {
+            let a = answers.borrow().clone();
+            pr.check(a == want, &format!("{what} (answers {a:?}, want {want:?})"));
+        };
+        let shot = |name: &str| {
+            if let Some((w, h, px)) = offer::snapshot() {
+                let mut b = w.to_le_bytes().to_vec();
+                b.extend(h.to_le_bytes());
+                b.extend(px);
+                let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
+            }
+        };
+        match i {
+            2 => p.configure(pill::Look { theme: "dark".into(), ..look.clone() }),
+            3 => {
+                pr.check(!visible(h), "hidden before any call");
+                shown_on.set(cursor_screen());
+                p.offer("Telegram");
+            }
+            8 => {
+                let mut a = 0u32;
+                // SAFETY: plain queries on our own window.
+                let ex = unsafe {
+                    let _ = GetWindowDisplayAffinity(h, &mut a);
+                    GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
+                };
+                pr.check(visible(h), "shown without the pill");
+                pr.check(!visible(pill_hwnd()), "the pill stays hidden");
+                pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
+                let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
+                pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
+                pr.check(ex & WS_EX_TRANSPARENT.0 != 0, "clicks pass through while the cursor is away from the buttons");
+                let (work, dpi) = shown_on.get();
+                let (x, y, w, hh) = offer::place(work, dpi, &look, None);
+                let r = window_rect(h);
+                pr.check(
+                    (r.left, r.top) == (x + offer::QUIET_SHIFT, y) && (r.right - r.left - w).abs() <= 2 && (r.bottom - r.top - hh).abs() <= 2,
+                    &format!("placed at the pill's place (off screen for the check) and sized: want {},{y} {w}×{hh}, is {},{} {}×{}", x + offer::QUIET_SHIFT, r.left, r.top, r.right - r.left, r.bottom - r.top),
+                );
+                let b = offer::laid_buttons();
+                let inside = |r: offer::Rect| r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= offer::W && r.y + r.h <= offer::H && r.w >= offer::BUTTON_MIN;
+                pr.check(inside(b.not_now) && inside(b.record) && b.not_now.x + b.not_now.w < b.record.x, &format!("button areas inside the card, Не зараз left of Записати ({b:?})"));
+                let (rx, ry) = center(b.record);
+                let (nx, ny) = center(b.not_now);
+                pr.check(offer::hit(&b, rx, ry) == Some(true) && offer::hit(&b, nx, ny) == Some(false) && offer::hit(&b, 60.0, 20.0).is_none(), "hit areas: Записати, Не зараз, not the text");
+                // clicks on the text and between the buttons answer nothing
+                click_at(h, scale, 60.0, 20.0);
+                click_at(h, scale, b.record.x - offer::BUTTON_GAP / 2.0, ry);
+            }
+            10 => {
+                got(&mut pr, &[], "clicks off the buttons answer nothing");
+                shot("offer-dark");
+                let (rx, ry) = center(offer::laid_buttons().record);
+                click_at(h, scale, rx, ry);
+                click_at(h, scale, rx, ry);
+            }
+            13 => got(&mut pr, &[true], "Записати answers true, once for two clicks"),
+            16 => {
+                pr.check(!visible(h), "hidden after Записати");
+                p.configure(pill::Look { theme: "light".into(), ..look.clone() });
+                p.offer("Microsoft Teams");
+            }
+            22 => {
+                shot("offer-light");
+                let (nx, ny) = center(offer::laid_buttons().not_now);
+                click_at(h, scale, nx, ny);
+            }
+            25 => got(&mut pr, &[true, false], "Не зараз answers false"),
+            28 => {
+                pr.check(!visible(h), "hidden after Не зараз");
+                p.offer("Telegram");
+            }
+            32 => {
+                pr.check(visible(h), "shown again for the next call");
+                p.offer_end();
+            }
+            36 => pr.check(!visible(h), "hidden after offer_end"),
+            T0 => {
+                got(&mut pr, &[true, false], "offer_end answers nothing");
+                p.offer("Zoom");
+            }
+            // a dictation meanwhile: both on screen, the card past the pill
+            60 => {
+                shown_on.set(cursor_screen());
+                p.configure(look.clone());
+                p.recording();
+            }
+            66 => {
+                let (good, how) = placed_as(pill_hwnd(), shown_on.get(), &look);
+                pr.check(visible(pill_hwnd()) && good, &format!("dictation pill unchanged next to the prompt ({how})"));
+                let (o, q) = (window_rect(h), window_rect(pill_hwnd()));
+                let clear = if look.position.starts_with("top") { o.top >= q.bottom } else { o.bottom <= q.top };
+                pr.check(visible(h) && clear, &format!("the prompt stays and moves past the pill (prompt y {}..{}, pill y {}..{})", o.top, o.bottom, q.top, q.bottom));
+                p.cancelled();
+            }
+            T1 => {
+                got(&mut pr, &[true, false], "no answer while the prompt waits");
+                p.offer("Zoom");
+            }
+            n if n == T1 + 50 => shot("offer-ring"),
+            n if n == END - 5 => got(&mut pr, &[true, false], "shown again: its 15 s start over"),
+            n if n == END + 5 => got(&mut pr, &[true, false, false], "the timeout answers false"),
+            n if n == END + 12 => {
+                got(&mut pr, &[true, false, false], "the timeout answers once");
+                pr.check(!visible(h), "hidden after the timeout");
+                if !pr.fails.iter().any(|f| f.starts_with("focus")) {
+                    println!("PASS focus never comes to the prompt");
+                }
+                println!("{}", if pr.fails.is_empty() { "all passed".to_string() } else { format!("FAILED: {:?}", pr.fails) });
+                std::process::exit(if pr.fails.is_empty() { 0 } else { 1 });
+            }
+            _ => {}
+        }
+    });
+    pill::run(|| {}).unwrap();
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -306,6 +477,9 @@ fn main() {
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let look = pill::Look { size, ..pill::Look::default() };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--offer").nth(1) {
+        return offer_states(p, look, dir.into());
+    }
     if let Some(dir) = std::env::args().skip_while(|a| a != "--conversation").nth(1) {
         return conversation_states(p, look, stops, dir.into());
     }

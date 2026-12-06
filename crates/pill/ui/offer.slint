@@ -1,0 +1,145 @@
+// The call prompt: «{app} почав дзвінок / Записати розмову?», a countdown ring and two buttons. Every place and value
+// is computed by the program (crates/pill/src/offer.rs); this file only draws it. Logical pixels.
+
+export component OfferWindow inherits Window {
+    title: "movo-offer";
+    no-frame: true;
+    width: root.win-w;
+    height: root.win-h;
+    background: root.bg;
+    default-font-family: "Segoe UI";
+
+    in property <length> win-w: 320px;
+    in property <length> win-h: 102px;
+    in property <color> bg;
+    in property <color> text-color;
+    in property <color> muted;
+    in property <color> ghost-hover;
+    in property <color> record-color: #e24b4a;
+    in property <color> record-hover: #ea6665;
+    in property <color> ring-track;
+    in property <color> ring-color;
+
+    in property <string> title-text;
+    in property <string> question;
+    in property <string> not-now;
+    in property <string> record;
+    // the turning arc of the time left (SVG path in a ring-size box)
+    in property <string> ring-arc;
+
+    in property <length> pad-x;
+    in property <length> pad-y;
+    in property <length> title-h;
+    in property <length> question-h;
+    in property <length> ring-size;
+    in property <length> title-w;
+    in property <length> buttons-y;
+    in property <length> button-h;
+    in property <length> not-now-x;
+    in property <length> not-now-w;
+    in property <length> record-x;
+    in property <length> record-w;
+    in property <length> title-px;
+    in property <length> question-px;
+    in property <length> button-px;
+
+    callback answered(bool);
+
+    // measures the buttons' labels for the program's layout
+    in property <string> measure-text;
+    out property <length> measured: measure-t.preferred-width;
+    out property <length> measured-bold: measure-b.preferred-width;
+    measure-t := Text { visible: false; text: root.measure-text; font-size: root.button-px; }
+    measure-b := Text { visible: false; text: root.measure-text; font-size: root.button-px; font-weight: 600; }
+
+    Text {
+        x: root.pad-x;
+        y: root.pad-y;
+        width: root.title-w;
+        height: root.title-h;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.title-text;
+        color: root.text-color;
+        font-size: root.title-px;
+        font-weight: 600;
+    }
+    Text {
+        x: root.pad-x;
+        y: root.pad-y + root.title-h;
+        width: root.title-w;
+        height: root.question-h;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.question;
+        color: root.muted;
+        font-size: root.question-px;
+    }
+
+    Rectangle {
+        x: root.width - root.pad-x - root.ring-size;
+        y: root.pad-y + (root.title-h - root.ring-size) / 2;
+        width: root.ring-size;
+        height: root.ring-size;
+        Rectangle {
+            x: 1px; y: 1px;
+            width: root.ring-size - 2px; height: self.width;
+            border-radius: self.width / 2;
+            border-width: 2px;
+            border-color: root.ring-track;
+        }
+        Path {
+            width: root.ring-size;
+            height: root.ring-size;
+            viewbox-width: root.ring-size / 1px;
+            viewbox-height: root.ring-size / 1px;
+            commands: root.ring-arc;
+            stroke: root.ring-color;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
+    }
+
+    Rectangle {
+        x: root.not-now-x;
+        y: root.buttons-y;
+        width: root.not-now-w;
+        height: root.button-h;
+        border-radius: 6px;
+        background: not-now-ta.pressed ? root.ghost-hover.with-alpha(0.7) : not-now-ta.has-hover ? root.ghost-hover : transparent;
+        animate background { duration: 120ms; }
+        Text {
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.not-now;
+            color: root.text-color;
+            font-size: root.button-px;
+        }
+        not-now-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.answered(false); }
+        }
+    }
+
+    Rectangle {
+        x: root.record-x;
+        y: root.buttons-y;
+        width: root.record-w;
+        height: root.button-h;
+        border-radius: 6px;
+        background: record-ta.pressed ? root.record-color.darker(0.1) : record-ta.has-hover ? root.record-hover : root.record-color;
+        animate background { duration: 120ms; }
+        Text {
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.record;
+            color: #ffffff;
+            font-size: root.button-px;
+            font-weight: 600;
+        }
+        record-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.answered(true); }
+        }
+    }
+}

@@ -1,9 +1,10 @@
 //! The recording pill window: always on top, never takes the focus, lets clicks through except on its stop and cancel
 //! buttons, left out of screen capture, on the screen with the cursor. Two looks: dictation, and a conversation being
-//! recorded (`PillHandle::conversation`). `Pill::start` runs on the UI thread (Slint's);
-//! `PillHandle` works from any thread.
+//! recorded (`PillHandle::conversation`). The call prompt (`PillHandle::offer`) is a window of its own, `offer.rs`.
+//! `Pill::start` runs on the UI thread (Slint's); `PillHandle` works from any thread.
 
 pub mod glass;
+pub mod offer;
 pub mod scene;
 pub mod talk;
 pub mod theme;
@@ -42,7 +43,7 @@ pub fn select_backend() -> Result<(), String> {
     slint::BackendSelector::new()
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(|a| {
-            if a.title != TITLE {
+            if a.title != TITLE && a.title != offer::TITLE {
                 // checks (tools/check_app.py) open every window without taking the focus, off the screen
                 if std::env::var_os(QUIET_WINDOWS).is_some() {
                     return a.with_active(false).with_position(winit::dpi::PhysicalPosition::new(-32000, -32000));
@@ -369,6 +370,19 @@ impl PillHandle {
         });
     }
 
+    /// Shows the call prompt for `app` («{app} почав дзвінок»), or replaces the one on screen and starts its 15 s
+    /// again (still one answer). Shows with or without the pill; `Pill::on_offer` gets the answer.
+    pub fn offer(&self, app: &str) {
+        let (app, t) = (app.to_string(), now());
+        on_ui(move || offer::show(&app, t));
+    }
+
+    /// Hides the call prompt without an answer.
+    pub fn offer_end(&self) {
+        let t = now();
+        on_ui(move || offer::end(t));
+    }
+
     /// Draw without the glass (a plain background) from the next time it appears.
     pub fn solid(&self, on: bool) {
         Self::with(move |p, _| p.solid = on);
@@ -423,6 +437,7 @@ impl Pill {
         ui.set_font_px(scene::FONT_PX);
         ui.set_state_font_px(scene::STATE_FONT_PX);
         ui.show().map_err(|e| format!("pill: {e}"))?;
+        offer::start()?;
         let space = text_width(&ui, "x x") - text_width(&ui, "xx");
         PILL.with(|p| {
             *p.borrow_mut() = Some(PillUi {
@@ -465,6 +480,12 @@ impl Pill {
                 p.ui.on_conversation_stop_clicked(f);
             }
         });
+    }
+
+    /// `f`: the answer to a shown call prompt, once per prompt: true for «Записати», false for «Не зараз» or when
+    /// its 15 s ran out; not called after `PillHandle::offer_end`. UI thread, after `start`; replaces an earlier one.
+    pub fn on_offer(f: impl Fn(bool) + 'static) {
+        offer::set_on_answer(f);
     }
 }
 

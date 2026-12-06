@@ -504,7 +504,7 @@ pub fn clock(s: u64) -> String {
 }
 
 /// An arc around (cx, cy) with radius r, from `start` degrees (counter-clockwise from 3 o'clock) over `extent`.
-fn arc_path(cx: f32, cy: f32, r: f32, start: f64, extent: f64) -> String {
+pub(crate) fn arc_path(cx: f32, cy: f32, r: f32, start: f64, extent: f64) -> String {
     let pt = |deg: f64| {
         let a = deg.to_radians();
         (cx + r * a.cos() as f32, cy - r * a.sin() as f32)
