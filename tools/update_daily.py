@@ -1,8 +1,9 @@
 """Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
 window), waits for it to end, copies the exe over, starts it again.
 
-python tools/update_daily.py [--exe target/release/tinyasr-ptt.exe] [--dest dist/tinyasr-ptt-2.0.0-dev]
+python tools/update_daily.py [--exe target/release/tinyasr-ptt.exe] [--dest <folder>]
 
+The daily copy is the one installed by Setup.exe (%LocalAppData%\tinyasr-ptt\current; --dest names another).
 Touches only the daily copy's exe, and adds the paragraph model (models/tinypar.tpar) when it is missing (settings
 and other models stay); stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
@@ -12,6 +13,7 @@ import argparse
 import ctypes
 import ctypes.wintypes as wt
 import gzip
+import os
 import shutil
 import subprocess
 import sys
@@ -53,7 +55,7 @@ def daily_trays(app: Path) -> list[tuple[int, int]]:
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "tinyasr-ptt.exe")
-    a.add_argument("--dest", type=Path, default=ROOT / "dist" / "tinyasr-ptt-2.0.0-dev")
+    a.add_argument("--dest", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "tinyasr-ptt" / "current")
     args = a.parse_args()
     app = args.dest / "tinyasr-ptt.exe"
     for hwnd, pid in daily_trays(app):
