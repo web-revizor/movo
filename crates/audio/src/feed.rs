@@ -5,8 +5,11 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
 
 pub const PREROLL_S: f32 = 0.5;
+/// No block for this long reads as silence (a loopback sends nothing while the PC is quiet).
+const LEVEL_HOLD: Duration = Duration::from_millis(300);
 
 #[derive(Debug, PartialEq)]
 pub enum Msg {
@@ -22,6 +25,7 @@ struct Inner {
     pre_len: usize,
     tx: Option<Sender<Msg>>,
     level: f32,
+    level_at: Option<Instant>,
     lost: bool,
 }
 
@@ -46,6 +50,7 @@ impl Feed {
             let rms = if x.is_empty() { 0.0 } else { (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt() };
             let _ = tx.send(Msg::Audio(x.to_vec()));
             g.level = rms;
+            g.level_at = Some(Instant::now());
             return;
         }
         let max = (PREROLL_S * g.rate as f32) as usize;
@@ -89,9 +94,9 @@ impl Feed {
         }
     }
 
-    /// RMS of the last block during a recording, 0 otherwise (for the level bars).
+    /// RMS of the last block during a recording, 0 otherwise or when no block came lately (for the level bars).
     pub fn level(&self) -> f32 {
-        self.0.lock().map_or(0.0, |g| g.level)
+        self.0.lock().map_or(0.0, |g| if g.level_at.is_some_and(|t| t.elapsed() <= LEVEL_HOLD) { g.level } else { 0.0 })
     }
 
     /// The stream was lost and must be reopened before the next recording.
@@ -181,5 +186,17 @@ mod tests {
         f.clear_preroll();
         let (_r, rx) = f.begin();
         assert_eq!(all(&rx), vec![]);
+    }
+
+    #[test]
+    fn level_falls_to_zero_when_blocks_stop_coming() {
+        // a loopback sends nothing while the PC is silent
+        let f = Feed::default();
+        f.reset(1000);
+        let (_r, _rx) = f.begin();
+        f.audio(&[0.5; 100]);
+        assert!(f.level() > 0.4);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        assert_eq!(f.level(), 0.0);
     }
 }
