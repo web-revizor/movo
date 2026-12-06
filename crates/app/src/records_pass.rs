@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-use engine::{Models, Options, Pipeline};
+use engine::{AutoGain, Models, Options, Pipeline};
 
 use crate::settings::Settings;
 
@@ -92,6 +92,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), Str
     let o = records::PassOptions {
         speakers,
         keep_audio: s.records_keep_audio,
+        gain: s.auto_gain,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };
     let r = FileMode { m: &m, langs: langs(&s.lang), beam: s.beam };
@@ -112,17 +113,18 @@ impl LiveDraft {
     pub fn start(s: &Settings, model: &Path, threads: usize, wall_clock: bool) -> Result<LiveDraft, String> {
         let m = load(model, threads.max(1))?;
         let (lang, beam) = (s.lang.clone(), s.beam);
+        let mut gain = s.auto_gain.then(AutoGain::default);
         Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock })?;
         LiveDraft::spawn(move |rx, shared| {
             let Ok(mut p) = Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock }) else { return String::new() };
             for x in rx {
-                if let Some(u) = p.push(&x, None)
+                if let Some(u) = p.push(&x, gain.as_mut())
                     && let Ok(mut g) = shared.lock()
                 {
                     *g = (g.0 + 1, u.text);
                 }
             }
-            p.finish(None)
+            p.finish(gain.as_mut())
         })
     }
 

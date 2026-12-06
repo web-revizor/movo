@@ -19,6 +19,8 @@ pub trait Speakers {
 pub struct PassOptions {
     pub speakers: bool,
     pub keep_audio: bool,
+    /// quiet streams raised before recognition, as dictation's auto gain does
+    pub gain: bool,
     pub title: String,
 }
 
@@ -133,6 +135,15 @@ pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
 
 const STREAMS: [&str; 2] = ["me.wav", "them.wav"];
 
+/// A quiet microphone's speech is otherwise not found as speech at all: the stream gets its own auto gain, run over
+/// it in 20 ms chunks as during dictation.
+fn louder(x: &mut [f32]) {
+    let mut g = engine::AutoGain::default();
+    for c in x.chunks_mut(320) {
+        g.process(c);
+    }
+}
+
 fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
     let stream = |name: &str| -> Result<Vec<f32>, String> {
         let p = rec.dir.join(name);
@@ -142,7 +153,11 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         repair_header(&p)?;
         read(&p)
     };
-    let (me, them) = (stream(STREAMS[0])?, stream(STREAMS[1])?);
+    let (mut me, mut them) = (stream(STREAMS[0])?, stream(STREAMS[1])?);
+    if o.gain {
+        louder(&mut me);
+        louder(&mut them);
+    }
     let lines = lines(&me, &them, r, if o.speakers { s } else { None })?;
     write_atomic(&rec.dir.join("record.md"), to_markdown(&o.title, &lines).as_bytes())?;
     if !o.keep_audio {
@@ -339,7 +354,44 @@ mod tests {
     }
 
     fn opts(keep_audio: bool) -> PassOptions {
-        PassOptions { speakers: true, keep_audio, title: "T".into() }
+        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into() }
+    }
+
+    /// The RMS of the stream the pass hands to the speaker model.
+    struct Level(std::cell::Cell<f32>);
+    impl Speakers for Level {
+        fn turns(&self, audio: &[f32]) -> Result<Vec<Turn>, String> {
+            self.0.set((audio.iter().map(|v| v * v).sum::<f32>() / audio.len() as f32).sqrt());
+            Ok(vec![])
+        }
+    }
+
+    #[test]
+    fn a_quiet_stream_is_raised_as_dictation_raises_it() {
+        // a voice 50 dB under full scale (a quiet microphone): too quiet to be found as speech unless raised
+        let amp = 10f32.powf(-50.0 / 20.0);
+        let tone: Vec<f32> = (0..3 * 16000).map(|i| amp * (std::f32::consts::TAU * 300.0 * i as f32 / 16000.0).sin()).collect();
+        let raw = amp / 2f32.sqrt();
+        let root = temp_root("gain");
+        for gain in [true, false] {
+            let rec = crate::folder::create(&root, std::time::SystemTime::now()).unwrap();
+            for name in ["me.wav", "them.wav"] {
+                let mut w = crate::WavWriter::create(&rec.dir.join(name)).unwrap();
+                w.write(&tone).unwrap();
+                w.finish().unwrap();
+            }
+            let mut rec = rec;
+            let heard = Level(std::cell::Cell::new(0.0));
+            run(&mut rec, &Fake, Some(&heard), &PassOptions { gain, ..opts(false) }).unwrap();
+            let db = 20.0 * (heard.0.get() / raw).log10();
+            if gain {
+                assert!(db > 20.0, "raised by {db:.1} dB");
+            } else {
+                assert!(db.abs() < 0.5, "left as recorded: {db:.1} dB");
+            }
+            std::fs::remove_dir_all(&rec.dir).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
