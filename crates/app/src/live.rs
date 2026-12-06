@@ -275,7 +275,7 @@ fn control(
     let rec = Recognizer::start(
         &model,
         &model.with_file_name(PARAGRAPH_MODEL),
-        s.threads,
+        s.cpu_threads(),
         &s.langs(),
         Box::new(move |sure, draft| {
             if let Some(p) = &p2 {
@@ -712,7 +712,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if relabel {
                     // the window's own texts follow by themselves; the lists the program made are made again
                     let (f, _) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
-                    pill::on_ui(move || settings_window::language_changed(f.langs, f.devices));
+                    pill::on_ui(move || settings_window::language_changed(f));
                 }
             }
         }

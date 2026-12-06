@@ -125,7 +125,7 @@ impl Active {
             m.source = source.into();
             m.app = app.map(|a| a.name.clone());
         })?;
-        let half = (s.threads / 2).max(1);
+        let half = (s.cpu_threads() / 2).max(1);
         let (d1, d2) = (LiveDraft::start(s, model, half, true)?, LiveDraft::start(s, model, half, true)?);
         let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
         let t0 = Instant::now();

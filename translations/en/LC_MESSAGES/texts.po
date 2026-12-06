@@ -117,6 +117,18 @@ msgstr "German"
 msgid "{} й {}"
 msgstr "{} and {}"
 
+msgid "Авто"
+msgstr "Auto"
+
+msgid "Швидше"
+msgstr "Faster"
+
+msgid "Звичайно"
+msgstr "Usual"
+
+msgid "Точніше"
+msgstr "More accurate"
+
 # button names
 msgid "Середня кнопка миші"
 msgstr "Middle mouse button"

@@ -143,6 +143,21 @@ msgstr "Save as…"
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
 
+msgid "Швидкодія"
+msgstr "Performance"
+
+msgid "Ядра процесора"
+msgstr "Processor cores"
+
+msgid "Більше — швидше, але іншим програмам лишається менше"
+msgstr "More is faster, but leaves less for other programs"
+
+msgid "Розпізнавання"
+msgstr "Recognition"
+
+msgid "Точніше — трохи довше чекати на текст"
+msgstr "More accurate takes a little longer to get the text"
+
 msgid "Видаляти записи разом із програмою"
 msgstr "Delete the recordings along with the program"
 

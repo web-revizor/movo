@@ -49,6 +49,12 @@ pub struct Form {
     /// «Зберегти як…»: 0 Markdown, 1 plain text
     pub records_format: usize,
     pub records_delete_on_uninstall: bool,
+    /// recognition threads: «Авто», then the numbers
+    pub threads_list: Vec<String>,
+    pub threads: usize,
+    /// faster, usual, more accurate
+    pub speeds: Vec<String>,
+    pub speed: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -318,14 +324,19 @@ fn select_language() {
     let _ = slint::select_bundled_translation(texts::slint_code(texts::current()));
 }
 
-/// The program's language changed: the window's texts follow, `langs` and `devices` are the lists in it.
-pub fn language_changed(langs: Vec<String>, devices: Vec<String>) {
+/// The program's language changed: the window's texts follow; the lists the program made are taken from `f`, made
+/// again in the new language (the choices in the window stay).
+pub fn language_changed(f: Form) {
     select_language();
     with(|o| {
-        o.ui.set_langs(strings(&langs));
-        o.ui.set_devices(strings(&devices));
-        o.form.langs = langs;
-        o.form.devices = devices;
+        o.ui.set_langs(strings(&f.langs));
+        o.ui.set_devices(strings(&f.devices));
+        o.ui.set_threads_list(strings(&f.threads_list));
+        o.ui.set_speeds(strings(&f.speeds));
+        o.form.langs = f.langs;
+        o.form.devices = f.devices;
+        o.form.threads_list = f.threads_list;
+        o.form.speeds = f.speeds;
     });
 }
 
@@ -596,6 +607,10 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_records_keep_audio(f.records_keep_audio);
     ui.set_records_format(f.records_format as i32);
     ui.set_records_delete_on_uninstall(f.records_delete_on_uninstall);
+    ui.set_threads_list(strings(&f.threads_list));
+    ui.set_threads(f.threads as i32);
+    ui.set_speeds(strings(&f.speeds));
+    ui.set_speed(f.speed as i32);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
@@ -630,6 +645,10 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         records_keep_audio: ui.get_records_keep_audio(),
         records_format: ui.get_records_format().max(0) as usize,
         records_delete_on_uninstall: ui.get_records_delete_on_uninstall(),
+        threads_list: f.threads_list.clone(),
+        threads: ui.get_threads().max(0) as usize,
+        speeds: f.speeds.clone(),
+        speed: ui.get_speed().max(0) as usize,
         screen_w: f.screen_w,
         screen_h: f.screen_h,
     }

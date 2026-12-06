@@ -570,6 +570,10 @@ export component SettingsWindow inherits Window {
     in-out property <bool> autostart;
     // the program's language: 0 as Windows, 1 Ukrainian, 2 English
     in-out property <int> ui-lang;
+    in property <[string]> threads-list;
+    in-out property <int> threads;
+    in property <[string]> speeds;
+    in-out property <int> speed;
     // the work area of the screen the pill shows on, logical pixels
     in property <float> screen-w: 1920;
     in property <float> screen-h: 1040;
@@ -1219,6 +1223,34 @@ export component SettingsWindow inherits Window {
                                 Switch {
                                     checked <=> root.autostart;
                                     toggled => { root.changed = true; }
+                                }
+                            }
+                        }
+                        Text {
+                            text: @tr("Швидкодія");
+                            font-size: 12px;
+                            color: Palette.foreground.with-alpha(0.65);
+                        }
+                        Card {
+                            Row {
+                                title: @tr("Ядра процесора");
+                                note: @tr("Більше — швидше, але іншим програмам лишається менше");
+                                ComboBox {
+                                    width: 230px;
+                                    model: root.threads-list;
+                                    current-index <=> root.threads;
+                                    selected => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: @tr("Розпізнавання");
+                                note: @tr("Точніше — трохи довше чекати на текст");
+                                ComboBox {
+                                    width: 230px;
+                                    model: root.speeds;
+                                    current-index <=> root.speed;
+                                    selected => { root.changed = true; }
                                 }
                             }
                         }

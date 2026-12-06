@@ -102,7 +102,7 @@ fn open(dir: &Path) -> Result<records::Record, String> {
 }
 
 fn drafts(a: &Args, wall_clock: bool) -> Result<(LiveDraft, LiveDraft), String> {
-    let half = (a.s.threads / 2).max(1);
+    let half = (a.s.cpu_threads() / 2).max(1);
     Ok((LiveDraft::start(&a.s, &a.paths.model, half, wall_clock)?, LiveDraft::start(&a.s, &a.paths.model, half, wall_clock)?))
 }
 

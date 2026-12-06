@@ -78,11 +78,11 @@ fn seconds(p: &Path) -> f64 {
 /// The clean pass of a stopped (or interrupted) record with the settings' language, beam, threads, speakers and
 /// keep-audio choice.
 pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), String> {
-    let m = load(&p.model, s.threads)?;
+    let m = load(&p.model, s.cpu_threads())?;
     // without the speaker models the other side is one «Вони»
     let speakers = s.records_speakers && p.seg.is_file() && p.emb.is_file();
     let voices = if speakers {
-        let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.threads };
+        let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads() };
         Some(Voices(diarize::Diarizer::new(&c)?))
     } else {
         None

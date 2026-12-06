@@ -34,7 +34,7 @@ fn parse(args: &[String], s: &Settings, dir: &std::path::Path) -> Result<WavArgs
         model,
         lang: s.lang.clone(),
         beam: s.beam,
-        threads: s.threads,
+        threads: s.cpu_threads(),
         paragraphs: s.paragraphs,
     };
     let mut it = args.iter();

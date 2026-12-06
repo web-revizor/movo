@@ -100,6 +100,10 @@ fn sample() -> Form {
         records_keep_audio: false,
         records_format: 0,
         records_delete_on_uninstall: false,
+        threads_list: ["Авто", "1", "2", "3", "4", "5", "6", "7", "8"].map(String::from).to_vec(),
+        threads: 4,
+        speeds: ["Швидше", "Звичайно", "Точніше"].map(String::from).to_vec(),
+        speed: 1,
     }
 }
 
@@ -302,6 +306,8 @@ fn main() {
         }
     };
     let step = Rc::new(RefCell::new(0));
+    // ticks a step waited for its condition (at most 20, 6 s; then it goes on and its checks fail)
+    let waited = std::cell::Cell::new(0);
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(300), move || {
         let i = *step.borrow();
@@ -343,7 +349,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0 && !f.records_delete_on_uninstall), "the records settings come back as given");
+                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
@@ -362,11 +368,18 @@ fn main() {
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(english).into())), "the window's texts are in the chosen language");
                 // the language changed while the window is open
                 texts::set(if english { texts::Lang::Uk } else { texts::Lang::En });
-                settings_window::language_changed(vec!["L".into()], vec!["D".into()]);
+                settings_window::language_changed(Form {
+                    langs: vec!["L".into()],
+                    devices: vec!["D".into()],
+                    threads_list: vec!["T".into()],
+                    speeds: vec!["S".into()],
+                    ..sample()
+                });
             }
             12 => {
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(!english).into())), "a new language shows at once in the open window");
                 ok(w(|ui| ui.get_langs().row_count() == 1 && ui.get_devices().row_data(0).is_some_and(|d| d == "D")) == Some(true), "and its lists are made again");
+                ok(w(|ui| ui.get_threads_list().row_data(0).is_some_and(|t| t == "T") && ui.get_speeds().row_data(0).is_some_and(|s| s == "S")) == Some(true), "the speed lists too");
                 settings_window::close();
                 texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
                 settings_window::open(sample(), record_hooks(asked.clone()), false).unwrap();
@@ -440,10 +453,17 @@ fn main() {
                 ok(w(|ui| ui.get_record_lines().row_count() == 30 && ui.get_record_at_bottom() && ui.get_record_scroll() < 0.0) == Some(true), "the whole text was in view: a refresh follows its end");
                 w(|ui| {
                     ui.set_record_scroll(-120.0);
+                    ui.set_record_edit_text("".into());
                     ui.set_record_editing("speaker:2".into());
                 });
             }
             21 => {
+                // the field is made (and takes the focus) when the window next updates: typed into only then
+                if w(|ui| ui.get_record_edit_text().is_empty()) != Some(false) && waited.get() < 20 {
+                    waited.set(waited.get() + 1);
+                    *step.borrow_mut() -= 1;
+                    return;
+                }
                 keys(&["Т", "а"]);
                 settings_window::record_page(Some(record_view(34)));
             }

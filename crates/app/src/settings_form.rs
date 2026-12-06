@@ -4,7 +4,7 @@ use input::Trigger;
 use settings_window::Form;
 use texts::{tr, trf};
 
-use crate::settings::{MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
+use crate::settings::{AUTO_THREADS, MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
 const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
@@ -49,6 +49,22 @@ pub struct Lists {
     pub langs: Vec<Vec<String>>,
     /// microphone names, the first one being the Windows default
     pub devices: Vec<Option<String>>,
+    /// `threads` values: AUTO_THREADS, then 1 to the PC's cores
+    pub threads: Vec<usize>,
+    /// `beam` values: faster, usual, more accurate
+    pub beams: Vec<usize>,
+}
+
+const BEAMS: [usize; 3] = [2, 4, 6];
+
+/// The choices with `current` among them: added at the end, labelled by its number, when the file holds another value.
+fn with_current(mut values: Vec<usize>, mut labels: Vec<String>, current: usize) -> (Vec<usize>, Vec<String>, usize) {
+    let i = values.iter().position(|v| *v == current).unwrap_or_else(|| {
+        values.push(current);
+        labels.push(current.to_string());
+        values.len() - 1
+    });
+    (values, labels, i)
 }
 
 /// The form for `s`; `model`: the languages the model knows; `devices`: microphone names now; `autostart`: whether
@@ -69,7 +85,18 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
             devs.len() - 1
         }),
     };
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let (threads, threads_list, thread) = with_current(
+        std::iter::once(AUTO_THREADS).chain(1..=cores).collect(),
+        std::iter::once(tr("Авто").to_string()).chain((1..=cores).map(|n| n.to_string())).collect(),
+        s.threads,
+    );
+    let (beams, speeds, speed) = with_current(BEAMS.to_vec(), vec![tr("Швидше").into(), tr("Звичайно").into(), tr("Точніше").into()], s.beam);
     let f = Form {
+        threads_list,
+        threads: thread,
+        speeds,
+        speed,
         trigger: s.trigger.clone(),
         trigger_label: Trigger::parse(&s.trigger).map(|t| t.describe()).unwrap_or_default(),
         esc_cancels: s.esc_cancels,
@@ -100,7 +127,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
         records_delete_on_uninstall: s.records_delete_on_uninstall,
     };
-    (f, Lists { langs, devices: devs })
+    (f, Lists { langs, devices: devs, threads, beams })
 }
 
 /// `s` changed to what the form holds (the start-with-Windows choice is not a setting: the caller applies it).
@@ -148,6 +175,12 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         s.records_format = r.to_string();
     }
     s.records_delete_on_uninstall = f.records_delete_on_uninstall;
+    if let Some(t) = lists.threads.get(f.threads) {
+        s.threads = *t;
+    }
+    if let Some(b) = lists.beams.get(f.speed) {
+        s.beam = *b;
+    }
 }
 
 #[cfg(test)]
@@ -250,6 +283,32 @@ mod tests {
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_side_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, MARGIN_MAX, 70));
         assert_eq!(back.ui_language, "en");
+    }
+
+    #[test]
+    fn speed_settings_reach_the_settings() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!(f.threads_list.len(), cores + 1, "Авто, then 1 to the PC's cores");
+        assert_eq!(f.threads_list[0], tr("Авто"));
+        assert_eq!((lists.threads[f.threads], lists.beams[f.speed]), (4, 4), "4 threads, the usual speed");
+        assert_eq!(f.speeds, vec![tr("Швидше").to_string(), tr("Звичайно").into(), tr("Точніше").into()]);
+        (f.threads, f.speed) = (0, 0);
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.threads, back.beam), (crate::settings::AUTO_THREADS, 2));
+        f.speed = 2;
+        apply(&f, &lists, &mut back);
+        assert_eq!(back.beam, 6);
+
+        // values written by hand outside the lists stay until changed in the window
+        let odd = settings(|s| (s.threads, s.beam) = (cores + 8, 8));
+        let (f, lists) = form(&odd, &model(), &[], false);
+        assert_eq!((f.threads_list[f.threads].as_str(), f.speeds[f.speed].as_str()), (format!("{}", cores + 8).as_str(), "8"));
+        let mut back = odd.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.threads, back.beam), (cores + 8, 8));
     }
 
     #[test]

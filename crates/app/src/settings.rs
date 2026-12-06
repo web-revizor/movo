@@ -45,6 +45,7 @@ pub struct Settings {
     /// One language ("uk") or several ("uk,ru").
     pub lang: String,
     pub beam: usize,
+    /// `AUTO_THREADS`: chosen from the PC's cores; read through `cpu_threads`.
     pub threads: usize,
     /// None: the Windows default microphone.
     pub input_device: Option<String>,
@@ -185,7 +186,19 @@ pub fn take_over_old(exe_dir: &Path, to: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// `threads` meaning "as many as suit this PC" (`"auto"` in the file).
+pub const AUTO_THREADS: usize = 0;
+
 impl Settings {
+    /// The threads recognition runs on: the chosen number, or for `AUTO_THREADS` half the PC's cores, 2 to 8 (leaves
+    /// room for the programs the user works in).
+    pub fn cpu_threads(&self) -> usize {
+        if self.threads != AUTO_THREADS {
+            return self.threads;
+        }
+        (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).clamp(2, 8)
+    }
+
     /// Reads `path`; a missing file gives the defaults. Returns the problems found, one line each, in the user's words.
     /// A file that is there but cannot be read (another program holds it) is waited for a few seconds; after that it
     /// is an error, never the defaults, which a save would then write over the user's settings.
@@ -230,7 +243,7 @@ impl Settings {
                 ok.then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
             }),
             beam: r.get("beam", d.beam, |v| int_in(v, 1, 16)),
-            threads: r.get("threads", d.threads, |v| int_in(v, 1, 64)),
+            threads: r.get("threads", d.threads, |v| if v.as_str() == Some("auto") { Some(AUTO_THREADS) } else { int_in(v, 1, 64) }),
             input_device: r.get("input_device", d.input_device, |v| match v {
                 Value::Null => Some(None),
                 Value::String(s) if s.is_empty() => Some(None),
@@ -272,7 +285,7 @@ impl Settings {
             ("model", json!(self.model)),
             ("lang", json!(self.lang)),
             ("beam", json!(self.beam)),
-            ("threads", json!(self.threads)),
+            ("threads", if self.threads == AUTO_THREADS { json!("auto") } else { json!(self.threads) }),
             ("input_device", json!(self.input_device)),
             ("min_seconds", json!(self.min_seconds)),
             ("click_seconds", json!(self.click_seconds)),
@@ -456,6 +469,22 @@ mod tests {
         assert_eq!(back.records_format, "txt");
         let (s, bad) = Settings::parse(r#"{"records_format": "docx"}"#);
         assert_eq!((s.records_format.as_str(), bad.len()), ("md", 1));
+    }
+
+    #[test]
+    fn threads_four_by_default_or_auto() {
+        let (s, _) = Settings::parse(OLD);
+        assert_eq!((s.threads, s.cpu_threads()), (4, 4));
+        let (mut s, bad) = Settings::parse(r#"{"threads": "auto"}"#);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(s.threads, AUTO_THREADS);
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        assert_eq!(s.cpu_threads(), (cores / 2).clamp(2, 8), "half the PC's cores, 2 to 8");
+        assert_eq!(serde_json::from_str::<Value>(&s.to_json()).unwrap()["threads"], json!("auto"));
+        s.threads = 6;
+        assert_eq!(serde_json::from_str::<Value>(&s.to_json()).unwrap()["threads"], json!(6));
+        let (s, bad) = Settings::parse(r#"{"threads": "fast"}"#);
+        assert_eq!((s.threads, bad.len()), (4, 1));
     }
 
     #[test]
