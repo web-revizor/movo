@@ -1,5 +1,5 @@
-//! The input stream through cpal (WASAPI shared mode): the named microphone or the system default, every channel mixed
-//! to mono f32, fed into a `Feed`.
+//! Input streams through cpal (WASAPI shared mode): the named microphone or the system default, or the loopback of the
+//! default output device; every channel mixed to mono f32, fed into a `Feed`.
 
 use std::sync::Arc;
 
@@ -37,9 +37,23 @@ fn find(name: Option<&str>) -> Result<Device, String> {
 pub fn open(name: Option<&str>, feed: Arc<Feed>) -> Result<(Stream, Option<String>), String> {
     let dev = find(name)?;
     let cfg = dev.default_input_config().map_err(|e| format!("microphone settings: {e}"))?;
-    let ch = cfg.channels() as usize;
+    let stream = play(&dev, cfg, feed, "microphone")?;
+    Ok((stream, dev.id().ok().map(|i| i.to_string())))
+}
+
+/// What the PC plays on its default output device, recorded (WASAPI loopback); closed when dropped. (stream, rate)
+/// While nothing plays, Windows may deliver no packets at all.
+pub fn open_loopback(feed: Arc<Feed>) -> Result<(Stream, u32), String> {
+    let dev = cpal::default_host().default_output_device().ok_or_else(|| "Windows has no output device".to_string())?;
+    let cfg = dev.default_output_config().map_err(|e| format!("output device settings: {e}"))?;
     let rate = cfg.sample_rate();
-    feed.reset(rate);
+    Ok((play(&dev, cfg, feed, "output device")?, rate))
+}
+
+/// An input stream of `dev` (an output device: loopback), mixed to mono into `feed`, started.
+fn play(dev: &Device, cfg: cpal::SupportedStreamConfig, feed: Arc<Feed>, what: &str) -> Result<Stream, String> {
+    let ch = cfg.channels() as usize;
+    feed.reset(cfg.sample_rate());
     let mut sc = cfg.config();
     sc.buffer_size = cpal::BufferSize::Default;
     let f_err = feed.clone();
@@ -52,11 +66,11 @@ pub fn open(name: Option<&str>, feed: Arc<Feed>) -> Result<(Stream, Option<Strin
         SampleFormat::F32 => dev.build_input_stream::<f32, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v)), on_err, None),
         SampleFormat::I16 => dev.build_input_stream::<i16, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v as f32 / 32_768.0)), on_err, None),
         SampleFormat::I32 => dev.build_input_stream::<i32, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v as f32 / 2_147_483_648.0)), on_err, None),
-        other => return Err(format!("microphone sample format {other:?} is not supported")),
+        other => return Err(format!("{what} sample format {other:?} is not supported")),
     }
-    .map_err(|e| format!("microphone: {e}"))?;
-    stream.play().map_err(|e| format!("microphone: {e}"))?;
-    Ok((stream, dev.id().ok().map(|i| i.to_string())))
+    .map_err(|e| format!("{what}: {e}"))?;
+    stream.play().map_err(|e| format!("{what}: {e}"))?;
+    Ok(stream)
 }
 
 fn mono<T: Copy>(x: &[T], ch: usize, f: impl Fn(T) -> f32) -> Vec<f32> {
@@ -96,5 +110,16 @@ mod live_tests {
         assert!(rate >= 8_000, "rate {rate}");
         assert!(n as f32 > rate as f32 * 0.3, "{n} samples in 0.5 s at {rate} Hz");
         assert!(!list().is_empty());
+    }
+
+    #[test]
+    fn loopback_of_default_output_opens() {
+        let feed = Arc::new(Feed::default());
+        let (stream, rate) = open_loopback(feed.clone()).expect("open the loopback of the default output");
+        let (got, _rx) = feed.begin();
+        feed.end();
+        drop(stream);
+        assert!(rate >= 8_000, "rate {rate}");
+        assert_eq!(got, rate);
     }
 }
