@@ -10,11 +10,14 @@ and writes into DIR:
   cursor.json the pointer per frame in window logical pixels: [{"x", "y", "down"}, ...];
   meta.json   frames, fps, scale, image size, and where the window's client area sits in each image.
 DIR is emptied of earlier NNNN.png first. Raw frames go to a temporary folder and are deleted as they are converted.
+The window's animations run on the real clock while frames follow a 30 fps timer; when the PC is busy the timer falls
+behind, so a run more than --max-late ms behind (default 100) is recorded again, up to --tries times (default 4).
 Needs Pillow.
 """
 import argparse
 import json
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -33,6 +36,8 @@ def main():
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
     p.add_argument("--scale", type=int, default=2)
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
+    p.add_argument("--max-late", type=int, default=100)
+    p.add_argument("--tries", type=int, default=4)
     a = p.parse_args()
     if not a.exe.exists():
         raise SystemExit(f"missing {a.exe}: cargo build --release -p settings-window --example show")
@@ -40,6 +45,17 @@ def main():
     k = a.scale
     template = Image.open(shot).convert("RGB")
     template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
+    for i in range(1, a.tries + 1):
+        late = record(a, template, shot)
+        if late <= a.max_late:
+            return
+        print(f"try {i}: {late} ms behind, more than {a.max_late}" + ("; recording again" if i < a.tries else ""))
+    raise SystemExit(f"every try fell more than {a.max_late} ms behind: run it when the PC is less busy")
+
+
+def record(a, template: Image.Image, shot: Path) -> int:
+    """One run into a.out; returns how far (ms) the frame timer fell behind at most."""
+    k = a.scale
     cx, cy = BORDER * k, TITLE * k
     a.out.mkdir(parents=True, exist_ok=True)
     for f in a.out.glob("[0-9][0-9][0-9][0-9].png"):
@@ -82,6 +98,8 @@ def main():
                 "note": (tmp / "done").read_text().strip()}
         (a.out / "meta.json").write_text(json.dumps(meta, indent=2))
         print(f"{n} frames -> {a.out} ({meta['note']})")
+        found = re.search(r"most behind (\d+) ms", meta["note"])
+        return int(found.group(1)) if found else 0
     finally:
         if proc.poll() is None:
             proc.kill()
