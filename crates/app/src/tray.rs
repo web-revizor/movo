@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -212,10 +212,9 @@ fn show_notice(hwnd: HWND) {
     let Some((title, text)) = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.look.lock().ok().and_then(|mut l| l.notice.take()))) else { return };
     let mut d = data(hwnd);
     d.uFlags = NIF_INFO;
-    // the notice shows the large icon (the small one would be squeezed)
-    let big = load_icon(IDLE_ICO, 64, 64);
-    d.hBalloonIcon = big;
-    d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    // no icon of its own: Windows heads the notice with the program's name and icon, while Windows 11 dropped one
+    // with its own large icon (NIIF_USER | NIIF_LARGE_ICON) without a word
+    d.dwInfoFlags = NIIF_NONE;
     for (dst, c) in d.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
         *dst = c;
     }
@@ -224,8 +223,6 @@ fn show_notice(hwnd: HWND) {
     }
     // SAFETY: a filled NOTIFYICONDATAW for our window.
     let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
-    // SAFETY: the icon we made above; the shell has copied it.
-    let _ = unsafe { DestroyIcon(big) };
 }
 
 fn notify(hwnd: HWND, op: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) -> bool {
