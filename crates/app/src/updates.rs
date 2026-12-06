@@ -2,6 +2,9 @@
 //! once a day, downloaded in the background, then offered in the tray menu; the next start applies a downloaded one
 //! anyway. Copies made otherwise (dev builds, the plain portable folder) never look.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use velopack::sources::{FileSource, GithubSource, HttpSource};
@@ -34,25 +37,59 @@ fn manager() -> Option<UpdateManager> {
     um.ok()
 }
 
-/// Looks for updates in the background; `found` gets one once it is downloaded (then the looking stops).
-pub fn start(found: impl FnOnce(Ready) + Send + 'static) {
-    let Some(um) = manager() else { return };
+/// The looking for updates, turned on and off by the setting; dropped when the program ends.
+pub struct Updates {
+    on: Arc<AtomicBool>,
+    kick: Sender<()>,
+}
+
+impl Updates {
+    /// Turned on, it looks at once (not after the day's wait).
+    pub fn set(&self, on: bool) {
+        if on && !self.on.swap(true, Ordering::SeqCst) {
+            let _ = self.kick.send(());
+        }
+        self.on.store(on, Ordering::SeqCst);
+    }
+}
+
+/// Looks for updates in the background while `on`; `found` gets one once it is downloaded (then the looking stops).
+pub fn start(on: bool, found: impl FnOnce(Ready) + Send + 'static) -> Updates {
+    let (kick, rx) = std::sync::mpsc::channel();
+    let u = Updates { on: Arc::new(AtomicBool::new(on)), kick };
+    let Some(um) = manager() else { return u };
+    let flag = u.on.clone();
     let soon = if std::env::var(SOURCE_ENV).is_ok() { Duration::ZERO } else { FIRST_LOOK };
     let _ = std::thread::Builder::new().name("updates".into()).spawn(move || {
-        // downloaded before and not applied yet
-        if let Some(asset) = um.get_update_pending_restart() {
-            found(Ready { version: asset.Version.clone(), asset });
+        // downloaded before and not applied yet: offered at once
+        let pending = |um: &UpdateManager| um.get_update_pending_restart().map(|asset| Ready { version: asset.Version.clone(), asset });
+        if flag.load(Ordering::SeqCst)
+            && let Some(r) = pending(&um)
+        {
+            found(r);
             return;
         }
-        std::thread::sleep(soon);
-        loop {
-            if let Some(r) = look(&um) {
-                found(r);
-                return;
-            }
-            std::thread::sleep(EVERY);
-        }
+        watch(&flag, &rx, soon, EVERY, || pending(&um).or_else(|| look(&um)), found);
     });
+    u
+}
+
+/// Waits `first`, then `every` between looks, looking only while `on`; a message on `kick` ends a wait early, the
+/// sender gone ends the watch.
+fn watch<R>(on: &AtomicBool, kick: &Receiver<()>, first: Duration, every: Duration, mut look: impl FnMut() -> Option<R>, found: impl FnOnce(R)) {
+    let mut wait = first;
+    loop {
+        if let Err(RecvTimeoutError::Disconnected) = kick.recv_timeout(wait) {
+            return;
+        }
+        wait = every;
+        if on.load(Ordering::SeqCst)
+            && let Some(r) = look()
+        {
+            found(r);
+            return;
+        }
+    }
 }
 
 fn look(um: &UpdateManager) -> Option<Ready> {
@@ -60,6 +97,69 @@ fn look(um: &UpdateManager) -> Option<Ready> {
     um.download_updates(&info, None).ok()?;
     let asset = info.TargetFullRelease.clone();
     Some(Ready { version: asset.Version.clone(), asset })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::{Arc, mpsc};
+
+    const MS: Duration = Duration::from_millis(1);
+
+    /// `watch` on its own thread; the number of looks so far and what `found` got.
+    fn run(on: bool, answer: Option<u32>, first: Duration, every: Duration) -> (Arc<AtomicBool>, mpsc::Sender<()>, Arc<AtomicUsize>, mpsc::Receiver<u32>) {
+        let (flag, (kick, rx), looks, (tx, got)) = (Arc::new(AtomicBool::new(on)), mpsc::channel(), Arc::new(AtomicUsize::new(0)), mpsc::channel());
+        let (f, l) = (flag.clone(), looks.clone());
+        std::thread::spawn(move || {
+            watch(&f, &rx, first, every, || {
+                l.fetch_add(1, Ordering::SeqCst);
+                answer
+            }, |r| {
+                let _ = tx.send(r);
+            })
+        });
+        (flag, kick, looks, got)
+    }
+
+    #[test]
+    fn turned_off_never_looks() {
+        let (_flag, _kick, looks, got) = run(false, Some(7), 20 * MS, 20 * MS);
+        std::thread::sleep(200 * MS);
+        assert_eq!(looks.load(Ordering::SeqCst), 0);
+        assert!(got.try_recv().is_err());
+    }
+
+    #[test]
+    fn turned_on_looks_at_once_and_stops_at_a_find() {
+        let day = Duration::from_secs(10);
+        let (flag, kick, looks, got) = run(false, Some(7), day, day);
+        std::thread::sleep(50 * MS);
+        flag.store(true, Ordering::SeqCst);
+        kick.send(()).unwrap();
+        assert_eq!(got.recv_timeout(Duration::from_secs(2)), Ok(7), "looked when turned on, not after the wait");
+        std::thread::sleep(150 * MS);
+        assert_eq!(looks.load(Ordering::SeqCst), 1, "the looking stops once one is found");
+    }
+
+    #[test]
+    fn on_looks_soon_then_again_each_period() {
+        let (_flag, _kick, looks, _got) = run(true, None, 100 * MS, 100 * MS);
+        std::thread::sleep(30 * MS);
+        assert_eq!(looks.load(Ordering::SeqCst), 0, "not before the first wait");
+        std::thread::sleep(500 * MS);
+        let n = looks.load(Ordering::SeqCst);
+        assert!((2..=6).contains(&n), "{n} looks in 530 ms: after 100 ms, then every 100 ms");
+    }
+
+    #[test]
+    fn ends_when_the_program_lets_go() {
+        let (flag, (kick, rx)) = (AtomicBool::new(true), mpsc::channel::<()>());
+        drop(kick);
+        let done = std::thread::spawn(move || watch(&flag, &rx, Duration::from_secs(10), Duration::from_secs(10), || None::<u32>, |_| {}));
+        std::thread::sleep(200 * MS);
+        assert!(done.is_finished(), "no 10 s wait once the sender is gone");
+    }
 }
 
 /// Has the update applied once this process has ended (the caller then quits as usual), and the program started again.

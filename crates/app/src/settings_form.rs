@@ -126,6 +126,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_keep_audio: s.records_keep_audio,
         records_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
         records_delete_on_uninstall: s.records_delete_on_uninstall,
+        auto_update: s.auto_update,
     };
     (f, Lists { langs, devices: devs, threads, beams })
 }
@@ -175,6 +176,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         s.records_format = r.to_string();
     }
     s.records_delete_on_uninstall = f.records_delete_on_uninstall;
+    s.auto_update = f.auto_update;
     if let Some(t) = lists.threads.get(f.threads) {
         s.threads = *t;
     }
@@ -309,6 +311,17 @@ mod tests {
         let mut back = odd.clone();
         apply(&f, &lists, &mut back);
         assert_eq!((back.threads, back.beam), (cores + 8, 8));
+    }
+
+    #[test]
+    fn update_switch_reaches_the_settings() {
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert!(f.auto_update);
+        f.auto_update = false;
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert!(!back.auto_update);
     }
 
     #[test]

@@ -107,7 +107,7 @@ impl Parts for Live {
         opened.map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
         let (rate, audio) = self.feed.begin();
         self.cancel = Arc::new(AtomicBool::new(false));
-        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs_for_job(), beam: self.s.beam, gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
+        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs_for_job(), beam: self.s.beam, threads: self.s.cpu_threads(), gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
         self.recording = true;
         if let Some(l) = &self.listener {
             l.set_recording(true);
@@ -370,10 +370,10 @@ fn control(
         c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
     }
     let found = tx.clone();
-    updates::start(move |r| {
+    let looking = updates::start(c.parts.s.auto_update, move |r| {
         let _ = found.send(Event::UpdateReady(r));
     });
-    events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer);
+    events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer, &looking);
     c.parts.records.quit();
     pill::on_ui(settings_window::close);
     c.parts.listener = None;
@@ -553,8 +553,18 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
     }
 }
 
-fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>) {
+/// The tray's update line: the version offered, or none.
+fn offer_line(offer: &Mutex<Option<String>>, version: Option<String>) {
+    if let Ok(mut g) = offer.lock() {
+        *g = version;
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // the run's parts, each used here
+fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>, looking: &updates::Updates) {
     let mut ready: Option<updates::Ready> = None;
+    // found while updating is off: kept for when it is turned on again
+    let mut parked: Option<updates::Ready> = None;
     // set while listening for a new button: stops it
     let mut learning: Option<Arc<AtomicBool>> = None;
     let mut page_at = Instant::now();
@@ -644,6 +654,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     *g = Some(r.version.clone());
                 }
                 ready = Some(r);
+                if !c.parts.s.auto_update {
+                    parked = ready.take();
+                    offer_line(&offer, None);
+                }
             }
             Event::LearnStart => {
                 if learning.is_some() {
@@ -706,6 +720,17 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 let started = c.parts.s.trigger.is_empty() && !new.trigger.is_empty();
                 apply_live(c, new, &tx);
                 c.parts.records.settings_changed(&c.parts.s);
+                looking.set(c.parts.s.auto_update);
+                // a found update is offered only while updating is on
+                if c.parts.s.auto_update {
+                    if let Some(r) = parked.take() {
+                        offer_line(&offer, Some(r.version.clone()));
+                        ready = Some(r);
+                    }
+                } else if let Some(r) = ready.take() {
+                    offer_line(&offer, None);
+                    parked = Some(r);
+                }
                 if started {
                     c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
                 }

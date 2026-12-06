@@ -26,14 +26,21 @@ mod win;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // a version downloaded before updating was turned off is not installed at this start
+    let auto_update = std::env::current_exe()
+        .ok()
+        .and_then(|e| settings::Settings::load(&live::settings_path(&e)).ok())
+        .is_none_or(|(s, _)| s.auto_update);
     // first: Setup.exe, updates and uninstalling start the exe with their own arguments and expect it to end
     velopack::VelopackApp::build()
+        .set_auto_apply_on_startup(auto_update)
         .on_before_uninstall_fast_callback(|_| {
             // the start-with-Windows value of this copy goes with it
             if let Ok(exe) = std::env::current_exe() {
                 let _ = autostart::RunValue::real().disable(&autostart::command_for(&exe));
                 // no window may be shown here: the user chose in the settings beforehand
-                let _ = recording::on_uninstall(&live::settings_path(&exe), &records::root());            }
+                let _ = recording::on_uninstall(&live::settings_path(&exe), &records::root());
+            }
         })
         .run();
     texts::set(texts::windows());

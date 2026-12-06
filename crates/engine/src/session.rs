@@ -16,6 +16,11 @@ impl Models {
         Ok(Models(m))
     }
 
+    /// How many threads recognition runs on from now on.
+    pub fn set_threads(&mut self, threads: usize) {
+        self.0.set_threads(threads.max(1));
+    }
+
     /// `para`: tinypar's .tpar bytes: long texts get line and paragraph breaks at the end of a session; None: none.
     pub fn set_paragraphs(&mut self, para: Option<&[u8]>) -> Result<(), String> {
         self.0.set_para(para).map_err(str::to_string)

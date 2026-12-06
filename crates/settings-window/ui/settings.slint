@@ -574,6 +574,7 @@ export component SettingsWindow inherits Window {
     in-out property <int> threads;
     in property <[string]> speeds;
     in-out property <int> speed;
+    in-out property <bool> auto-update;
     // the work area of the screen the pill shows on, logical pixels
     in property <float> screen-w: 1920;
     in property <float> screen-h: 1040;
@@ -1222,6 +1223,15 @@ export component SettingsWindow inherits Window {
                                 title: @tr("Запускати разом із Windows");
                                 Switch {
                                     checked <=> root.autostart;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: @tr("Оновлюватися автоматично");
+                                note: @tr("Нова версія встановиться під час наступного запуску");
+                                Switch {
+                                    checked <=> root.auto-update;
                                     toggled => { root.changed = true; }
                                 }
                             }

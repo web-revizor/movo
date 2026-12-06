@@ -143,6 +143,12 @@ msgstr "Save as…"
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
 
+msgid "Оновлюватися автоматично"
+msgstr "Update automatically"
+
+msgid "Нова версія встановиться під час наступного запуску"
+msgstr "A new version is installed at the next start"
+
 msgid "Швидкодія"
 msgstr "Performance"
 

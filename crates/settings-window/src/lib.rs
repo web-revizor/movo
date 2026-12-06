@@ -55,6 +55,7 @@ pub struct Form {
     /// faster, usual, more accurate
     pub speeds: Vec<String>,
     pub speed: usize,
+    pub auto_update: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -611,6 +612,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_threads(f.threads as i32);
     ui.set_speeds(strings(&f.speeds));
     ui.set_speed(f.speed as i32);
+    ui.set_auto_update(f.auto_update);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
@@ -649,6 +651,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         threads: ui.get_threads().max(0) as usize,
         speeds: f.speeds.clone(),
         speed: ui.get_speed().max(0) as usize,
+        auto_update: ui.get_auto_update(),
         screen_w: f.screen_w,
         screen_h: f.screen_h,
     }

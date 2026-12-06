@@ -19,6 +19,8 @@ pub struct Job {
     pub cancel: Arc<AtomicBool>,
     pub langs: Vec<String>,
     pub beam: usize,
+    /// what recognition runs on: the settings' choice now (changed between jobs without a restart)
+    pub threads: usize,
     pub gain: bool,
     /// line and paragraph breaks in a long text (when the paragraph model was found)
     pub paragraphs: bool,
@@ -53,7 +55,11 @@ impl Recognizer {
             .spawn(move || {
                 let mut gain: Option<AutoGain> = None;
                 let mut bound = false;
+                let mut now = threads;
                 for job in rx {
+                    if rethread(&mut now, job.threads) {
+                        m.set_threads(now);
+                    }
                     let want = job.paragraphs && para.is_some();
                     if want != bound {
                         bound = m.set_paragraphs(if want { para.as_deref() } else { None }).is_ok() && want;
@@ -73,6 +79,13 @@ impl Recognizer {
     pub fn submit(&self, job: Job) {
         let _ = self.jobs.send(job);
     }
+}
+
+/// Whether a job asking for `want` threads needs a new pool; `now` becomes `want`.
+fn rethread(now: &mut usize, want: usize) -> bool {
+    let other = *now != want;
+    *now = want;
+    other
 }
 
 fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) -> Outcome {
@@ -165,7 +178,16 @@ mod tests {
         let (x, rate) = engine::wav::read(wav).unwrap();
         let (tx, rx) = channel();
         let c = Arc::new(AtomicBool::new(cancel));
-        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, gain: true, paragraphs: false }, tx, x)
+        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, threads: 4, gain: true, paragraphs: false }, tx, x)
+    }
+
+    #[test]
+    fn threads_change_only_when_a_job_asks_for_other() {
+        let mut now = 4;
+        assert!(!rethread(&mut now, 4));
+        assert!(rethread(&mut now, 8));
+        assert_eq!(now, 8);
+        assert!(!rethread(&mut now, 8), "the next job with the same number keeps the pool");
     }
 
     #[test]

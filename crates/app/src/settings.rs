@@ -81,6 +81,8 @@ pub struct Settings {
     pub records_format: String,
     /// Uninstalling Movo deletes the records too (else they stay, like the settings).
     pub records_delete_on_uninstall: bool,
+    /// New versions are looked for, downloaded and installed at a start (off: none of it).
+    pub auto_update: bool,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
     doc: Map<String, Value>,
     /// The file could not be read as JSON: it is kept aside before the first save.
@@ -117,6 +119,7 @@ impl Default for Settings {
             records_keep_audio: false,
             records_format: "md".into(),
             records_delete_on_uninstall: false,
+            auto_update: true,
             doc: Map::new(),
             broken: false,
         }
@@ -271,6 +274,7 @@ impl Settings {
             records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
+            auto_update: r.get("auto_update", d.auto_update, Value::as_bool),
             doc: Map::new(),
             broken: false,
         };
@@ -308,6 +312,7 @@ impl Settings {
             ("records_keep_audio", json!(self.records_keep_audio)),
             ("records_format", json!(self.records_format)),
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
+            ("auto_update", json!(self.auto_update)),
         ];
         for (k, v) in known {
             m.insert(k.into(), v);
@@ -469,6 +474,16 @@ mod tests {
         assert_eq!(back.records_format, "txt");
         let (s, bad) = Settings::parse(r#"{"records_format": "docx"}"#);
         assert_eq!((s.records_format.as_str(), bad.len()), ("md", 1));
+    }
+
+    #[test]
+    fn updates_on_unless_turned_off() {
+        let (s, _) = Settings::parse(OLD);
+        assert!(s.auto_update);
+        let (mut s, bad) = Settings::parse(r#"{"auto_update": false}"#);
+        assert!(bad.is_empty() && !s.auto_update);
+        s.auto_update = true;
+        assert!(Settings::parse(&s.to_json()).0.auto_update);
     }
 
     #[test]
