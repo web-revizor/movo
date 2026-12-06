@@ -4,6 +4,11 @@
 //! cargo run --release -p settings-window --example show -- --check <folder>
 //!   goes through every section, learning and Зберегти by itself, reports PASS / FAIL lines and saves each state as
 //!   <name>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
+//! cargo run --release -p settings-window --example show -- --record <folder>
+//!   plays a tour for the promo video (learn a button, pick languages, a switch, move and resize the pill, Save) with
+//!   pointer events sent into the window, starting from neutral values (no button chosen yet). Each frame at 30 fps
+//!   is saved as <folder>/NNNN.rgba (same format as --check), and the pointer track as <folder>/cursor.json; then
+//!   <folder>/done is written. tools/window_record.py drives it.
 //! --lang en   the window in English (pictures named <name>-en)
 #![windows_subsystem = "console"]
 
@@ -47,7 +52,8 @@ fn sample() -> Form {
 
 fn main() {
     let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
-    let quiet = check.is_some();
+    let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
+    let quiet = check.is_some() || record.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
     let title = |en: bool| if en { "Dictation settings" } else { "Налаштування диктування" };
@@ -63,9 +69,11 @@ fn main() {
     // what the pill preview was asked: Some(position) or None
     let previews: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
     let (s2, l2, l3, p2) = (saved.clone(), learns.clone(), learns.clone(), previews.clone());
-    let interactive = check.is_none();
+    let interactive = check.is_none() && record.is_none();
+    // the tour starts as on a first run: no button chosen yet
+    let form = if record.is_some() { Form { trigger: "".into(), trigger_label: "".into(), ..sample() } } else { sample() };
     settings_window::open(
-        sample(),
+        form,
         Hooks {
             save: Box::new(move |f| {
                 println!("saved: {f:?}");
@@ -91,6 +99,9 @@ fn main() {
         false,
     )
     .unwrap();
+    if let Some(dir) = record {
+        return tour::record(dir);
+    }
     let Some(dir) = check else {
         slint::run_event_loop_until_quit().unwrap();
         return;
@@ -190,4 +201,129 @@ fn main() {
         }
     });
     slint::run_event_loop_until_quit().unwrap();
+}
+
+/// The promo tour: a scripted pointer, one snapshot per frame.
+mod tour {
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::{ComponentHandle, LogicalPosition};
+
+    const FPS: u32 = 30;
+    const LENGTH: u32 = 480;
+
+    /// Where the pointer is at a frame (window logical pixels); between two points it eases in and out.
+    const PATH: &[(u32, f32, f32)] = &[
+        (0, 612.0, 440.0),
+        (14, 612.0, 440.0),
+        (40, 829.0, 46.0),
+        (46, 829.0, 46.0),
+        (64, 752.0, 220.0),
+        (150, 752.0, 220.0),
+        (168, 90.0, 69.0),
+        (171, 90.0, 69.0),
+        (190, 755.0, 39.0),
+        (193, 755.0, 39.0),
+        (205, 755.0, 43.0),
+        (214, 755.0, 83.0),
+        (224, 755.0, 123.0),
+        (229, 755.0, 123.0),
+        (250, 850.0, 145.0),
+        (270, 850.0, 145.0),
+        (304, 90.0, 145.0),
+        (308, 90.0, 145.0),
+        (325, 403.0, 122.0),
+        (330, 403.0, 122.0),
+        (352, 672.0, 349.0),
+        (356, 672.0, 349.0),
+        (384, 732.0, 349.0),
+        (398, 702.0, 402.0),
+        (402, 702.0, 402.0),
+        (426, 756.0, 402.0),
+        (442, 843.0, 512.0),
+        (LENGTH, 843.0, 512.0),
+    ];
+    /// Left button down / up at these frames.
+    const PRESSES: &[(u32, bool)] = &[
+        (42, true), (44, false),
+        (170, true), (172, false),
+        (192, true), (194, false),
+        (228, true), (230, false),
+        (252, true), (254, false),
+        (307, true), (309, false),
+        (327, true), (329, false),
+        (354, true), (386, false),
+        (400, true), (428, false),
+        (444, true), (446, false),
+    ];
+    /// The learned button: first press, second press, learned.
+    const LEARN: (u32, u32, u32) = (62, 88, 98);
+
+    fn pointer(f: u32) -> (f32, f32) {
+        let i = PATH.iter().position(|p| p.0 > f).unwrap_or(PATH.len());
+        if i == 0 || i == PATH.len() {
+            let p = PATH[i.min(PATH.len() - 1)];
+            return (p.1, p.2);
+        }
+        let (a, b) = (PATH[i - 1], PATH[i]);
+        let t = (f - a.0) as f32 / (b.0 - a.0) as f32;
+        let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
+        (a.1 + (b.1 - a.1) * e, a.2 + (b.2 - a.2) * e)
+    }
+
+    pub fn record(dir: PathBuf) {
+        std::fs::create_dir_all(&dir).unwrap();
+        let label = texts::tr("Середня кнопка миші");
+        let track: Rc<RefCell<Vec<String>>> = Rc::default();
+        let frame = Rc::new(RefCell::new(0u32));
+        let start = Instant::now();
+        let late = Rc::new(RefCell::new(0u128));
+        let timer = slint::Timer::default();
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(1000 / FPS as u64), move || {
+            let f = *frame.borrow();
+            *frame.borrow_mut() += 1;
+            let behind = start.elapsed().as_millis().saturating_sub(f as u128 * 1000 / FPS as u128);
+            let mut l = late.borrow_mut();
+            *l = (*l).max(behind);
+            if f >= LENGTH {
+                let _ = std::fs::write(dir.join("cursor.json"), format!("[{}]", track.borrow().join(",")));
+                let _ = std::fs::write(dir.join("done"), format!("frames {LENGTH}, most behind {} ms\n", *l));
+                println!("recorded {LENGTH} frames, most behind {} ms", *l);
+                settings_window::close();
+                std::process::exit(0);
+            }
+            let (x, y) = pointer(f);
+            let position = LogicalPosition::new(x, y);
+            let down = PRESSES.iter().rev().find(|p| p.0 <= f).is_some_and(|p| p.1);
+            settings_window::with_window(|ui| {
+                let w = ui.window();
+                w.dispatch_event(WindowEvent::PointerMoved { position });
+                for p in PRESSES.iter().filter(|p| p.0 == f) {
+                    let button = PointerEventButton::Left;
+                    w.dispatch_event(if p.1 { WindowEvent::PointerPressed { position, button } } else { WindowEvent::PointerReleased { position, button } });
+                }
+            });
+            if f == LEARN.0 {
+                settings_window::learn_press(label, 1);
+            }
+            if f == LEARN.1 {
+                settings_window::learn_press(label, 2);
+            }
+            if f == LEARN.2 {
+                settings_window::learned(Some(("mouse:middle".into(), label.into())));
+            }
+            track.borrow_mut().push(format!("{{\"x\":{x:.1},\"y\":{y:.1},\"down\":{down}}}"));
+            if let Some((w, h, px)) = settings_window::snapshot() {
+                let mut b = w.to_le_bytes().to_vec();
+                b.extend(h.to_le_bytes());
+                b.extend(px);
+                let _ = std::fs::write(dir.join(format!("{f:04}.rgba")), b);
+            }
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    }
 }

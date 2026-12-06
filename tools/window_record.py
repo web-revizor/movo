@@ -1,0 +1,94 @@
+"""Records the settings window's promo tour as a PNG sequence: the real window, off screen, never active.
+
+python -X utf8 tools/window_record.py --out DIR [--lang uk|en] [--scale 2] [--exe target/release/examples/show.exe]
+
+Build first: cargo build --release -p settings-window --example show (tools/build-low.ps1 on a PC in use).
+Runs the example's --record mode (a scripted pointer inside the window, neutral values) at --scale times the size,
+and writes into DIR:
+  NNNN.png    one per frame (30 fps): the window's picture set into its frame and title bar, taken from
+              docs/screenshots/<lang>/button.png (made by tools/window_shots.py) and enlarged to the same scale;
+  cursor.json the pointer per frame in window logical pixels: [{"x", "y", "down"}, ...];
+  meta.json   frames, fps, scale, image size, and where the window's client area sits in each image.
+DIR is emptied of earlier NNNN.png first. Raw frames go to a temporary folder and are deleted as they are converted.
+Needs Pillow.
+"""
+import argparse
+import json
+import os
+import struct
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screenshots: sides and bottom, top
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--lang", default="uk", choices=["uk", "en"])
+    p.add_argument("--scale", type=int, default=2)
+    p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
+    a = p.parse_args()
+    if not a.exe.exists():
+        raise SystemExit(f"missing {a.exe}: cargo build --release -p settings-window --example show")
+    shot = ROOT / "docs" / "screenshots" / a.lang / "button.png"
+    k = a.scale
+    template = Image.open(shot).convert("RGB")
+    template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
+    cx, cy = BORDER * k, TITLE * k
+    a.out.mkdir(parents=True, exist_ok=True)
+    for f in a.out.glob("[0-9][0-9][0-9][0-9].png"):
+        f.unlink()
+    tmp = Path(tempfile.mkdtemp(prefix="movo-record-"))
+    cmd = [str(a.exe), "--record", str(tmp)] + (["--lang", "en"] if a.lang == "en" else [])
+    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "SLINT_SCALE_FACTOR": str(k)}
+    proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    n = 0
+    size = None
+    try:
+        end = time.monotonic() + 180
+        while time.monotonic() < end:
+            raw = tmp / f"{n:04d}.rgba"
+            finished = (tmp / "done").exists()
+            # a frame is complete once the next one (or the end mark) exists
+            if raw.exists() and ((tmp / f"{n + 1:04d}.rgba").exists() or finished):
+                data = raw.read_bytes()
+                w, h = struct.unpack("<II", data[:8])
+                page = Image.frombuffer("RGBA", (w, h), data[8:], "raw", "RGBA", 0, 1).convert("RGB")
+                if page.size != (template.width - 2 * cx, template.height - cy - cx):
+                    raise SystemExit(f"window {page.size} does not fit the frame from {shot} at scale {k}")
+                im = template.copy()
+                im.paste(page, (cx, cy))
+                im.save(a.out / f"{n:04d}.png", compress_level=1)
+                size = im.size
+                raw.unlink()
+                n += 1
+                continue
+            if finished and not raw.exists():
+                break
+            if proc.poll() is not None and not finished:
+                raise SystemExit(f"the recording stopped early (exit {proc.returncode})")
+            time.sleep(0.01)
+        else:
+            raise SystemExit("timed out")
+        track = json.loads((tmp / "cursor.json").read_text())
+        (a.out / "cursor.json").write_text(json.dumps(track))
+        meta = {"frames": n, "fps": 30, "scale": k, "width": size[0], "height": size[1], "clientX": cx, "clientY": cy,
+                "note": (tmp / "done").read_text().strip()}
+        (a.out / "meta.json").write_text(json.dumps(meta, indent=2))
+        print(f"{n} frames -> {a.out} ({meta['note']})")
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        for f in tmp.glob("*"):
+            f.unlink()
+        tmp.rmdir()
+
+
+if __name__ == "__main__":
+    main()
