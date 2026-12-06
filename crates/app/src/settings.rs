@@ -95,7 +95,7 @@ impl Default for Settings {
             trigger: String::new(),
             model: "models/en-ru-uk.tzf".into(),
             lang: "uk".into(),
-            beam: 4,
+            beam: 6,
             threads: 4,
             input_device: None,
             min_seconds: 0.3,
@@ -515,7 +515,7 @@ mod tests {
     #[test]
     fn bad_value_falls_back() {
         let (s, bad) = Settings::parse(r#"{"beam": 99, "overlay_position": "middle", "beep": "yes", "lang": "", "threads": 2, "trigger": "mouse:x9"}"#);
-        assert_eq!(s.beam, 4);
+        assert_eq!(s.beam, 6);
         assert_eq!(s.overlay_position, "bottom-center");
         assert!(!s.beep);
         assert_eq!(s.lang, "uk");
@@ -545,7 +545,7 @@ mod tests {
         std::fs::write(&path, "{ not json").unwrap();
         let (mut s, bad) = Settings::load(&path).unwrap();
         assert_eq!(bad.len(), 1);
-        assert_eq!(s.beam, 4);
+        assert_eq!(s.beam, 6);
         s.beep = true;
         s.save(&path).unwrap();
         assert_eq!(std::fs::read_to_string(path.with_extension("json.broken")).unwrap(), "{ not json");

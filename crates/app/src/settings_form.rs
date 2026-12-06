@@ -55,7 +55,7 @@ pub struct Lists {
     pub beams: Vec<usize>,
 }
 
-const BEAMS: [usize; 3] = [2, 4, 6];
+const BEAMS: [usize; 3] = [4, 6, 8];
 
 /// The choices with `current` among them: added at the end, labelled by its number, when the file holds another value.
 fn with_current(mut values: Vec<usize>, mut labels: Vec<String>, current: usize) -> (Vec<usize>, Vec<String>, usize) {
@@ -293,23 +293,23 @@ mod tests {
         let (mut f, lists) = form(&s, &model(), &[], false);
         assert_eq!(f.threads_list.len(), cores + 1, "Авто, then 1 to the PC's cores");
         assert_eq!(f.threads_list[0], tr("Авто"));
-        assert_eq!((lists.threads[f.threads], lists.beams[f.speed]), (4, 4), "4 threads, the usual speed");
+        assert_eq!((lists.threads[f.threads], lists.beams[f.speed]), (4, 6), "4 threads, the usual speed");
         assert_eq!(f.speeds, vec![tr("Швидше").to_string(), tr("Звичайно").into(), tr("Точніше").into()]);
         (f.threads, f.speed) = (0, 0);
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
-        assert_eq!((back.threads, back.beam), (crate::settings::AUTO_THREADS, 2));
+        assert_eq!((back.threads, back.beam), (crate::settings::AUTO_THREADS, 4));
         f.speed = 2;
         apply(&f, &lists, &mut back);
-        assert_eq!(back.beam, 6);
+        assert_eq!(back.beam, 8);
 
         // values written by hand outside the lists stay until changed in the window
-        let odd = settings(|s| (s.threads, s.beam) = (cores + 8, 8));
+        let odd = settings(|s| (s.threads, s.beam) = (cores + 8, 12));
         let (f, lists) = form(&odd, &model(), &[], false);
-        assert_eq!((f.threads_list[f.threads].as_str(), f.speeds[f.speed].as_str()), (format!("{}", cores + 8).as_str(), "8"));
+        assert_eq!((f.threads_list[f.threads].as_str(), f.speeds[f.speed].as_str()), (format!("{}", cores + 8).as_str(), "12"));
         let mut back = odd.clone();
         apply(&f, &lists, &mut back);
-        assert_eq!((back.threads, back.beam), (cores + 8, 8));
+        assert_eq!((back.threads, back.beam), (cores + 8, 12));
     }
 
     #[test]
