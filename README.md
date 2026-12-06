@@ -34,7 +34,7 @@ Windows 10 or 11, 64-bit. [All releases](../../releases)
 
 ## Install
 
-Releases (Setup.exe and a portable zip) will be published on the Releases page of this repository. Until then, build it yourself: see [Build from source](#build-from-source).
+Download Setup.exe or the portable zip with the buttons above or from the [Releases](../../releases) page, or [build it yourself](#build-from-source).
 
 - **Setup.exe** installs for the current user (no administrator rights). A new version is downloaded in the background; the tray menu then offers **Update to …**.
 - **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept in that folder, and it updates the same way.

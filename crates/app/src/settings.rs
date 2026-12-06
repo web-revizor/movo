@@ -18,6 +18,22 @@ pub const MARGIN_MAX: usize = 600;
 /// The paragraph model (tinyasr's tinypar), in the recognizer model's folder.
 pub const PARAGRAPH_MODEL: &str = "tinypar.tpar";
 
+/// Renames `from` over `to`. Where Windows refuses a rename inside one folder with ERROR_NOT_SAME_DEVICE (seen in an
+/// encrypted %LocalAppData%, where the installed copy keeps its settings), the file is moved by copying, written
+/// through to the disk before the source is removed.
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    const ERROR_NOT_SAME_DEVICE: i32 = 17;
+    match std::fs::rename(from, to) {
+        Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {
+            use windows::Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
+            use windows::core::HSTRING;
+            let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH;
+            unsafe { MoveFileExW(&HSTRING::from(from), &HSTRING::from(to), flags) }.map_err(std::io::Error::from)
+        }
+        r => r,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Empty: none learned yet.
@@ -211,7 +227,7 @@ impl Settings {
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
         if self.broken && path.exists() {
             let aside = path.with_extension("json.broken");
-            std::fs::rename(path, &aside).map_err(|e| format!("{}: {e}", aside.display()))?;
+            move_over(path, &aside).map_err(|e| format!("{}: {e}", aside.display()))?;
         }
         self.broken = false;
         let text = self.to_json();
@@ -221,7 +237,7 @@ impl Settings {
         // another process (a second copy, a scanner, a sync client) may hold the target for a moment
         let mut last = None;
         for _ in 0..10 {
-            match std::fs::rename(&tmp, path) {
+            match move_over(&tmp, path) {
                 Ok(()) => {
                     last = None;
                     break;
@@ -377,6 +393,26 @@ mod tests {
         let (again, bad) = Settings::load(&path);
         assert!(bad.is_empty() && again.beep);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Where the installed copy keeps its settings: %LocalAppData% may be encrypted, and there a plain rename fails.
+    #[test]
+    fn saves_twice_in_local_app_data() {
+        let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
+        let dir = PathBuf::from(base).join(format!("movo-test-settings-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        let mut s = Settings::default();
+        let first = s.save(&path);
+        s.beep = !s.beep;
+        let second = s.save(&path);
+        let (again, _) = Settings::load(&path);
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(again.beep, s.beep);
+        assert_eq!(left, [FILE], "no temporary file left");
     }
 
     #[test]
