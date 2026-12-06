@@ -37,6 +37,9 @@ def main():
     p.add_argument("--update", action="store_true")
     p.add_argument("--exe", type=Path, default=EXE)
     a = p.parse_args()
+    if not EXPECTED.exists() and not a.update:
+        print("SKIP recognition regression: samples/ (private recordings and their texts) is not in this clone")
+        return
     expected = json.loads(EXPECTED.read_text(encoding="utf-8")) if EXPECTED.exists() else {}
     got, failed = {}, []
     for wav, opts in CASES:

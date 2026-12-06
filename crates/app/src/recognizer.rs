@@ -115,20 +115,37 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    const MODEL: &str = "F:/Models/stt/tinyasr/en-ru-uk.tzf";
-    const WAV: &str = "../../samples/tg-crop-12-32.wav";
-    const LONG_WAV: &str = "../../samples/tg-2026-12-03.wav";
+    // These tests need the speech model and recordings that are not in the repository (`models/` and `samples/` are
+    // git-ignored): they are `#[ignore]`d, so a plain `cargo test` lists them as ignored instead of passing them, and
+    // `cargo test -- --ignored` runs them with `MOVO_TEST_MODEL`, `MOVO_TEST_WAV` and `MOVO_TEST_LONG_WAV` (a longer
+    // recording with several sentences) pointing at your own files.
+    fn env_or(name: &str, default: &str) -> String {
+        std::env::var(name).unwrap_or_else(|_| default.into())
+    }
 
-    /// The model and a private sample are needed; without them the test says so and fails (a skip is not a pass).
+    fn model() -> String {
+        env_or("MOVO_TEST_MODEL", "../../models/en-ru-uk.tzf")
+    }
+
+    fn wav() -> String {
+        env_or("MOVO_TEST_WAV", "../../samples/tg-crop-12-32.wav")
+    }
+
+    fn long_wav() -> String {
+        env_or("MOVO_TEST_LONG_WAV", "../../samples/tg-2026-12-03.wav")
+    }
+
+    /// The model and a recording are needed; without them the test fails with what is missing.
     fn setup() -> (Recognizer, Arc<Mutex<Vec<String>>>, std::sync::mpsc::Receiver<Outcome>) {
-        assert!(Path::new(MODEL).exists() && Path::new(WAV).exists(), "needs {MODEL} and {WAV}");
+        let (m, w) = (model(), wav());
+        assert!(Path::new(&m).exists() && Path::new(&w).exists(), "needs {m} and {w}");
         let texts = Arc::new(Mutex::new(vec![]));
         let t = texts.clone();
         let (tx, rx) = channel();
         let tx = Mutex::new(tx);
         let r = Recognizer::start(
-            Path::new(MODEL),
-            &Path::new(MODEL).with_file_name(crate::settings::PARAGRAPH_MODEL),
+            Path::new(&model()),
+            &Path::new(&model()).with_file_name(crate::settings::PARAGRAPH_MODEL),
             4,
             &["uk"],
             Box::new(move |s, d| t.lock().unwrap().push(format!("{s}|{d}"))),
@@ -141,7 +158,7 @@ mod tests {
     }
 
     fn feed(cancel: bool) -> (Job, Sender<Msg>, Vec<f32>) {
-        feed_wav(WAV, cancel)
+        feed_wav(&wav(), cancel)
     }
 
     fn feed_wav(wav: &str, cancel: bool) -> (Job, Sender<Msg>, Vec<f32>) {
@@ -152,6 +169,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the speech model and a recording (see the note above)"]
     fn recording_gives_text_and_live_updates() {
         let (r, texts, done) = setup();
         let (job, tx, x) = feed(false);
@@ -177,11 +195,12 @@ mod tests {
 
     /// Each recording asks for breaks or not; the same recognizer serves both, one after another.
     #[test]
+    #[ignore = "needs the speech model and a recording (see the note above)"]
     fn paragraphs_are_chosen_per_recording() {
-        assert!(Path::new(LONG_WAV).exists(), "needs {LONG_WAV}");
+        assert!(Path::new(&long_wav()).exists(), "needs {}", long_wav());
         let (r, _, done) = setup();
         let text = |paragraphs: bool| {
-            let (mut job, tx, x) = feed_wav(LONG_WAV, false);
+            let (mut job, tx, x) = feed_wav(&long_wav(), false);
             job.paragraphs = paragraphs;
             r.submit(job);
             for b in x.chunks(320) {
@@ -197,9 +216,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "needs the speech model and a recording (see the note above)"]
     fn unknown_language_is_refused() {
-        assert!(Path::new(MODEL).exists(), "needs {MODEL}");
-        let e = Recognizer::start(Path::new(MODEL), Path::new("none"), 1, &["xx"], Box::new(|_, _| {}), Box::new(|_| {})).err().unwrap();
+        assert!(Path::new(&model()).exists(), "needs {}", model());
+        let e = Recognizer::start(Path::new(&model()), Path::new("none"), 1, &["xx"], Box::new(|_, _| {}), Box::new(|_| {})).err().unwrap();
         assert!(e.contains("«xx»"), "{e}");
     }
 }

@@ -11,6 +11,8 @@ guards each of its runs itself.
 """
 import argparse
 import datetime
+import json
+import os
 import re
 import subprocess
 import sys
@@ -22,6 +24,12 @@ ROOT = Path(__file__).resolve().parent.parent
 GUARD = Path.home() / ".claude" / "tools" / "sandbox-run" / "guarded-run.ps1"
 REPORT = ROOT / "dev-docs" / "checks-latest.md"
 SNAPSHOTS = Path(tempfile.gettempdir()) / "tinyasr-checks-settings"
+
+
+def dev_model() -> str | None:
+    """The model the dev settings name: the `--ignored` recognizer tests read it from MOVO_TEST_MODEL."""
+    f = ROOT / "movo.json"
+    return json.loads(f.read_text(encoding="utf-8")).get("model") if f.exists() else None
 
 
 def guarded(mem_mb: int, sec: int, *cmd) -> list:
@@ -40,6 +48,7 @@ FAST = [
     ("lint (pyflakes, tools)", guarded(1024, 120, "uvx", "pyflakes", ROOT / "tools")),
     ("clippy", low("cargo", "clippy", "--release", "--workspace", "--all-targets", "--", "-D", "warnings")),
     ("unit tests", low("cargo", "test", "--release", "--workspace")),
+    ("recognizer tests (model and a recording)", low("cargo", "test", "--release", "-p", "movo", "--", "--ignored")),
 ]
 FULL = [
     ("release build", low("cargo", "build", "--release", "--workspace", "--examples", "--bins")),
@@ -62,6 +71,8 @@ def main():
     a = p.parse_args()
     version = re.search(r'^version = "([^"]+)"', (ROOT / "crates" / "app" / "Cargo.toml").read_text(encoding="utf-8"),
                         re.M).group(1)
+    if m := dev_model():
+        os.environ.setdefault("MOVO_TEST_MODEL", m)
     rows, failed = [], []
     for name, cmd in FAST + ([] if a.fast else FULL):
         print(f"\n=== {name}", flush=True)

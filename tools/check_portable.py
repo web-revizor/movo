@@ -100,8 +100,11 @@ def steps(zip_path: Path, tmp: Path, started: list):
     facts["exe"] = f"{exe.stat().st_size / 2**20:.1f} MB"
 
     # 1. recognition from the folder
-    saved = json.loads(EXPECTED.read_text(encoding="utf-8"))[key(*SAMPLE)]
-    for realtime in (False, True):
+    have_sample = EXPECTED.exists() and (ROOT / SAMPLE[0]).exists()
+    if not have_sample:
+        print("SKIP recognition from the unpacked folder: samples/ (private recordings) is not in this clone", flush=True)
+    saved = json.loads(EXPECTED.read_text(encoding="utf-8"))[key(*SAMPLE)] if have_sample else ""
+    for realtime in ((False, True) if have_sample else ()):
         r, peak = wav(exe, realtime)
         lines = [ln for ln in r.stdout.splitlines() if ln.strip()]
         i = next((n for n, ln in enumerate(lines) if ln.startswith("audio=")), None)
