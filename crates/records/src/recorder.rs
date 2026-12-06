@@ -28,6 +28,8 @@ struct Shared {
     stop_at: Mutex<f64>,
     me: Mutex<String>,
     them: Mutex<String>,
+    /// why a side stopped recording, until `problem` reports it
+    problem: Mutex<Option<String>>,
 }
 
 pub struct Recorder {
@@ -99,13 +101,22 @@ impl Recorder {
             stop_at: Mutex::new(0.0),
             me: Mutex::new(String::new()),
             them: Mutex::new(String::new()),
+            problem: Mutex::new(None),
         });
         let mut streams = vec![];
         for (s, name, is_me) in [(me, "me.wav", true), (them, "them.wav", false)] {
             let (wav, c, sh) = (rec.dir.join(name), clock.clone(), shared.clone());
             let h = std::thread::Builder::new()
                 .name(format!("record-{}", if is_me { "me" } else { "them" }))
-                .spawn(move || run_stream(s, wav, c, sh, is_me))
+                .spawn(move || {
+                    let r = run_stream(s, wav, c, sh.clone(), is_me);
+                    if let Err(e) = &r
+                        && let Ok(mut p) = sh.problem.lock()
+                    {
+                        p.get_or_insert_with(|| e.clone());
+                    }
+                    r
+                })
                 .map_err(|e| e.to_string())?;
             streams.push(h);
         }
@@ -133,25 +144,31 @@ impl Recorder {
         (get(&self.shared.me), get(&self.shared.them))
     }
 
-    /// Ends both streams at the clock's time; meta: state Processing, duration.
+    /// A side that stopped recording, and why; each one is reported once.
+    pub fn problem(&self) -> Option<String> {
+        self.shared.problem.lock().ok()?.take()
+    }
+
+    /// Ends both streams at the clock's time; meta: state Processing, duration. A side that failed keeps what it wrote
+    /// (the pass reads what it can), so the record always goes on to its pass.
     pub fn stop(self) -> Result<Record, String> {
         let Recorder { mut rec, shared, clock, streams, writer } = self;
+        let at = clock();
         if let Ok(mut g) = shared.stop_at.lock() {
-            *g = clock();
+            *g = at;
         }
         shared.stop.store(true, Ordering::SeqCst);
-        let mut done = vec![];
-        for h in streams {
-            done.push(h.join().map_err(|_| "a recording thread failed".to_string())?);
-        }
+        let done: Vec<Result<(String, f64), String>> =
+            streams.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a recording thread failed".into()))).collect();
         let _ = writer.join();
-        let (me, them) = (done[0].as_ref().map_err(|e| e.clone())?, done[1].as_ref().map_err(|e| e.clone())?);
-        let seconds = me.1.max(them.1);
-        write_atomic(&rec.dir.join("draft.md"), draft_text(&rec, seconds, &me.0, &them.0).as_bytes())?;
-        rec.meta.duration_s = seconds;
-        rec.meta.audio = true;
-        rec.meta.state = State::Processing;
-        rec.save_meta()?;
+        let text = |i: usize| done[i].as_ref().map_or(String::new(), |d| d.0.clone());
+        let seconds = done.iter().flatten().map(|d| d.1).fold(at, f64::max);
+        write_atomic(&rec.dir.join("draft.md"), draft_text(&rec, seconds, &text(0), &text(1)).as_bytes())?;
+        rec.update_meta(|m| {
+            m.duration_s = seconds;
+            m.audio = true;
+            m.state = State::Processing;
+        })?;
         Ok(rec)
     }
 }
@@ -264,6 +281,51 @@ mod tests {
         }
         assert_eq!(rec.draft().0, "моє");
         rec.stop().unwrap();
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn names_given_while_recording_survive_stop() {
+        let (r, _me, _them, t, rec) = start("names");
+        // the window renames «Я» on its own copy of the record, read from disk
+        let mut page = crate::folder::list(&r).remove(0);
+        crate::view::rename(&mut page, "me", "Оля").unwrap();
+        *t.lock().unwrap() = 0.5;
+        rec.stop().unwrap();
+        let back = crate::folder::list(&r).remove(0);
+        assert_eq!(back.meta.names.get("me").map(String::as_str), Some("Оля"), "the stop saved its older copy over the name");
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn one_side_failing_still_leaves_the_record_for_its_pass() {
+        let r = root("side");
+        let rec = crate::folder::create(&r, std::time::SystemTime::now()).unwrap();
+        std::fs::create_dir(rec.dir.join("me.wav")).unwrap(); // the microphone's file cannot be written
+        let (me_tx, me_rx) = channel();
+        let (them_tx, them_rx) = channel();
+        let (t, c) = clock();
+        let me = Stream { rate: 16000, rx: me_rx, draft: Box::new(Fixed("моє")) };
+        let them = Stream { rate: 16000, rx: them_rx, draft: Box::new(Fixed("їхнє")) };
+        let running = Recorder::start(rec, me, them, c).unwrap();
+        for _ in 0..50 {
+            let _ = me_tx.send(audio::Msg::Audio(vec![0.1; 320]));
+            them_tx.send(audio::Msg::Audio(vec![0.1; 320])).unwrap();
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut problem = None;
+        while problem.is_none() && std::time::Instant::now() < deadline {
+            problem = running.problem();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(problem.is_some_and(|p| p.contains("me.wav")), "the failure is known while recording");
+        assert_eq!(running.problem(), None, "and reported once");
+        *t.lock().unwrap() = 1.0;
+        let done = running.stop();
+        let back = crate::folder::list(&r).remove(0);
+        assert!(done.is_ok(), "the whole record was reported failed: {done:?}");
+        assert_eq!(back.meta.state, State::Processing, "the record is left for the next start instead of its pass now");
+        assert!((secs(&back.dir.join("them.wav")) - 1.0).abs() < 0.02);
         let _ = std::fs::remove_dir_all(&r);
     }
 }

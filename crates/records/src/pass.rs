@@ -123,12 +123,10 @@ fn words(t: &str) -> Vec<String> {
 /// Processes a stopped recording: `record.md` written, audio deleted unless kept, state Done; on any error state
 /// Failed with the audio kept.
 pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
-    rec.meta.state = State::Processing;
-    rec.save_meta()?;
+    rec.update_meta(|m| m.state = State::Processing)?;
     let res = process(rec, r, s, o);
     if res.is_err() {
-        rec.meta.state = State::Failed;
-        let _ = rec.save_meta();
+        let _ = rec.update_meta(|m| m.state = State::Failed);
     }
     res
 }
@@ -155,11 +153,15 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     let mut voices: Vec<u32> = lines.iter().filter_map(|l| if let Who::Speaker(n) = l.who { Some(n) } else { None }).collect();
     voices.sort_unstable();
     voices.dedup();
-    rec.meta.speakers = if voices.is_empty() { u32::from(lines.iter().any(|l| l.who == Who::Them)) } else { voices.len() as u32 };
-    rec.meta.audio = STREAMS.iter().any(|n| rec.dir.join(n).exists());
-    rec.meta.duration_s = me.len().max(them.len()) as f64 / 16000.0;
-    rec.meta.state = State::Done;
-    rec.save_meta()
+    let speakers = if voices.is_empty() { u32::from(lines.iter().any(|l| l.who == Who::Them)) } else { voices.len() as u32 };
+    let audio = STREAMS.iter().any(|n| rec.dir.join(n).exists());
+    let duration_s = me.len().max(them.len()) as f64 / 16000.0;
+    rec.update_meta(|m| {
+        m.speakers = speakers;
+        m.audio = audio;
+        m.duration_s = duration_s;
+        m.state = State::Done;
+    })
 }
 
 #[cfg(test)]
@@ -388,6 +390,20 @@ mod tests {
         assert!(rec.dir.join("me.wav").exists() && rec.dir.join("them.wav").exists());
         assert!(!rec.dir.join("record.md").exists());
         assert_eq!(crate::folder::list(&root)[0].meta.state, State::Failed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn names_given_during_the_pass_survive_it() {
+        let root = temp_root("names");
+        let mut rec = record_with_audio(&root);
+        // the pass holds `rec`; the window renames a speaker on its own copy meanwhile
+        let mut page = crate::folder::list(&root).remove(0);
+        crate::view::rename(&mut page, "them", "Петро").unwrap();
+        run(&mut rec, &Fake, None, &opts(false)).unwrap();
+        let back = crate::folder::list(&root).remove(0);
+        assert_eq!(back.meta.state, State::Done);
+        assert_eq!(back.meta.names.get("them").map(String::as_str), Some("Петро"), "the pass saved its older copy over the name");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -19,7 +19,7 @@ pub fn read(path: &str) -> Result<(Vec<f32>, u32), String> {
         }
         i += 8 + n + (n & 1);
     }
-    let fmt = fmt.ok_or(format!("{path}: no fmt chunk"))?;
+    let fmt = fmt.filter(|f| f.len() >= 16).ok_or(format!("{path}: no complete fmt chunk"))?;
     let data = data.ok_or(format!("{path}: no data chunk"))?;
     let u16at = |o: usize| u16::from_le_bytes([fmt[o], fmt[o + 1]]);
     let mut tag = u16at(0);
@@ -52,4 +52,16 @@ pub fn read(path: &str) -> Result<(Vec<f32>, u32), String> {
         mono.push(sum / ch as f32);
     }
     Ok((mono, rate))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn short_fmt_chunk_is_an_error_not_a_panic() {
+        let p = std::env::temp_dir().join(format!("engine-wav-short-fmt-{}.wav", std::process::id()));
+        std::fs::write(&p, b"RIFF\x18\0\0\0WAVEfmt \x04\0\0\0\x01\0\x01\0data\0\0\0\0").unwrap();
+        let r = std::panic::catch_unwind(|| super::read(&p.to_string_lossy()));
+        let _ = std::fs::remove_file(&p);
+        assert!(matches!(r, Ok(Err(_))), "{r:?}");
+    }
 }

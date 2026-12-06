@@ -187,9 +187,26 @@ impl Meta {
     }
 }
 
+/// Meta changes of this process, one at a time (the recorder, the pass and the window change the same file).
+static META: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 impl Record {
+    /// Writes the meta held here as it is: only for a record nobody else writes yet (made or opened just now).
     pub fn save_meta(&self) -> Result<(), String> {
+        let _one = META.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         write_atomic(&self.dir.join("meta.json"), self.meta.to_json().as_bytes())
+    }
+
+    /// Changes the meta as it is on disk now (the held copy when the file cannot be read) and writes it; the held
+    /// copy becomes the result. Each step changes only its own fields, so the others' changes stay.
+    pub fn update_meta(&mut self, change: impl FnOnce(&mut Meta)) -> Result<(), String> {
+        let _one = META.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let path = self.dir.join("meta.json");
+        let mut meta = std::fs::read_to_string(&path).ok().and_then(|t| Meta::from_json(&t)).unwrap_or_else(|| self.meta.clone());
+        change(&mut meta);
+        write_atomic(&path, meta.to_json().as_bytes())?;
+        self.meta = meta;
+        Ok(())
     }
 
     /// Recording or processing: stopped before its text was written (a crash, a power cut).
@@ -201,8 +218,10 @@ impl Record {
 /// Writes `bytes` to a temporary file beside `path`, then renames it over `path`.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = path.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
-    let tmp = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_file_name(format!("{name}.{}-{n}.tmp", std::process::id()));
     let res = (|| {
         let mut f = std::fs::File::create(&tmp)?;
         f.write_all(bytes)?;
@@ -306,5 +325,51 @@ mod tests {
         assert_eq!(root(), PathBuf::from("C:/x/records"));
         unsafe { std::env::remove_var("MOVO_RECORDS_DIR") };
         assert!(root().ends_with("Movo\\records") || root().ends_with("Movo/records"), "{}", root().display());
+    }
+
+    #[test]
+    fn meta_saved_from_two_threads_at_once_is_never_torn_or_refused() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let r = temp("tear");
+        let rec = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        let (refused, torn, stop) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+        // the pass saves one copy, the window a longer one (a renamed speaker)
+        let mut long = rec.clone();
+        long.meta.names.insert("them".into(), "П".repeat(300));
+        let writers: Vec<_> = [rec.clone(), long]
+            .into_iter()
+            .map(|copy| {
+                let refused = refused.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..300 {
+                        if copy.save_meta().is_err() {
+                            refused.fetch_add(1, Ordering::SeqCst);
+                        }
+                    }
+                })
+            })
+            .collect();
+        let reader = {
+            let (dir, torn, stop) = (rec.dir.clone(), torn.clone(), stop.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::SeqCst) {
+                    if let Ok(t) = std::fs::read_to_string(dir.join("meta.json"))
+                        && Meta::from_json(&t).is_none()
+                    {
+                        torn.fetch_add(1, Ordering::SeqCst);
+                    }
+                }
+            })
+        };
+        for w in writers {
+            w.join().unwrap();
+        }
+        stop.store(true, Ordering::SeqCst);
+        reader.join().unwrap();
+        let after = Meta::from_json(&std::fs::read_to_string(rec.dir.join("meta.json")).unwrap());
+        let _ = std::fs::remove_dir_all(&r);
+        assert_eq!((refused.load(Ordering::SeqCst), torn.load(Ordering::SeqCst)), (0, 0), "saves refused, torn reads");
+        assert!(after.is_some(), "meta.json left unreadable: the record disappears from the list");
     }
 }

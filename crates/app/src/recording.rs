@@ -107,18 +107,17 @@ impl Active {
             let pid = *crate::procs::roots(&crate::procs::list(), exe).first()?;
             audio::open_process_loopback(pid, out_feed.clone()).ok()
         });
-        let out = match process {
-            Some((p, _)) => {
-                rec.meta.source = "process".into();
-                audio::Capture::Process(p)
-            }
-            None => {
-                rec.meta.source = "endpoint".into();
-                audio::Capture::Device(device::open_loopback(out_feed.clone()).map_err(|e| trf("Звук комп'ютера не записується: {}", &[&e]))?.0)
-            }
+        let (out, source) = match process {
+            Some((p, _)) => (audio::Capture::Process(p), "process"),
+            None => (
+                audio::Capture::Device(device::open_loopback(out_feed.clone()).map_err(|e| trf("Звук комп'ютера не записується: {}", &[&e]))?.0),
+                "endpoint",
+            ),
         };
-        rec.meta.app = app.map(|a| a.name.clone());
-        rec.save_meta()?;
+        rec.update_meta(|m| {
+            m.source = source.into();
+            m.app = app.map(|a| a.name.clone());
+        })?;
         let half = (s.threads / 2).max(1);
         let (d1, d2) = (LiveDraft::start(s, model, half, true)?, LiveDraft::start(s, model, half, true)?);
         let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
@@ -151,6 +150,11 @@ impl Active {
         pill::Conversation { seconds: self.started.elapsed().as_secs(), me_level: self.mic_feed.level(), them_level: self.out_feed.level(), me, them }
     }
 
+    /// A side that stopped recording, and why (each once).
+    pub fn problem(&self) -> Option<String> {
+        self.recorder.problem()
+    }
+
     /// Stops both streams; the record is left in state Processing for the pass.
     pub fn end(self) -> Result<records::Record, String> {
         self.ticking.store(false, Ordering::SeqCst);
@@ -166,21 +170,37 @@ pub struct Passes(Sender<PathBuf>);
 /// What a finished pass reports: the record folder and its title, or why it failed.
 pub type PassDone = Box<dyn Fn(PathBuf, Result<String, String>) + Send>;
 
+/// The pass of one record folder: its title, or why it failed.
+type PassWork = Box<dyn Fn(&Path) -> Result<String, String> + Send>;
+
 impl Passes {
     pub fn start(settings: Arc<Mutex<Settings>>, paths: Paths, done: PassDone) -> Result<Passes, String> {
+        Passes::with(
+            Box::new(move |dir: &Path| {
+                let mut rec = records::open(dir, std::time::SystemTime::now())?;
+                let s = settings.lock().map_err(|e| e.to_string())?.clone();
+                crate::records_pass::run(&mut rec, &s, &paths)?;
+                let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+                Ok(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s))
+            }),
+            done,
+        )
+    }
+
+    /// The worker running `work` per queued folder; a pass that panics fails its record and the worker goes on.
+    fn with(work: PassWork, done: PassDone) -> Result<Passes, String> {
         let (tx, rx) = channel::<PathBuf>();
         std::thread::Builder::new()
             .name("record-pass".into())
             .spawn(move || {
                 below_normal();
                 for dir in rx {
-                    let r = (|| {
-                        let mut rec = records::open(&dir, std::time::SystemTime::now())?;
-                        let s = settings.lock().map_err(|e| e.to_string())?.clone();
-                        crate::records_pass::run(&mut rec, &s, &paths)?;
-                        let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
-                        Ok(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s))
-                    })();
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir))).unwrap_or_else(|_| {
+                        if let Ok(mut rec) = records::open(&dir, std::time::SystemTime::now()) {
+                            let _ = rec.update_meta(|m| m.state = records::State::Failed);
+                        }
+                        Err(tr("Не вдалося обробити запис").into())
+                    });
                     done(dir, r);
                 }
             })
@@ -315,6 +335,11 @@ impl Records {
         self.active.as_ref().map(Active::conversation)
     }
 
+    /// A side of the running recording that stopped recording, and why (each once).
+    pub fn problem(&self) -> Option<String> {
+        self.active.as_ref()?.problem()
+    }
+
     pub fn settings_changed(&self, s: &Settings) {
         if let Ok(mut g) = self.settings.lock() {
             *g = s.clone();
@@ -401,5 +426,58 @@ mod tests {
         p.start().unwrap();
         p.passed(); // a recovered record finished while a new one records
         assert_eq!(p.get(), Phase::Recording);
+    }
+
+    #[test]
+    fn a_pass_that_panics_fails_its_record_and_the_next_one_runs() {
+        let root = std::env::temp_dir().join(format!("movo-passes-panic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bad = records::create(&root, std::time::SystemTime::now()).unwrap();
+        let good = records::create(&root, std::time::SystemTime::now()).unwrap();
+        let (tx, rx) = channel();
+        let done: PassDone = Box::new(move |d, r| {
+            let _ = tx.send((d, r.is_ok()));
+        });
+        let b = bad.dir.clone();
+        let passes = Passes::with(Box::new(move |dir: &Path| if dir == b { panic!("broken file") } else { Ok("T".into()) }), done).unwrap();
+        passes.add(bad.dir.clone());
+        passes.add(good.dir.clone());
+        let first = rx.recv_timeout(Duration::from_secs(10));
+        let second = rx.recv_timeout(Duration::from_secs(10));
+        let state = records::list(&root).into_iter().find(|r| r.dir == bad.dir).map(|r| r.meta.state);
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(first, Ok((bad.dir.clone(), false)));
+        assert_eq!(second, Ok((good.dir.clone(), true)));
+        assert_eq!(state, Some(records::State::Failed), "not queued again at every start");
+    }
+
+    /// Needs the speech model: `MOVO_TEST_MODEL=<file> cargo test -p movo -- --ignored`.
+    #[test]
+    #[ignore]
+    fn pass_worker_goes_on_after_a_record_it_cannot_read() {
+        let model = PathBuf::from(std::env::var("MOVO_TEST_MODEL").unwrap_or_else(|_| "../../models/en-ru-uk.tzf".into()));
+        let root = std::env::temp_dir().join(format!("movo-passes-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        // a record whose me.wav has a 4-byte fmt chunk, then an ordinary one
+        let bad = records::create(&root, std::time::SystemTime::now()).unwrap();
+        std::fs::write(bad.dir.join("me.wav"), b"RIFF\x18\0\0\0WAVEfmt \x04\0\0\0\x01\0\x01\0data\0\0\0\0").unwrap();
+        let good = records::create(&root, std::time::SystemTime::now()).unwrap();
+        let mut w = records::WavWriter::create(&good.dir.join("me.wav")).unwrap();
+        w.write(&[0.0; 16000]).unwrap();
+        w.finish().unwrap();
+        let (tx, rx) = channel();
+        let done: PassDone = Box::new(move |d, r| {
+            let _ = tx.send((d, r.is_ok()));
+        });
+        let mut s = Settings::default();
+        s.records_speakers = false;
+        let passes = Passes::start(Arc::new(Mutex::new(s)), Paths::beside(&model), done).unwrap();
+        passes.add(bad.dir.clone());
+        passes.add(good.dir.clone());
+        let first = rx.recv_timeout(Duration::from_secs(120));
+        let second = rx.recv_timeout(Duration::from_secs(120));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(first, Ok((bad.dir.clone(), false)), "the unreadable record is reported failed");
+        assert_eq!(second, Ok((good.dir.clone(), true)), "the next record still gets its pass");
     }
 }

@@ -333,3 +333,9 @@ msgstr "Record"
 
 msgid "Не вдалося перейменувати"
 msgstr "Could not rename"
+
+msgid "Не вдалося обробити запис"
+msgstr "Could not process the recording"
+
+msgid "Частину розмови не вдається записати: {}"
+msgstr "Part of the conversation cannot be recorded: {}"

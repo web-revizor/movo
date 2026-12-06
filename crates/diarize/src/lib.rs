@@ -27,17 +27,32 @@ fn path(p: &std::path::Path) -> Result<String, String> {
     p.to_str().map(str::to_string).ok_or(format!("{}: path is not valid Unicode", p.display()))
 }
 
-/// The DLLs sherpa-onnx needs, loaded once by full path from the first folder above the program that has both.
+const DLLS: [&str; 2] = ["onnxruntime.dll", "sherpa-onnx-c-api.dll"];
+
+/// Where the DLLs are taken from: the program's own folder; for cargo's test programs (`<profile>\deps\x.exe` or
+/// `<profile>\build\<crate>\<hash>\out\x.exe`), the profile folder. Never any other folder above the program (one
+/// another account may write to).
+fn dll_dir(exe: &std::path::Path, has_dlls: impl Fn(&std::path::Path) -> bool) -> Option<std::path::PathBuf> {
+    let own = exe.parent()?;
+    let named = |d: &std::path::Path, n: &str| d.file_name().is_some_and(|f| f == n);
+    let profile = if named(own, "deps") {
+        own.parent()
+    } else if named(own, "out") {
+        own.ancestors().nth(3).filter(|b| named(b, "build")).and_then(std::path::Path::parent)
+    } else {
+        None
+    };
+    [Some(own), profile].into_iter().flatten().find(|d| has_dlls(d)).map(std::path::Path::to_path_buf)
+}
+
+/// The DLLs sherpa-onnx needs, loaded once by full path from the program's folder.
 fn load_dlls() -> Result<(), String> {
     use std::sync::OnceLock;
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let names = ["onnxruntime.dll", "sherpa-onnx-c-api.dll"];
-        let dir = exe
-            .ancestors()
-            .skip(1)
-            .find(|d| names.iter().all(|n| d.join(n).is_file()))
+        let names = DLLS;
+        let dir = dll_dir(&exe, |d| names.iter().all(|n| d.join(n).is_file()))
             .ok_or("onnxruntime.dll and sherpa-onnx-c-api.dll are missing next to the program")?;
         for n in names {
             let wide: Vec<u16> = dir.join(n).as_os_str().encode_wide_z();
@@ -123,6 +138,22 @@ mod tests {
             return None;
         }
         Some(Config { segmentation: dir.join("segmentation.onnx"), embedding: dir.join("wespeaker-campp.onnx"), threshold: 0.5, threads: 2 })
+    }
+
+    #[test]
+    fn dlls_come_only_from_the_programs_own_folder() {
+        let has = |dirs: &'static [&'static str]| move |d: &Path| dirs.iter().any(|x| d == Path::new(x));
+        let exe = Path::new(r"D:\tools\movo\movo.exe");
+        assert_eq!(dll_dir(exe, has(&[r"D:\tools\movo"])), Some(Path::new(r"D:\tools\movo").to_path_buf()));
+        assert_eq!(dll_dir(exe, has(&[r"D:\tools", r"D:\"])), None, "a folder above the program is never used");
+        // cargo's test programs sit in deps/ under the folder the build copies the DLLs to
+        let test = Path::new(r"F:\p\target\release\deps\diarize-0123.exe");
+        assert_eq!(dll_dir(test, has(&[r"F:\p\target\release"])), Some(Path::new(r"F:\p\target\release").to_path_buf()));
+        assert_eq!(dll_dir(test, has(&[r"F:\p\target"])), None);
+        let test = Path::new(r"F:\p\target\release\build\diarize\0123\out\diarize-0123.exe");
+        assert_eq!(dll_dir(test, has(&[r"F:\p\target\release"])), Some(Path::new(r"F:\p\target\release").to_path_buf()));
+        let odd = Path::new(r"D:\x\y\z\out\movo.exe");
+        assert_eq!(dll_dir(odd, has(&[r"D:\"])), None, "an out folder outside cargo's build tree is not trusted");
     }
 
     #[test]

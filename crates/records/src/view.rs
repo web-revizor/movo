@@ -144,12 +144,13 @@ pub fn speaker_name(meta: &Meta, w: Who) -> String {
 /// Gives a speaker of this record its own name (blank: back to the usual one) and saves it.
 pub fn rename(rec: &mut Record, key: &str, name: &str) -> Result<(), String> {
     let name = name.trim();
-    if name.is_empty() {
-        rec.meta.names.remove(key);
-    } else {
-        rec.meta.names.insert(key.to_string(), name.to_string());
-    }
-    rec.save_meta()
+    rec.update_meta(|m| {
+        if name.is_empty() {
+            m.names.remove(key);
+        } else {
+            m.names.insert(key.to_string(), name.to_string());
+        }
+    })
 }
 
 /// The record's text with its speakers' names, as Markdown or plain text (Копіювати, Зберегти як…).

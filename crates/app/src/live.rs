@@ -591,6 +591,9 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if let (Some(p), Some(now)) = (c.parts.pill.as_ref().filter(|_| c.parts.s.overlay), c.parts.records.conversation()) {
                     p.conversation(now);
                 }
+                if let Some(e) = c.parts.records.problem() {
+                    c.parts.tray.notice(tr("Запис розмови"), &trf("Частину розмови не вдається записати: {}", &[&e]));
+                }
                 if offers.due(Instant::now()) && c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
                 }
