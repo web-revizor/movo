@@ -3,7 +3,8 @@
 python -X utf8 tools/make_dialog.py [--name uk-mixed] [--others tetiana,oleksa,kateryna] [--turns 40] [--seed 1]
 
 «Я» is the user's own voice (sentences cut at pauses from samples/tg-2026-12-03.wav); the other speakers are opentts
-voices fetched by tools/fetch_dialog_voices.py. Turns go in a seeded random order (never the same speaker twice in a
+voices fetched by tools/fetch_dialog_voices.py; every clip is trimmed of leading and trailing silence, so the
+truth marks speech only. Turns go in a seeded random order (never the same speaker twice in a
 row), with gaps of 0.2-1.0 s and some overlaps of 0.3-0.8 s. Each clip is brought to a similar loudness (±3 dB). The
 others' sound goes through a call path (300-3400 Hz band, Opus at 16 kbit/s and back), as a call app plays it.
 
@@ -80,6 +81,17 @@ def pieces_at_pauses(x: array.array, min_s=1.5, max_s=7.0, pause_s=0.3) -> list[
     return out
 
 
+def trim(x: array.array, margin_s: float = 0.05) -> array.array:
+    """Drops leading and trailing silence (20 ms frames under 5 % of the loudest frame), keeping a small margin."""
+    hop = RATE // 50
+    levels = [rms(x[i:i + hop]) for i in range(0, len(x), hop)]
+    if not levels:
+        return x
+    loud = [i for i, lv in enumerate(levels) if lv >= max(levels) * 0.05]
+    m = int(margin_s * RATE)
+    return x[max(0, loud[0] * hop - m):min(len(x), (loud[-1] + 1) * hop + m)]
+
+
 def level(x, gain_db: float) -> list[float]:
     k = TARGET_RMS / max(rms(x), 1.0) * 10 ** (gain_db / 20)
     return [v * k for v in x]
@@ -95,14 +107,14 @@ def main() -> int:
     a = ap.parse_args()
     rnd = random.Random(a.seed)
     others = [o.strip() for o in a.others.split(",") if o.strip()]
-    clips: dict[str, list] = {"me": pieces_at_pauses(load(ME_SRC))}
+    clips: dict[str, list] = {"me": [trim(p) for p in pieces_at_pauses(load(ME_SRC))]}
     texts: dict[str, list] = {}
     for o in others:
         files = sorted((VOICES / o).glob("*.wav"))
         if not files:
             print(f"no clips for {o}: run tools/fetch_dialog_voices.py first", file=sys.stderr)
             return 1
-        clips[o] = [load(f) for f in files]
+        clips[o] = [trim(load(f)) for f in files]
         said = dict(line.split("\t")[0::2] for line in (VOICES / o / "texts.tsv").read_text(encoding="utf-8").splitlines())
         texts[o] = [said.get(f.stem, "").strip() for f in files]
     rnd.shuffle(clips["me"])
