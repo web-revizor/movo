@@ -6,6 +6,7 @@
 #![windows_subsystem = "windows"]
 
 mod autostart;
+mod calls;
 mod control;
 mod live;
 mod recognizer;
