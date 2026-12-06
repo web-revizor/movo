@@ -10,6 +10,7 @@ mod control;
 mod live;
 mod recognizer;
 mod record_mode;
+mod records_pass;
 mod settings;
 mod settings_form;
 mod tray;
@@ -55,7 +56,7 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Some("--record") => {
+        Some("--record" | "--record-feed" | "--record-live") => {
             win::attach_parent_console();
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
             return match settings::Settings::load(&path).and_then(|(s, _)| record_mode::run(&args, &s, &dir)) {

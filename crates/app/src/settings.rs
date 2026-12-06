@@ -10,6 +10,8 @@ pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right"
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
 /// The program's language: as Windows, Ukrainian, English.
 pub const UI_LANGUAGES: [&str; 3] = ["auto", "uk", "en"];
+/// File formats of a saved conversation record.
+pub const RECORD_FORMATS: [&str; 2] = ["md", "txt"];
 /// The pill's size range, %.
 pub const SIZE_MIN: usize = 70;
 pub const SIZE_MAX: usize = 160;
@@ -68,6 +70,14 @@ pub struct Settings {
     pub ui_language: String,
     pub mic_only_recording: bool,
     pub esc_cancels: bool,
+    /// Conversation records: offer a recording when a program starts a call.
+    pub records_offer: bool,
+    /// Tell the other side's voices apart («Мовець 1, 2…»).
+    pub records_speakers: bool,
+    /// Keep the audio after the text is written.
+    pub records_keep_audio: bool,
+    /// one of `RECORD_FORMATS`
+    pub records_format: String,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
     doc: Map<String, Value>,
     /// The file could not be read as JSON: it is kept aside before the first save.
@@ -99,6 +109,10 @@ impl Default for Settings {
             ui_language: "auto".into(),
             mic_only_recording: false,
             esc_cancels: true,
+            records_offer: true,
+            records_speakers: true,
+            records_keep_audio: false,
+            records_format: "md".into(),
             doc: Map::new(),
             broken: false,
         }
@@ -236,6 +250,10 @@ impl Settings {
             ui_language: r.get("ui_language", d.ui_language, |v| one_of(v, &UI_LANGUAGES)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
+            records_offer: r.get("records_offer", d.records_offer, Value::as_bool),
+            records_speakers: r.get("records_speakers", d.records_speakers, Value::as_bool),
+            records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
+            records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             doc: Map::new(),
             broken: false,
         };
@@ -268,6 +286,10 @@ impl Settings {
             ("ui_language", json!(self.ui_language)),
             ("mic_only_recording", json!(self.mic_only_recording)),
             ("esc_cancels", json!(self.esc_cancels)),
+            ("records_offer", json!(self.records_offer)),
+            ("records_speakers", json!(self.records_speakers)),
+            ("records_keep_audio", json!(self.records_keep_audio)),
+            ("records_format", json!(self.records_format)),
         ];
         for (k, v) in known {
             m.insert(k.into(), v);
@@ -411,6 +433,24 @@ mod tests {
         let out = s.to_json();
         assert!(out.find("\"trigger\"").unwrap() < out.find("\"model\"").unwrap(), "order kept");
         assert!(out.contains("\"min_seconds\": 0.3"), "{out}");
+    }
+
+    #[test]
+    fn records_settings_default_and_round_trip() {
+        let (s, bad) = Settings::parse(OLD);
+        assert!(bad.is_empty());
+        assert!(s.records_offer && s.records_speakers && !s.records_keep_audio);
+        assert_eq!(s.records_format, "md");
+        let (mut s, bad) = Settings::parse(r#"{"records_keep_audio": true, "records_format": "txt", "records_speakers": false}"#);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(s.records_keep_audio && !s.records_speakers);
+        assert_eq!(s.records_format, "txt");
+        s.records_offer = false;
+        let (back, _) = Settings::parse(&s.to_json());
+        assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers);
+        assert_eq!(back.records_format, "txt");
+        let (s, bad) = Settings::parse(r#"{"records_format": "docx"}"#);
+        assert_eq!((s.records_format.as_str(), bad.len()), ("md", 1));
     }
 
     #[test]
