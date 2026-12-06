@@ -597,6 +597,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if offers.due(Instant::now()) && c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
                 }
+                if c.parts.records.too_long(Instant::now()) && c.parts.records.phase() == Phase::Recording {
+                    record_menu(c, None);
+                    c.parts.tray.notice(tr("Запис розмови"), tr("Запис зупинено: він триває вже 3 години. Почніть новий, якщо розмова триває."));
+                }
                 // the list's row and an open page follow the draft, rewritten on disk as often
                 if page_at.elapsed() >= records::DRAFT_EVERY {
                     page_at = Instant::now();

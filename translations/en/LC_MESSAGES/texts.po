@@ -339,3 +339,6 @@ msgstr "Could not process the recording"
 
 msgid "Частину розмови не вдається записати: {}"
 msgstr "Part of the conversation cannot be recorded: {}"
+
+msgid "Запис зупинено: він триває вже 3 години. Почніть новий, якщо розмова триває."
+msgstr "Recording stopped: it has run for 3 hours. Start a new one if the conversation goes on."

@@ -95,6 +95,13 @@ fn begin_both(mic: &Feed, out: &Feed) -> ((u32, std::sync::mpsc::Receiver<audio:
     (mic.begin(), out.begin())
 }
 
+/// The longest recording: its pass holds the whole audio in memory (about 550 MB per hour of recording).
+pub const MAX_LENGTH: Duration = Duration::from_secs(3 * 60 * 60);
+
+fn limit_reached(started: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(started) >= MAX_LENGTH
+}
+
 /// Called about 5 times a second while a recording runs (the pill's update).
 pub type Tick = Arc<dyn Fn() + Send + Sync>;
 
@@ -340,6 +347,11 @@ impl Records {
         self.active.as_ref()?.problem()
     }
 
+    /// The running recording has reached MAX_LENGTH.
+    pub fn too_long(&self, now: Instant) -> bool {
+        self.active.as_ref().is_some_and(|a| limit_reached(a.started, now))
+    }
+
     pub fn settings_changed(&self, s: &Settings) {
         if let Ok(mut g) = self.settings.lock() {
             *g = s.clone();
@@ -376,6 +388,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_recording_stops_after_three_hours() {
+        let t = Instant::now();
+        assert_eq!(MAX_LENGTH, Duration::from_secs(3 * 60 * 60));
+        assert!(!limit_reached(t, t));
+        assert!(!limit_reached(t, t + MAX_LENGTH - Duration::from_secs(1)));
+        assert!(limit_reached(t, t + MAX_LENGTH));
+        assert!(limit_reached(t, t + MAX_LENGTH * 2), "a tick that came late still stops it");
+    }
 
     #[test]
     fn start_only_from_idle() {
