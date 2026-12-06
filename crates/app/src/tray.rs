@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn icons_load() {
-        assert!(!load_icon(IDLE_ICO).is_invalid());
-        assert!(!load_icon(RECORDING_ICO).is_invalid());
+        assert!(!load_icon(IDLE_ICO, 16, 16).is_invalid());
+        assert!(!load_icon(RECORDING_ICO, 16, 16).is_invalid());
     }
 }
