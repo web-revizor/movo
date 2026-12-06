@@ -1,3 +1,4 @@
+pub mod file;
 pub mod gain;
 pub mod pipeline;
 pub mod resample;
