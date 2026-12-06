@@ -5,12 +5,13 @@ python -X utf8 tools/window_shots.py [--lang uk|en] [--out DIR] [--exe target/re
 Runs the settings window example in its check mode (off screen, never active, sample values: no real data) and, each
 time it saves a page, grabs the whole window with PrintWindow (the frame included, which the example's own snapshot
 lacks) into DIR/<page>.png. The window is off screen, so nothing shows on the user's desktop and no focus moves.
-Needs Pillow. The grabbed pages are a short moment after the example's own snapshots: compare by eye.
+Needs Pillow. The client area comes from the example's own snapshot (the software renderer leaves it blank in PrintWindow), pasted into the grabbed frame.
 """
 import argparse
 import ctypes
 import ctypes.wintypes as wt
 import os
+import struct
 import subprocess
 import tempfile
 import time
@@ -34,6 +35,8 @@ g.SelectObject.restype = wt.HGDIOBJ
 g.DeleteObject.argtypes = [wt.HGDIOBJ]
 g.DeleteDC.argtypes = [wt.HDC]
 g.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT]
+u.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+u.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
 u.EnumWindows.argtypes = [ctypes.c_void_p, wt.LPARAM]
 u.IsWindowVisible.argtypes = [wt.HWND]
 u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
@@ -60,6 +63,22 @@ def windows_of(pid: int) -> list[int]:
 
     u.EnumWindows(cb, 0)
     return out
+
+
+def client_box(h: int) -> tuple[int, int, int, int]:
+    """The client area inside the grabbed window picture: x, y, width, height."""
+    r, c, pt = wt.RECT(), wt.RECT(), wt.POINT(0, 0)
+    u.GetWindowRect(h, ctypes.byref(r))
+    u.GetClientRect(h, ctypes.byref(c))
+    u.ClientToScreen(h, ctypes.byref(pt))
+    return pt.x - r.left, pt.y - r.top, c.right, c.bottom
+
+
+def content_of(rgba: Path) -> Image.Image:
+    """The example's own snapshot of the page (width, height as u32 LE, then RGBA rows)."""
+    data = rgba.read_bytes()
+    w, hh = struct.unpack("<II", data[:8])
+    return Image.frombuffer("RGBA", (w, hh), data[8:], "raw", "RGBA", 0, 1).convert("RGB")
 
 
 def grab(h: int) -> Image.Image | None:
@@ -105,6 +124,11 @@ def main():
                 for h in windows_of(proc.pid):
                     im = grab(h)
                     if im is not None:
+                        x, y, cw, ch = client_box(h)
+                        page = content_of(f)
+                        if page.size != (cw, ch):
+                            page = page.resize((cw, ch), Image.LANCZOS)
+                        im.paste(page, (x, y))
                         im.save(out / f"{name}.png")
                         done.add(name)
                         print(out / f"{name}.png", im.size)

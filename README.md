@@ -1,73 +1,95 @@
 # Movo
 
-Push-to-talk dictation into any window on Windows with [tinyasr](https://github.com/dkaraush/tinyasr) (Telegram's on-device speech model, CPU only). Hold a mouse button or key, speak, release: the text is pasted at the cursor. One program, `movo.exe` (Rust, Slint windows), run from the repository or as a portable folder copied to another PC.
+**English** | [Українська](README.uk.md)
 
-## Setup
+Push-to-talk dictation for Windows. Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with [tinyasr](https://github.com/dkaraush/tinyasr), the speech model Telegram ships in its Android app.
 
-1. tinyasr: `git clone https://github.com/dkaraush/tinyasr vendor/tinyasr`, `git -C vendor/tinyasr checkout 70dc778`, `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch`.
-2. Model: unpack `en-ru-uk.tzf` from `vendor\tinyasr\models\` to `models\en-ru-uk.tzf` (or set its path as `model` in `movo.json`); for paragraphs also `tinypar.tpar` beside it (`tools\make_portable.py` unpacks it there when missing).
-3. Build: `cargo build --release -p movo` in the repo root (Rust via rustup, MSVC toolchain; `target-cpu=native` from `.cargo\config.toml`; on a PC in use: `pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo`).
-4. Run `target\release\movo.exe` (dev builds keep their settings in the repository root). The first start opens the settings window listening for the button.
-5. Dev tools are Python 3.12 scripts; two of them need packages (`tools\make_icons.py`, `tools\mix_noise.py`): `uv venv --python 3.12 .venv`, `uv pip install --python .venv\Scripts\python.exe -r requirements.txt`.
-6. Installer and updates (`tools\make_release.py`, `tools\check_release.py`): the .NET SDK, then `dotnet tool restore` in the repo root installs Velopack's `vpk` 1.2.161 for this repository (`dotnet-tools.json`).
+![The recording pill](docs/screenshots/pill/recording.png)
 
-## Dictation
+## Contents
 
-Hold the trigger, speak, release: the text is pasted at the cursor (clipboard restored after, the text kept out of the Win+V history), with a trailing space. A short click (< `click_seconds`) instead starts a recording that the next click stops; Esc cancels a recording. Recognition runs live while you speak (tinyasr `Session` with [earshot](https://github.com/pykeio/earshot) as its VAD), so the text is ready right after release (0.25 s after 20 s of speech).
+- [Features](#features)
+- [Install](#install)
+- [Usage](#usage)
+- [Settings](#settings)
+- [Build from source](#build-from-source)
+- [Notes](#notes)
+- [Credits and license](#credits-and-license)
 
-- **Tray icon:** blue while waiting, red while recording; right click → Налаштування… / Змінити кнопку… / Вийти, and Оновити до X (перезапуск) once an update is downloaded. A close request from another program (`taskkill` without /F, installers) quits like Вийти. One copy per settings file.
-- **Settings window:** sections Кнопка (learn a new button: press it twice; the key on screen goes down and a dot lights on each press), Текст (dictation language, space after the text, a long text split into paragraphs, quiet voice), Мікрофон (device, open only while recording), Пігулка (show it; a picture of the screen to its scale with six spots, top or bottom × left, centre or right: a click moves the pill there; sliders for the distance from the top or bottom edge and from the side; size 70–160 %, background transparency, theme; while this section is open the real pill shows on the screen with sample text, following every change before Зберегти, and clicks pass through it), Система (the program's language: as Windows, Українська or English; start with Windows: the current user's `Run` value). Changes apply on Зберегти without a restart; the window stays open.
-- **Languages:** the tray menu, messages, the pill and the settings window in Ukrainian or English; a new choice shows at once, the open settings window included. All English texts are in `translations\en\LC_MESSAGES\` (`texts.po`: the program, `settings-window.po`: the window), keyed by the Ukrainian text the code shows; `cargo test -p texts` fails when a shown text has no English, an English text is no longer used, or a `{}` is lost.
-- **Recording pill:** always on top, never takes the focus, lets clicks through except its stop and ✕ buttons, left out of screenshots and screen sharing; Windows' acrylic glass under it in the light / dark mode Windows uses; pulsing dot, timer, level wave, the last lines of live text (newest, least sure words grey), a spinner while the last words are recognized, then Windows' done or error icon (pasted / nothing heard). Its buttons and icons are Windows' own: the icon font (Segoe Fluent Icons; Segoe MDL2 Assets on Windows 10) on caption-style buttons that light up under the pointer.
-- **Settings file:** `movo.json` next to the exe (a copy installed by Setup.exe or unpacked from the updating zip: in the folder above `current\`, which updates keep), written with the defaults at the first start: `trigger`, `model` (relative paths count from the file's folder; an installed copy also looks in its program folder), `lang` (`uk`; several as `uk,en`), `beam` (4), `threads` (4), `input_device` (null = the Windows default), `min_seconds`, `click_seconds`, `trailing_space`, `beep`, `overlay`, `overlay_position` (`bottom-center`, `top-right`, …), `overlay_theme` (`auto`, `light`, `dark`), `overlay_size` (% of the usual size, 70–160; 100), `overlay_margin` (from the bottom or top screen edge to the pill, px at 100 % screen scale, 0–600; 140: above a chat window's input field), `overlay_side_margin` (from the left or right edge for a pill at that side, px, 0–600; 30), `overlay_transparency` (of the glass background, %: 0 opaque, 50 usual, 100 the bare blur; text and buttons stay opaque), `ui_language` (`auto`: Ukrainian when Windows shows its texts in Ukrainian, English otherwise; `uk`, `en`), `auto_gain` (raises a quiet microphone up to +30 dB; on), `mic_only_recording` (off: the stream stays open and keeps the last 0.5 s, so a word started with the press is not cut), `esc_cancels`, `paragraphs` (off: a text of 300+ characters from two or more sentences gets line and paragraph breaks from tinyasr's tinypar model, `tinypar.tpar` in the model's folder; without that file the text comes without breaks). A bad value takes its default and is reported; unknown keys are kept.
-- **Trigger:** any mouse button or key, with Ctrl / Alt / Shift / Win, or modifiers only; the trigger is swallowed (a Forward mouse button does not make the browser go Forward). Only the hook the trigger needs is installed; every other event passes untouched; its own injected Ctrl+V is ignored. With a keyboard trigger the paste waits until Ctrl / Alt / Shift / Win are released. Some mice's extra buttons (DPI-style) send nothing to Windows and can't be triggers (`tools\hid_sniff.py` shows what a device sends).
-- **Portable build (version 2.0.0, `version` in `crates\app\Cargo.toml`):** `tools\make_portable.py` makes `dist\movo-<version>\` and its zip (59 MB / 42 MB): `movo.exe` (18.5 MB), `models\en-ru-uk.tzf`, `models\tinypar.tpar` (0.8 MB), `LICENSES\`. Copy to another Windows PC and run `movo.exe`. For personal use only: see [License](#license). Built without `target-cpu=native` so it runs on any x86-64 CPU (tinyasr picks AVX2 / AVX-512 at run time). Measured (`dev-docs\checks-latest.md`): idle 74 MB working set / 53 MB private (Python 1.x: 110 / 437 MB); 96 MB at most while recognizing.
-- **Installer and updates ([Velopack](https://velopack.io)):** `tools\make_release.py` packs the portable folder into `dist\releases\`: `movo-win-Setup.exe` (51 MB; installs for the current user into `%LocalAppData%\movo`, no admin, Start menu shortcut, listed in installed programs), `movo-win-Portable.zip` (the same program unpacked anywhere, updating itself) and the update packages (full 44 MB; each next version also a delta from the one before, so the model is not downloaded again). Installed and updating-zip copies look for a new version a minute after the start and then once a day, download it in the background and offer Оновити до X (перезапуск) in the tray menu (not during a recording); a downloaded version not chosen is applied at the next start. Uninstalling also removes this copy's start-with-Windows value. Copies run otherwise (dev builds, the plain portable folder) never look. Where releases come from is `RELEASES_REPO` in `crates\app\src\updates.rs`: empty until the repository is public under its new name, so no copy looks for updates yet; `APP_ID` in `tools\make_release.py` never changes once a release is out. Not code-signed: Windows SmartScreen may warn on the first run of a downloaded Setup.exe.
-- **Windows run as administrator:** Windows keeps a normal program's input away from them (UIPI): while such a window is in front, the button is not seen and Ctrl+V does not reach it. To dictate into them, start `movo.exe` as administrator too (it then works in every window). Start with Windows does not keep that: the `Run` value starts it without administrator rights; for an elevated start, add a Task Scheduler task with "Run with highest privileges".
-- **GPU:** tinyasr has CPU kernels only (SIMD, int4 weights); there is no GPU path, and the wait after release is already 0.1–0.3 s.
-- **All checks:** `tools\run_checks.py` (needs no focus or mouse; the PC stays usable). Result table in `dev-docs\checks-latest.md`. Not covered automatically: a real recording from the microphone with a real button press, and the paste into another program's window (checked by daily use of the 2.0.0 build).
+## Features
 
-| Path | What |
+- Works in every window: hold the button, speak, release. A short click starts a recording and the next click stops it. Esc cancels.
+- Live recognition while you speak, so the text is ready right after you release (about 0.25 s after 20 s of speech).
+- English, Ukrainian and Russian (one model; several languages at once, e.g. English and Ukrainian).
+- A small always-on-top pill shows the recording: level wave, timer, the last lines of text, the result. It never takes the focus and is left out of screenshots and screen sharing.
+- Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
+- Optional paragraphs for long texts, automatic gain for quiet microphones.
+- Interface in Ukrainian or English (as Windows, or your choice).
+- Small: about 75 MB of memory while idle, one program.
+
+## Install
+
+Releases (Setup.exe and a portable zip) will be published on the Releases page of this repository. Until then, build it yourself: see [Build from source](#build-from-source).
+
+- **Setup.exe** installs for the current user (no administrator rights) and updates itself.
+- **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept next to it.
+- The program is not code-signed, so Windows SmartScreen may warn on the first start of a downloaded file.
+
+## Usage
+
+1. Start `movo.exe`. On the first start the settings window opens and waits for your button: press the mouse button or key you want to dictate with, then press it once more to confirm.
+2. Put the cursor where the text should go. Hold the button, speak, release.
+3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Change button, Quit.
+
+![Settings: the button](docs/screenshots/en/button.png)
+
+## Settings
+
+Open the tray menu, **Settings**.
+
+| Section | What you set |
 |---|---|
-| `crates\engine\` | the recognizer for the program and the CLI: live session (`Session`, earshot VAD, sure / draft text), `Resampler` (any rate → 16 kHz, rubato), `AutoGain` (quiet microphones raised up to +30 dB), `Pipeline` (rate → 16 kHz → [gain] → session), WAV reader. `cargo test -p engine` |
-| `crates\input\` | trigger: parsing / names (Ukrainian) / matching, learning (same combination twice), hold vs click with Esc / cancel (`Step`), low-level hooks on their own thread (`listen`: trigger + Esc while recording, keyboard hook added only while recording for a mouse trigger; `learn`), paste (clipboard: every memory format saved and put back, dictated text kept out of Win+V history; waits for modifiers; Ctrl+V by SendInput). `cargo test -p input -- --skip live_tests` = no input or clipboard touched; `live_tests` inject marked events caught by a swallowing hook and change the clipboard for a moment |
-| `crates\audio\` | microphone: `Mic` (open all the time or only while recording), `Feed` (0.5 s pre-roll, the recording's blocks on a channel, level, device loss ends the recording and marks the stream for reopening), cpal input stream (named or default microphone, channels mixed to mono), start / stop beeps. `device::live_tests` opens the default microphone for 0.5 s (nothing kept) |
-| `crates\pill\` | the recording pill (Slint, software renderer): `scene` = everything it shows at a moment (states, words fading in, scroll, slide, result marks), checked with a fake clock; window always on top, no focus, click-through except its stop / cancel buttons, left out of screen capture, Windows' acrylic under it (blurred live by the system; solid where Windows refuses it), on the screen with the cursor; `Look` = place, theme, size (drawn at screen scale × size, buttons and icons on whole device pixels) and distance from the edge, which follows the screen scale only, so a bigger pill keeps its place. `cargo test -p pill`; live check `cargo run --release -p pill --example probe` (shows the pill ~7 s, no input or focus; reports its CPU while recording; `--glass-shot <folder>` saves the live pill with its acrylic; `--size 1.3` checks it at that size) |
-| `crates\app\` | `movo.exe`, the program: tray icon (right click: Налаштування… / Змінити кнопку… / Вийти), trigger, microphone, recognition thread, paste, pill; settings `movo.json` next to the exe (dev builds: repository root), changed in the settings window and applied without a restart; with no button set the settings window opens listening for one; one copy per settings file (a copy with its own settings may run beside it); a close request from another program (`taskkill` without /F, installers) quits like Вийти; `--wav f.wav [--realtime] [--gain on\|off] [--clock real\|estimated] [--model f.tzf] [--lang] [--beam] [--threads] [--paragraphs on|off]`, defaults from the settings; `settings_form` maps settings to the window's choices and back |
-| `crates\settings-window\` | the settings window (Slint, Fluent style, light / dark as Windows): one fixed size (760 × 450, scaled with the screen, not resizable), sections in a sidebar with icons (Кнопка, Текст, Мікрофон, Пігулка, Система), the pill placed by spots on a picture of the screen (its work area, drawn to scale) with sliders for its distances, previewed live through the program's `preview` hook, changes kept until Зберегти (the window stays open and shows Збережено), its texts in Ukrainian or English (`@tr`, English bundled from `translations\en\LC_MESSAGES\settings-window.po`, switched while open), a new button learned inside the window (the program listens, the window shows each press on a big key with press dots). Only the window: the program fills a `Form` and gets it back. Self-check `cargo run --release -p settings-window --example show -- --check <folder>` (off screen, no focus; every section, learning, Зберегти; saves each state as .rgba for `tools\rgba_to_png.py`); `--lang en` the same in English; without `--check` the window opens with sample values to click through |
-| `crates\texts\` | the program's language (as Windows, or the `ui_language` setting) and its texts outside the settings window: `tr("…")` / `trf("… {} …", &[…])` give the Ukrainian text written in the code or its English from `translations\en\LC_MESSAGES\texts.po`; its tests scan every crate and the window for shown texts and check both .po files |
-| `tools\run_checks.py` | runs every check in order (lint, clippy, unit tests, release build, pill probe, settings window self-check, `check_app.py`, `check_wav.py`, portable build and its check, installer and update check; builds through `build-low.ps1`, the rest under `guarded-run.ps1`), prints and saves the summary to `dev-docs\checks-latest.md`; `--fast` = lint, clippy, unit tests |
-| `tools\check_app.py` | the Rust app as a user runs it, no input or focus (windows open inactive and off screen through `MOVO_QUIET_WINDOWS`): a copy of the exe in a `%TEMP%` folder with its own settings (trigger F24), runs beside the daily copy; tray icon shown, no error box, Налаштування… opens one settings window and its ✕ closes only it, Змінити кнопку… opens it listening and closing it keeps the app running, Вийти ends it and removes the icon; a second start ends on a close request (WM_CLOSE as `taskkill` sends); a third start with no button opens the settings window by itself; idle memory printed; folder, processes and any Run value of this copy removed after, also on failure |
-| `tools\check_wav.py` | recognition regression: `movo.exe --wav` (`--exe`, default `target\release\`) on five cases (one at 48 kHz, through the resampler; one long recording with `--paragraphs on`, which must have a break) vs the texts in `samples\expected.json` (pass within 10 % WER: tinyasr's re-decodes have a wall-clock budget, so a long recording varies by ~6 %); `--update` saves new texts after a deliberate change |
-| `tools\check_portable.py` | check of the newest `dist\movo-*.zip` unpacked under `%TEMP%` (drive C): `--wav` text of a sample and, fed at speaking pace, the wait after its end and peak memory; first start with no settings: tray icon, the settings window opens by itself, no error box, no DLL from this repo, cargo or the user's folders (DLLs that drivers inject are listed), idle memory, default settings written next to the exe, Вийти ends it and removes the icon; windows open inactive and off screen, runs beside the daily copy; `--report dev-docs\checks-latest.md` writes the measurements there; folder and process removed after |
-| `tools\make_release.py` | packs `dist\movo-<version>\` (run `make_portable.py` first) with Velopack's `vpk` into `--out` (default `dist\releases`, earlier releases kept there so the next one gets a delta): Setup.exe, the updating portable zip, full / delta packages and the feed files `releases.win.json`, `assets.win.json`. `--version` packs the folder as another version, `--id` under another id, `--no-shortcuts`. Publishing them as a GitHub release is a separate step |
-| `tools\check_release.py` | installer and updates as a user meets them, in a folder under `%TEMP%`, under its own id (`movo-check`): packs 2.0.0, installs it with `Setup.exe --silent`, starts it through the stub, settings above the program's folder; packs 2.0.1 (delta), the running copy downloads it in the background, the tray's update line applies it and starts it again, a hand-written setting kept; uninstall removes the program and its installed-programs entry, the user's start-with-Windows value unchanged. Windows off screen and inactive; the feed comes from `MOVO_UPDATES` (a folder or http address, looked at at once). Everything it made is removed after, also on failure |
-| `tools\make_portable.py` | builds the portable folder and zip (`--out`, default `dist`): `movo.exe` built in `target-portable\` without `target-cpu=native` (cargo runs every time), the model the settings name, licenses in `LICENSES\` (tinyasr, earshot, and each Rust crate behind the exe from `cargo tree`, with `THIRD-PARTY.txt` naming every crate's license). Run it as `pwsh -NoProfile -File tools/build-low.ps1 python -X utf8 tools/make_portable.py`. Replaces `dist\movo-<version>\` on every run |
-| `tools\build-low.ps1` | runs a build or test command gently while someone uses the PC: below-normal priority, cargo with 4 jobs, under `guarded-run.ps1` (limits from `BUILD_MEM_MB` / `BUILD_TIME_SEC`); `pwsh -NoProfile -File tools/build-low.ps1 cargo test --release -p pill` |
-| `tools\update_daily.py` | puts the newest build into the daily copy, the one installed by Setup.exe (`%LocalAppData%\movo\current\`; start with Windows points at it): quits the running copy as Вийти does, copies `target\release\movo.exe` over, starts it again (settings and models stay); fails without replacing anything if the copy does not quit in 10 s; run it directly, not under `guarded-run.ps1` (the guard ends the started copy with it) |
-| `tools\compare_wav.py` | runs `movo.exe --wav` over WAV files with `--switch NAME` off / on (plus `--fixed NAME=VALUE`), each run under `guarded-run.ps1`, and scores the texts by word error rate against the first file with switches off; `--out f.md` saves the table |
-| `tools\mix_noise.py` | writes noisy copies of a WAV for such comparisons: pink noise at `--snr` dB, optionally `--lead` seconds of noise before the speech (fixed seed); `--beep DB` the start beep at DB relative to the speech, as a press lays it out (`--beep off`: the same layout without it) |
-| `tools\rgba_to_png.py` | turns the pill probe's snapshots (`--example probe --snapshots <folder>`: the pill drawn without glass at each state) into PNG; `--crop x,y,w,h --zoom N` also writes an enlarged part (button icons) |
-| `tools\icon_sheet.py` | one zoomed picture of the pill's buttons and marks in every state at 70, 100, 125 and 160 % (probe snapshots with `--size`), to judge by eye that they are centred and sharp; writes `dev-docs\screens\pill\icons.png` (`--out`); run with `.venv\Scripts\python.exe` (Pillow) |
-| `tools\crate_ages.py` | supply-chain check: every crates.io package in `Cargo.lock` released at least 14 days ago (`--days`); exits 1 on a younger one; `--fix` downgrades each to the newest compatible version old enough (`cargo update --precise`) |
-| `tools\make_icons.py` | draws the tray icons into `crates\app\icons\` (built into the exe); needs Pillow (`.venv`, see Setup) |
-| `tools\hid_sniff.py` | diagnostics: raw HID / Raw Input events of one device (`python tools\hid_sniff.py 17EF`), to find mouse buttons the hooks don't see |
+| Button | the dictation button; whether Esc cancels a recording |
+| Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
+| Microphone | the device; open only while recording |
+| Pill | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
+| System | the program's language, start with Windows |
 
-## Upstream parts
+![Settings: text](docs/screenshots/en/text.png)
 
-[dkaraush/tinyasr](https://github.com/dkaraush/tinyasr) (GPL-3.0, models included): Rust library, Zipformer2 RNN-T/TDT, int4 weights; the Telegram Android client ships it (`TMessagesProj/jni/tinyasr`). Only int4 models are published, one file per language group.
+![Settings: pill](docs/screenshots/en/pill.png)
 
-| Path | What |
-|---|---|
-| `vendor\tinyasr\` | clone at `70dc778` (2026-12-05; library version 9: tinypar paragraphs, Polish / Czech / Slovak and Balkan models) with `vendor\tinyasr-external-vad.patch` applied: Silero VAD optional (empty `Files.vad`), new `Transcription::with_speech` takes the host's speech marks per 40 ms frame, new `Options.vad` gives a live `Session` the host's VAD (P(speech) per 512-sample chunk). Re-apply after an update: `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch` |
-| `licenses\earshot-MIT.txt` | earshot's license (earshot 1.2.2, pure Rust VAD, MIT / Apache-2.0), copied into the portable build |
-| `engines\tinyasr-cli\` | WAV → text CLI. `--mode file` (default) \| `live`; `--vad earshot` (default, both modes) \| `none`; `--beam 4`; `--threads` (all cores). Built with the workspace (`cargo build --release -p tinyasr-cli`, `target\release\tinyasr-cli.exe`); WAVs at other rates go through the engine's resampler |
+The pill in each state: recording, recognizing, pasted, nothing heard.
 
+![Recording](docs/screenshots/pill/recording.png)
+![Recognizing](docs/screenshots/pill/processing.png)
+![Pasted](docs/screenshots/pill/success.png)
+![Nothing heard](docs/screenshots/pill/failure.png)
 
-## Known issues
+Settings live in `movo.json` next to the program (installed copy: one folder above `current`). The window writes it; you may edit it by hand too.
 
-- tinyasr file mode (`tinyasr-cli --mode file`) drops words at its 20 s cut inside one recording; the dictation uses live mode and is not affected.
+Windows running as administrator ignore a normal program's input: to dictate into them, start Movo as administrator as well.
 
-## License
+## Build from source
 
-The code is GPL-3.0-or-later, as tinyasr. earshot is MIT (`licenses\earshot-MIT.txt`).
+You need Rust (MSVC toolchain, via rustup), Git and Windows 10 or 11.
+
+1. `git clone https://github.com/dkaraush/tinyasr vendor/tinyasr`
+2. `git -C vendor/tinyasr checkout 70dc778`, then `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch`
+3. Unpack the model `en-ru-uk.tzf` from `vendor\tinyasr\models\` to `models\en-ru-uk.tzf` (and `tinypar.tpar.gz` to `models\tinypar.tpar` for paragraphs).
+4. `cargo build --release -p movo`, then run `target\release\movo.exe`.
+
+Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshots, packaging); they are Python 3.12 scripts, some need `pip install -r requirements.txt`.
+
+## Notes
+
+- No GPU: tinyasr has CPU code only, and the wait after release is already a fraction of a second.
+- The first words of a recording are the least sure; the pill greys the words that may still change.
+
+## Credits and license
+
+Movo is free software under the GNU GPL v3 or later (see [LICENSE](LICENSE)), the same as the engine it builds on.
+
+- [tinyasr](https://github.com/dkaraush/tinyasr) by dkaraush (GPL-3.0): the recognizer and its models, trained on YODAS v3 (CC BY 3.0).
+- [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): voice activity detection ([licence text](licenses/earshot-MIT.txt)).
+- [Slint](https://slint.dev) for the windows, [Velopack](https://velopack.io) for the installer and updates, and the Rust crates listed in `Cargo.lock`.

@@ -24,7 +24,7 @@ pub const EDGE_MARGIN: f32 = 140.0;
 pub const SIDE_OFFSET: f32 = 30.0;
 
 pub const RED: u32 = 0xe24b4a;
-/// The brand's bright magenta: the recording dot, rings and level bars.
+/// The brand's bright magenta: the recording dot and rings, and the stop button under the pointer; the wave and the spinner take the palette's pink.
 pub const MAGENTA: u32 = 0xe6139b;
 pub const STOP_HOVER: u32 = 0xf24db5;
 pub const AMBER: u32 = 0xef9f27;
@@ -87,12 +87,14 @@ pub struct Palette {
     pub border: u32,
     /// None: the accent colour
     pub sheen: Option<u32>,
+    /// the brand's pink of the level wave and the spinner (pale on dark glass, deep on light)
+    pub wave: u32,
 }
 
 pub const DARK: Palette =
-    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_alpha: 0x30, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff) };
+    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_alpha: 0x30, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff), wave: 0xffb0d0 };
 pub const LIGHT: Palette =
-    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_alpha: 0x60, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None };
+    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_alpha: 0x60, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None, wave: 0xbd0078 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -385,17 +387,13 @@ impl Scene {
             _ => self.levels.iter_mut().for_each(|v| *v *= 0.8),
         }
         let bars = self.levels.map(|v| 3.0 + v * (HEADER - 8.0));
-        let bar_paint = Paint::solid(match self.mode {
-            Mode::Flash => self.dot,
-            Mode::Recording => MAGENTA,
-            _ => self.accent,
-        });
+        let bar_paint = Paint::solid(if self.mode == Mode::Flash { self.dot } else { p.wave });
         let mark = match self.mode {
             Mode::Processing => {
                 let k = (now - self.mode_since) / SPIN_S;
                 let ext = 200.0 + 70.0 * (k * std::f64::consts::PI).sin();
                 let start = -(k * 360.0) % 360.0;
-                Mark::Spinner { arc: arc_path(BUTTON / 2.0, BUTTON / 2.0, BUTTON / 2.0 - 3.0, start, ext), track: Paint { rgb: self.accent, alpha: 0.3 } }
+                Mark::Spinner { arc: arc_path(BUTTON / 2.0, BUTTON / 2.0, BUTTON / 2.0 - 3.0, start, ext), track: Paint { rgb: p.wave, alpha: 0.3 } }
             }
             Mode::Flash => {
                 let k = ease_out((now - self.mode_since) / MARK_S);

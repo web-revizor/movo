@@ -156,7 +156,7 @@ export component PillWindow inherits Window {
         height: btn;
         border-radius: 4px;
         visible: root.buttons;
-        background: stop-ta.pressed ? root.stop-color.with-alpha(0.2) : stop-ta.has-hover ? root.stop-color.with-alpha(0.3) : transparent;
+        background: stop-ta.pressed ? root.stop-hover.with-alpha(0.2) : stop-ta.has-hover ? root.stop-hover.with-alpha(0.3) : transparent;
         animate background { duration: 120ms; }
         Text {
             width: btn;
@@ -166,7 +166,7 @@ export component PillWindow inherits Window {
             font-family: root.icon-font;
             font-size: 11px;
             text: root.glyph-stop;
-            color: stop-ta.has-hover ? root.stop-hover : root.stop-color;
+            color: stop-ta.has-hover ? root.stop-hover : root.cancel-sign;
             animate color { duration: 120ms; }
         }
         stop-ta := TouchArea {

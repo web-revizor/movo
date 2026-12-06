@@ -522,7 +522,7 @@ impl PillUi {
             self.scale = scale;
             self.ui.window().dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
         }
-        self.ui.set_accent(rgb(th.accent));
+        self.ui.set_accent(rgb(pal.wave));
         self.ui.set_cancel_color(rgb(pal.muted));
         self.ui.set_cancel_sign(rgb(pal.text));
         // the acrylic, or a solid background where Windows has none
