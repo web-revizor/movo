@@ -43,8 +43,12 @@ export component PillWindow inherits Window {
     in property <string> spin-arc;
     in property <color> spin-track;
     in property <color> accent;
-    in property <float> disc;
     in property <string> sign;
+    in property <float> sign-k;
+    // Windows' icon font and its glyphs for the buttons
+    in property <string> icon-font: "Segoe Fluent Icons";
+    in property <string> glyph-cross;
+    in property <string> glyph-stop;
     in property <color> mark-color;
 
     in property <[WordItem]> words: [];
@@ -68,7 +72,6 @@ export component PillWindow inherits Window {
     // buttons and their icons sit on whole device pixels at any screen scale, so icons stay sharp and centred
     property <length> btn: snap(button);
     property <length> btn-y: snap(cy - button / 2);
-    property <length> square: btn - 2 * snap((btn - 10px) / 2);
     pure function snap(l: length) -> length { return round(l / 1phx) * 1phx; }
 
     default-font-family: "Segoe UI";
@@ -126,19 +129,19 @@ export component PillWindow inherits Window {
         y: btn-y;
         width: btn;
         height: btn;
-        border-radius: btn / 2;
+        border-radius: 4px;
         visible: root.buttons;
-        background: cancel-ta.has-hover ? root.cancel-color.with-alpha(0.45) : root.cancel-color.with-alpha(0.25);
+        background: cancel-ta.pressed ? root.cancel-color.with-alpha(0.3) : cancel-ta.has-hover ? root.cancel-color.with-alpha(0.45) : transparent;
         animate background { duration: 120ms; }
-        Path {
+        Text {
             width: btn;
             height: btn;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: "M 7.5 7.5 L 16.5 16.5 M 7.5 16.5 L 16.5 7.5";
-            stroke: root.cancel-sign;
-            stroke-width: 2px;
-            stroke-line-cap: round;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: root.icon-font;
+            font-size: 11px;
+            text: root.glyph-cross;
+            color: root.cancel-sign;
         }
         cancel-ta := TouchArea {
             mouse-cursor: pointer;
@@ -151,17 +154,20 @@ export component PillWindow inherits Window {
         y: btn-y;
         width: btn;
         height: btn;
-        border-radius: btn / 2;
+        border-radius: 4px;
         visible: root.buttons;
-        background: stop-ta.has-hover ? root.stop-hover : root.stop-color;
+        background: stop-ta.pressed ? root.stop-color.with-alpha(0.2) : stop-ta.has-hover ? root.stop-color.with-alpha(0.3) : transparent;
         animate background { duration: 120ms; }
-        Rectangle {
-            x: (btn - square) / 2;
-            y: self.x;
-            width: square;
-            height: square;
-            border-radius: 1.5px;
-            background: white;
+        Text {
+            width: btn;
+            height: btn;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: root.icon-font;
+            font-size: 11px;
+            text: root.glyph-stop;
+            color: stop-ta.has-hover ? root.stop-hover : root.stop-color;
+            animate color { duration: 120ms; }
         }
         stop-ta := TouchArea {
             mouse-cursor: pointer;
@@ -198,24 +204,16 @@ export component PillWindow inherits Window {
         y: btn-y;
         width: btn;
         height: btn;
-        Rectangle {
-            x: (button - self.width) / 2;
-            y: (button - self.height) / 2;
-            width: button * root.disc;
-            height: self.width;
-            border-radius: self.width / 2;
-            background: root.mark-color;
-        }
-        Path {
-            width: button;
-            height: button;
-            viewbox-width: 24;
-            viewbox-height: 24;
-            commands: root.sign;
-            stroke: white;
-            stroke-width: 2.2px;
-            stroke-line-cap: round;
-            stroke-line-join: round;
+        Text {
+            width: btn;
+            height: btn;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: root.icon-font;
+            font-size: 20px * (0.5 + 0.5 * root.sign-k);
+            opacity: root.sign-k;
+            text: root.sign;
+            color: root.mark-color;
         }
     }
 

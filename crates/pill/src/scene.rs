@@ -14,6 +14,11 @@ pub const TEXT_W: f32 = WIDTH - 2.0 * PAD;
 pub const HEIGHT: f32 = TEXT_TOP + LINE_H * LINES as f32 + PAD;
 pub const FONT_PX: f32 = 16.0;
 pub const STATE_FONT_PX: f32 = 13.0;
+/// Glyphs of Windows' icon font (Segoe Fluent Icons, Segoe MDL2 Assets on Windows 10): the same code in both.
+pub const DONE: &str = "\u{EC61}";
+pub const FAILED: &str = "\u{EB90}";
+pub const CROSS: &str = "\u{E711}";
+pub const STOP: &str = "\u{E73B}";
 /// From the screen edge (bottom or top) to the pill by default, logical pixels: above a chat window's input field.
 pub const EDGE_MARGIN: f32 = 140.0;
 pub const SIDE_OFFSET: f32 = 30.0;
@@ -130,8 +135,8 @@ pub enum Mark {
     None,
     /// SVG path of the turning arc (in a BUTTON × BUTTON box) and the colour of its track
     Spinner { arc: String, track: Paint },
-    /// disc scale 0..1 and the SVG path of the tick / cross drawn so far
-    Sign { disc: f32, path: String },
+    /// Windows' filled status icon (`DONE` or `FAILED`) and how far it has grown in (0..1)
+    Sign { glyph: &'static str, k: f32 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -388,8 +393,8 @@ impl Scene {
             }
             Mode::Flash => {
                 let k = ease_out((now - self.mode_since) / MARK_S);
-                let path = if self.flash == Some(Flash::Success) { tick_path(k) } else { cross_path(k) };
-                Mark::Sign { disc: 0.6 + 0.4 * k, path }
+                let glyph = if self.flash == Some(Flash::Success) { DONE } else { FAILED };
+                Mark::Sign { glyph, k }
             }
             _ => Mark::None,
         };
@@ -463,36 +468,6 @@ fn arc_path(cx: f32, cy: f32, r: f32, start: f64, extent: f64) -> String {
     let (x1, y1) = pt(start + extent);
     let large = if extent.abs() > 180.0 { 1 } else { 0 };
     format!("M {x0:.2} {y0:.2} A {r:.2} {r:.2} 0 {large} 0 {x1:.2} {y1:.2}")
-}
-
-/// The tick drawn to `k` (0..1) of its length, in a BUTTON box.
-fn tick_path(k: f32) -> String {
-    let (c, u) = (BUTTON / 2.0, BUTTON / 24.0);
-    // its outline's box centred in the circle, as icon sets centre a tick
-    let pts = [(c - 5.75 * u, c + 0.25 * u), (c - 1.75 * u, c + 4.25 * u), (c + 5.75 * u, c - 4.25 * u)];
-    let dist = |a: (f32, f32), b: (f32, f32)| ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
-    let (l1, l2) = (dist(pts[0], pts[1]), dist(pts[1], pts[2]));
-    let d = k * (l1 + l2);
-    if k <= 0.05 {
-        return String::new();
-    }
-    let lerp = |a: (f32, f32), b: (f32, f32), f: f32| (a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f);
-    if d <= l1 {
-        let e = lerp(pts[0], pts[1], d / l1);
-        format!("M {:.2} {:.2} L {:.2} {:.2}", pts[0].0, pts[0].1, e.0, e.1)
-    } else {
-        let e = lerp(pts[1], pts[2], (d - l1) / l2);
-        format!("M {:.2} {:.2} L {:.2} {:.2} L {:.2} {:.2}", pts[0].0, pts[0].1, pts[1].0, pts[1].1, e.0, e.1)
-    }
-}
-
-/// The cross grown to `k` (0..1), in a BUTTON box.
-fn cross_path(k: f32) -> String {
-    let (c, e) = (BUTTON / 2.0, 4.75 * BUTTON / 24.0 * k);
-    if e <= 0.01 {
-        return String::new();
-    }
-    format!("M {:.2} {:.2} L {:.2} {:.2} M {:.2} {:.2} L {:.2} {:.2}", c - e, c - e, c + e, c + e, c - e, c + e, c + e, c - e)
 }
 
 #[cfg(test)]
@@ -648,8 +623,5 @@ mod tests {
     #[test]
     fn paths() {
         assert!(arc_path(12.0, 12.0, 9.0, 0.0, 270.0).starts_with("M 21.00 12.00 A 9.00 9.00 0 1 0"));
-        assert_eq!(tick_path(0.0), "");
-        assert_eq!(tick_path(1.0).matches('L').count(), 2);
-        assert_eq!(cross_path(1.0).matches('M').count(), 2);
     }
 }

@@ -225,6 +225,12 @@ pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
     (x, y, w, h)
 }
 
+/// Windows' own icon font: Segoe Fluent Icons (Windows 11), else Segoe MDL2 Assets (Windows 10).
+fn icon_font() -> &'static str {
+    let fonts = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts")).unwrap_or_default();
+    if fonts.join("SegoeIcons.ttf").is_file() { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }
+}
+
 /// The work area of the screen with the cursor, logical pixels (width, height).
 pub fn work_area() -> (f32, f32) {
     let (r, dpi) = screen_under_cursor();
@@ -387,6 +393,9 @@ impl Pill {
         on_cancel: impl Fn() + 'static,
     ) -> Result<PillHandle, String> {
         let ui = PillWindow::new().map_err(|e| format!("pill: {e}"))?;
+        ui.set_icon_font(icon_font().into());
+        ui.set_glyph_cross(scene::CROSS.into());
+        ui.set_glyph_stop(scene::STOP.into());
         ui.on_stop_clicked(on_stop);
         ui.on_cancel_clicked(on_cancel);
         ui.window().on_close_requested(|| {
@@ -574,10 +583,10 @@ impl PillUi {
                 ui.set_spin_arc(arc.as_str().into());
                 ui.set_spin_track(color(*track));
             }
-            Mark::Sign { disc, path } => {
+            Mark::Sign { glyph, k } => {
                 ui.set_mark(2);
-                ui.set_disc(*disc);
-                ui.set_sign(path.as_str().into());
+                ui.set_sign(glyph.to_string().into());
+                ui.set_sign_k(*k);
             }
         }
         let words: Vec<WordItem> = f.words.iter().map(|w| WordItem { text: w.text.as_str().into(), x: w.x, y: w.y, color: color(w.paint) }).collect();
