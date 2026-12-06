@@ -122,9 +122,6 @@ msgstr "About 230 MB per hour. Without it only the text is kept"
 msgid "Видалити"
 msgstr "Delete"
 
-msgid "Для «Зберегти як…»"
-msgstr "For “Save as…”"
-
 msgid "Запис"
 msgstr "Recording"
 
@@ -137,8 +134,8 @@ msgstr "Recordings"
 msgid "Записів ще немає. Натисніть «Записати розмову», щоб почати."
 msgstr "No recordings yet. Click “Record a conversation” to start."
 
-msgid "Зберегти як…"
-msgstr "Save as…"
+msgid "Зберегти {}"
+msgstr "Save {}"
 
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
@@ -202,12 +199,6 @@ msgstr "Tell the speakers apart"
 
 msgid "Так, видалити"
 msgstr "Yes, delete"
-
-msgid "Текст (.txt)"
-msgstr "Text (.txt)"
-
-msgid "Формат файлу"
-msgstr "File format"
 
 msgid "Скопійовано"
 msgstr "Copied"

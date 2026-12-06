@@ -6,6 +6,8 @@ use records::{Record, State, Who};
 use settings_window::{RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
+use crate::settings::RECORD_FORMATS;
+
 /// The record's key: its folder name.
 pub fn key(r: &Record) -> String {
     r.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
@@ -83,9 +85,30 @@ pub fn find(root: &Path, key: &str) -> Option<Record> {
     records::list(root).into_iter().find(|r| self::key(r) == key)
 }
 
-/// The file name «Зберегти як…» offers: the program and the start time.
-pub fn file_name(r: &Record, plain: bool) -> String {
-    format!("{} {}.{}", name(r), key(r), if plain { "txt" } else { "md" })
+/// The file name the save dialog offers: the program and the start time, with `ext`.
+pub fn file_name(r: &Record, ext: &str) -> String {
+    format!("{} {}.{ext}", name(r), key(r))
+}
+
+/// What a record can be saved as: (extension, its name in menus), in the order of `RECORD_FORMATS`.
+pub fn formats() -> Vec<(String, String)> {
+    RECORD_FORMATS
+        .iter()
+        .map(|&e| {
+            let label = match e {
+                "md" => "Markdown (.md)".to_string(),
+                "txt" => tr("Текст (.txt)").to_string(),
+                _ => format!(".{e}"),
+            };
+            (e.to_string(), label)
+        })
+        .collect()
+}
+
+/// The format of the file chosen in the save dialog: by its extension, else `asked`.
+pub fn format_of(path: &Path, asked: usize) -> usize {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    ext.and_then(|e| RECORD_FORMATS.iter().position(|f| *f == e)).unwrap_or(asked)
 }
 
 #[cfg(test)]
@@ -168,8 +191,20 @@ mod tests {
         let r = record(&d, State::Done, Some("Zoom"));
         assert_eq!(find(&d, &key(&r)), Some(r.clone()));
         assert_eq!(find(&d, "nope"), None);
-        let n = file_name(&r, true);
+        let n = file_name(&r, "txt");
         assert!(n.starts_with("Zoom ") && n.ends_with(".txt") && !n.contains(':'), "{n}");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn formats_follow_the_settings_list_and_the_chosen_file_decides() {
+        let f = formats();
+        assert_eq!(f.iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), crate::settings::RECORD_FORMATS);
+        assert!(f.iter().all(|(e, label)| label.contains(&format!(".{e}"))), "{f:?}");
+        // the type picked in the dialog wins over the one the button asked for
+        assert_eq!(format_of(Path::new(r"C:\x\Zoom.TXT"), 0), 1);
+        assert_eq!(format_of(Path::new("a.md"), 1), 0);
+        assert_eq!(format_of(Path::new("a.docx"), 1), 1, "an unknown one keeps the asked format");
+        assert_eq!(format_of(Path::new("a"), 0), 0);
     }
 }

@@ -98,7 +98,8 @@ fn sample() -> Form {
         records_offer: true,
         records_speakers: true,
         records_keep_audio: false,
-        records_format: 0,
+        record_formats: vec![("md".into(), "Markdown (.md)".into()), ("txt".into(), "Текст (.txt)".into())],
+        record_format: 0,
         records_delete_on_uninstall: false,
         threads_list: ["Авто", "1", "2", "3", "4", "5", "6", "7", "8"].map(String::from).to_vec(),
         threads: 4,
@@ -118,7 +119,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
             slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view(4))));
         }),
         record_copy: Box::new(move |k| r3.borrow_mut().push(format!("copy {k}"))),
-        record_save: Box::new(move |k| r4.borrow_mut().push(format!("save {k}"))),
+        record_save: Box::new(move |k, f| r4.borrow_mut().push(format!("save {k} {f}"))),
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         ..quiet_hooks()
@@ -134,7 +135,7 @@ fn quiet_hooks() -> Hooks {
         record_toggle: Box::new(|| {}),
         record_open: Box::new(|_| {}),
         record_copy: Box::new(|_| {}),
-        record_save: Box::new(|_| {}),
+        record_save: Box::new(|_, _| {}),
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
     }
@@ -350,7 +351,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.auto_update), "the records settings come back as given");
+                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.auto_update), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
@@ -487,15 +488,19 @@ fn main() {
                 ok(w(|ui| !ui.get_record_done()) == Some(true), "Скопійовано fades after a moment");
                 settings_window::record_copied(false);
                 ok(w(|ui| !ui.get_record_done()) == Some(true), "a failed copy shows nothing");
-                w(|ui| ui.invoke_record_save());
+                // the page's Зберегти: the open record in the format it shows
+                ok(w(|ui| ui.get_record_key() == OPENED && ui.get_record_format() == 0) == Some(true), "the page knows its record and the save format");
+                w(|ui| ui.invoke_record_save(ui.get_record_key(), ui.get_record_format()));
                 settings_window::record_saved();
+                settings_window::record_format(1);
+                ok(w(|ui| ui.get_record_format() == 1) == Some(true), "Зберегти follows the format a record was last saved in");
             }
             26 => {
                 ok(w(|ui| ui.get_record_done() && ui.get_record_done_kind() == 2) == Some(true), "Збережено у файл shows after Зберегти як…");
                 shot("record-delete");
-                w(|ui| ui.invoke_record_delete());
+                w(|ui| ui.invoke_record_delete(ui.get_record_key()));
                 let acts: Vec<String> = asked.borrow()[2..].iter().filter(|a| !a.starts_with("rename")).cloned().collect();
-                ok(acts == [format!("copy {OPENED}"), format!("save {OPENED}"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
+                ok(acts == [format!("copy {OPENED}"), format!("save {OPENED} 0"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
                 ok(w(|ui| !ui.get_confirm_delete()) == Some(true), "the delete question closes after the answer");
                 settings_window::record_page(None);
             }

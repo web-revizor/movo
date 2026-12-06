@@ -1,7 +1,8 @@
 // The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Switch, ComboBox, Button, Palette, Slider, ScrollView, LineEdit } from "std-widgets.slint";
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
+import { Btn, SplitBtn, Toggle, Choice, Range } from "controls.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed
 export struct RecordRow {
@@ -42,13 +43,25 @@ global Voices {
     }
 }
 
-// a record's row: date, title and summary, its state on the right; the whole row opens it
+// a record's row: date, title and summary, its state or quick actions on the right; the rest of the row opens it
 component RecordItem inherits Rectangle {
     in property <RecordRow> item;
+    // the save formats as on the record's page
+    in property <[string]> formats;
+    in property <[string]> exts;
+    in property <int> format;
     callback clicked();
+    callback save(int);
+    callback delete();
+    // Видалити asks once more in the row
+    property <bool> confirming;
     min-height: 52px;
     background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
     animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
@@ -93,10 +106,53 @@ component RecordItem inherits Rectangle {
                 }
             }
         }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        // a finished record: save it or delete it without opening it; a failed one can only be deleted
+        if (root.item.state == 0 || root.item.state == 3) && !root.confirming: HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            if root.item.state == 0: VerticalLayout {
+                alignment: center;
+                SplitBtn {
+                    small: true;
+                    text: "." + root.exts[root.format];
+                    items: root.formats;
+                    current: root.format;
+                    clicked => { root.save(root.format); }
+                    pick(i) => { root.save(i); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    text: @tr("Видалити");
+                    clicked => { root.confirming = true; }
+                }
+            }
+        }
+        if root.confirming: HorizontalLayout {
+            alignment: center;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    text: @tr("Так, видалити");
+                    clicked => {
+                        root.confirming = false;
+                        root.delete();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    text: @tr("Ні");
+                    clicked => { root.confirming = false; }
+                }
+            }
+        }
     }
 }
 
@@ -256,6 +312,7 @@ component NavItem inherits Rectangle {
         }
     }
     ta := TouchArea {
+        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
@@ -538,13 +595,18 @@ export component SettingsWindow inherits Window {
     in-out property <bool> records-speakers;
     in-out property <bool> records-keep-audio;
     in-out property <bool> records-delete-on-uninstall;
-    // 0 Markdown, 1 plain text
-    in-out property <int> records-format;
+    // what a record can be saved as (names in the menu, extensions), and the one «Зберегти» uses now
+    in property <[string]> record-formats;
+    in property <[string]> record-format-exts;
+    in-out property <int> record-format;
+    // the open record's key
+    in property <string> record-key;
     callback record-toggle();
     callback record-show(string);
     callback record-copy();
-    callback record-save();
-    callback record-delete();
+    // a record's key and the format to save it in
+    callback record-save(string, int);
+    callback record-delete(string);
 
     in-out property <string> trigger-label;
     in-out property <bool> esc-cancels;
@@ -683,9 +745,8 @@ export component SettingsWindow inherits Window {
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
-                            Button {
+                            Btn {
                                 text: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
-                                min-width: self.preferred-width;
                                 primary: root.record-phase == 0;
                                 enabled: root.record-phase != 2;
                                 clicked => { root.record-toggle(); }
@@ -713,7 +774,12 @@ export component SettingsWindow inherits Window {
                                         if i > 0: Line { }
                                         RecordItem {
                                             item: r;
+                                            formats: root.record-formats;
+                                            exts: root.record-format-exts;
+                                            format: root.record-format;
                                             clicked => { root.record-show(r.key); }
+                                            save(f) => { root.record-save(r.key, f); }
+                                            delete => { root.record-delete(r.key); }
                                         }
                                     }
                                 }
@@ -726,7 +792,7 @@ export component SettingsWindow inherits Window {
                                     Row {
                                         title: @tr("Пропонувати запис, коли програма починає дзвінок");
                                         note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
-                                        Switch {
+                                        Toggle {
                                             checked <=> root.records-offer;
                                             toggled => { root.changed = true; }
                                         }
@@ -735,7 +801,7 @@ export component SettingsWindow inherits Window {
                                     Row {
                                         title: @tr("Розрізняти співрозмовників");
                                         note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
-                                        Switch {
+                                        Toggle {
                                             checked <=> root.records-speakers;
                                             toggled => { root.changed = true; }
                                         }
@@ -744,27 +810,16 @@ export component SettingsWindow inherits Window {
                                     Row {
                                         title: @tr("Зберігати аудіо");
                                         note: @tr("Близько 230 МБ на годину. Без цього лишається тільки текст");
-                                        Switch {
+                                        Toggle {
                                             checked <=> root.records-keep-audio;
                                             toggled => { root.changed = true; }
                                         }
                                     }
                                     Line { }
                                     Row {
-                                        title: @tr("Формат файлу");
-                                        note: @tr("Для «Зберегти як…»");
-                                        ComboBox {
-                                            width: 190px;
-                                            model: ["Markdown (.md)", @tr("Текст (.txt)")];
-                                            current-index <=> root.records-format;
-                                            selected => { root.changed = true; }
-                                        }
-                                    }
-                                    Line { }
-                                    Row {
                                         title: @tr("Видаляти записи разом із програмою");
                                         note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
-                                        Switch {
+                                        Toggle {
                                             checked <=> root.records-delete-on-uninstall;
                                             toggled => { root.changed = true; }
                                         }
@@ -819,31 +874,29 @@ export component SettingsWindow inherits Window {
                                 opacity: root.record-done ? 1 : 0;
                                 animate opacity { duration: 250ms; }
                             }
-                            Button {
+                            Btn {
                                 text: @tr("Копіювати");
-                                min-width: self.preferred-width;
                                 enabled: root.record-lines.length > 0;
                                 clicked => { root.record-copy(); }
                             }
-                            Button {
-                                text: @tr("Зберегти як…");
-                                min-width: self.preferred-width;
+                            SplitBtn {
+                                text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
                                 enabled: root.record-lines.length > 0;
-                                clicked => { root.record-save(); }
+                                items: root.record-formats;
+                                current: root.record-format;
+                                clicked => { root.record-save(root.record-key, root.record-format); }
+                                pick(i) => { root.record-save(root.record-key, i); }
                             }
-                            if !root.record-busy && !root.confirm-delete: Button {
+                            if !root.record-busy && !root.confirm-delete: Btn {
                                 text: @tr("Видалити");
-                                min-width: self.preferred-width;
                                 clicked => { root.confirm-delete = true; }
                             }
-                            if !root.record-busy && root.confirm-delete: Button {
+                            if !root.record-busy && root.confirm-delete: Btn {
                                 text: @tr("Так, видалити");
-                                min-width: self.preferred-width;
-                                clicked => { root.record-delete(); }
+                                clicked => { root.record-delete(root.record-key); }
                             }
-                            if !root.record-busy && root.confirm-delete: Button {
+                            if !root.record-busy && root.confirm-delete: Btn {
                                 text: @tr("Ні");
-                                min-width: self.preferred-width;
                                 clicked => { root.confirm-delete = false; }
                             }
                         }
@@ -954,7 +1007,7 @@ export component SettingsWindow inherits Window {
                                     listening: root.learning;
                                     down: root.key-down;
                                 }
-                                Button {
+                                Btn {
                                     text: @tr("Змінити…");
                                     enabled: !root.learning;
                                     clicked => { root.learn(); }
@@ -979,7 +1032,7 @@ export component SettingsWindow inherits Window {
                                         wrap: word-wrap;
                                         color: Palette.foreground.with-alpha(0.8);
                                     }
-                                    Button {
+                                    Btn {
                                         text: @tr("Скасувати");
                                         clicked => { root.learn-cancel(); }
                                     }
@@ -989,7 +1042,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Esc скасовує запис");
                                 note: @tr("Нічого не вставляється");
-                                Switch {
+                                Toggle {
                                     checked <=> root.esc-cancels;
                                     toggled => { root.changed = true; }
                                 }
@@ -1003,7 +1056,7 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: @tr("Мова диктування");
-                                ComboBox {
+                                Choice {
                                     width: 230px;
                                     model: root.langs;
                                     current-index <=> root.lang;
@@ -1013,7 +1066,7 @@ export component SettingsWindow inherits Window {
                             Line { }
                             Row {
                                 title: @tr("Пробіл після тексту");
-                                Switch {
+                                Toggle {
                                     checked <=> root.trailing-space;
                                     toggled => { root.changed = true; }
                                 }
@@ -1021,7 +1074,7 @@ export component SettingsWindow inherits Window {
                             Line { }
                             Row {
                                 title: @tr("Довгий текст ділити на абзаци");
-                                Switch {
+                                Toggle {
                                     checked <=> root.paragraphs;
                                     toggled => { root.changed = true; }
                                 }
@@ -1029,7 +1082,7 @@ export component SettingsWindow inherits Window {
                             Line { }
                             Row {
                                 title: @tr("Підсилювати тихий голос");
-                                Switch {
+                                Toggle {
                                     checked <=> root.auto-gain;
                                     toggled => { root.changed = true; }
                                 }
@@ -1043,7 +1096,7 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: @tr("Мікрофон");
-                                ComboBox {
+                                Choice {
                                     width: 230px;
                                     model: root.devices;
                                     current-index <=> root.device;
@@ -1054,7 +1107,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Вмикати мікрофон лише під час запису");
                                 note: @tr("Перше слово може трохи обрізатися");
-                                Switch {
+                                Toggle {
                                     checked <=> root.mic-only;
                                     toggled => { root.changed = true; }
                                 }
@@ -1062,7 +1115,7 @@ export component SettingsWindow inherits Window {
                             Line { }
                             Row {
                                 title: @tr("Звук на початку й у кінці запису");
-                                Switch {
+                                Toggle {
                                     checked <=> root.beep;
                                     toggled => { root.changed = true; }
                                 }
@@ -1076,7 +1129,7 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: @tr("Показувати індикатор запису");
-                                Switch {
+                                Toggle {
                                     checked <=> root.overlay;
                                     toggled => { root.changed = true; }
                                 }
@@ -1105,7 +1158,7 @@ export component SettingsWindow inherits Window {
                                     text: @tr("Тема");
                                     color: Palette.foreground;
                                 }
-                                ComboBox {
+                                Choice {
                                     enabled: root.overlay;
                                     model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
                                     current-index <=> root.theme;
@@ -1123,7 +1176,7 @@ export component SettingsWindow inherits Window {
                                         color: Palette.foreground.with-alpha(0.75);
                                     }
                                 }
-                                Slider {
+                                Range {
                                     enabled: root.overlay;
                                     minimum: 0;
                                     maximum: 600;
@@ -1147,7 +1200,7 @@ export component SettingsWindow inherits Window {
                                         color: Palette.foreground.with-alpha(0.75);
                                     }
                                 }
-                                Slider {
+                                Range {
                                     enabled: root.overlay && Math.mod(root.position, 3) != 1;
                                     minimum: 0;
                                     maximum: 600;
@@ -1163,7 +1216,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Розмір");
                                 enabled: root.overlay;
-                                Slider {
+                                Range {
                                     width: 200px;
                                     enabled: root.overlay;
                                     minimum: 70;
@@ -1184,11 +1237,12 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Прозорість фону");
                                 enabled: root.overlay;
-                                Slider {
+                                Range {
                                     width: 200px;
                                     enabled: root.overlay;
                                     minimum: 0;
                                     maximum: 100;
+                                    step: 5;
                                     value: root.transparency;
                                     changed(v) => {
                                         root.transparency = Math.round(v / 5) * 5;
@@ -1210,7 +1264,7 @@ export component SettingsWindow inherits Window {
                         Card {
                             Row {
                                 title: @tr("Мова програми");
-                                ComboBox {
+                                Choice {
                                     width: 230px;
                                     // the languages by their own names
                                     model: [@tr("Як у Windows"), "Українська", "English"];
@@ -1221,7 +1275,7 @@ export component SettingsWindow inherits Window {
                             Line { }
                             Row {
                                 title: @tr("Запускати разом із Windows");
-                                Switch {
+                                Toggle {
                                     checked <=> root.autostart;
                                     toggled => { root.changed = true; }
                                 }
@@ -1230,7 +1284,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Оновлюватися автоматично");
                                 note: @tr("Нова версія встановиться під час наступного запуску");
-                                Switch {
+                                Toggle {
                                     checked <=> root.auto-update;
                                     toggled => { root.changed = true; }
                                 }
@@ -1245,7 +1299,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Ядра процесора");
                                 note: @tr("Більше — швидше, але іншим програмам лишається менше");
-                                ComboBox {
+                                Choice {
                                     width: 230px;
                                     model: root.threads-list;
                                     current-index <=> root.threads;
@@ -1256,7 +1310,7 @@ export component SettingsWindow inherits Window {
                             Row {
                                 title: @tr("Розпізнавання");
                                 note: @tr("Точніше — трохи довше чекати на текст");
-                                ComboBox {
+                                Choice {
                                     width: 230px;
                                     model: root.speeds;
                                     current-index <=> root.speed;
@@ -1279,11 +1333,11 @@ export component SettingsWindow inherits Window {
                     animate opacity { duration: 250ms; }
                 }
                 Rectangle { width: 4px; }
-                Button {
+                Btn {
                     text: root.changed ? @tr("Скасувати") : @tr("Закрити");
                     clicked => { root.cancel(); }
                 }
-                Button {
+                Btn {
                     text: @tr("Зберегти");
                     primary: true;
                     enabled: root.changed && !root.learning;

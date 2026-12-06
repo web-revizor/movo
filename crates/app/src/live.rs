@@ -49,7 +49,10 @@ enum Event {
     /// the settings window asks about a record, by its folder name
     RecordOpen(String),
     RecordCopy(String),
-    RecordSave(String),
+    /// (record key, index in `records_ui::formats`)
+    RecordSave(String, usize),
+    /// a record was saved in this format: «Зберегти» uses it from now on
+    RecordFormat(usize),
     RecordDelete(String),
     /// (record key, speaker key, name)
     RecordRename(String, String, String),
@@ -394,8 +397,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             let _ = tx.send(make(key));
         })
     };
-    let (open, copy, save, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordSave, &tx), ask(Event::RecordDelete, &tx));
-    let (toggle, rename) = (tx.clone(), tx.clone());
+    let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
+    let (toggle, rename, save) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -423,7 +426,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             record_open: open,
             record_copy: copy,
-            record_save: save,
+            record_save: Box::new(move |key, format| {
+                let _ = save.send(Event::RecordSave(key, format));
+            }),
             record_delete: delete,
             record_rename: Box::new(move |key, speaker, name| {
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
@@ -455,7 +460,7 @@ fn refresh_records(c: &Controller<Live>) {
 }
 
 /// The settings window asked about a record.
-fn record_asked(c: &mut Controller<Live>, ev: Event) {
+fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
     let root = c.parts.records.root().to_path_buf();
     match ev {
         Event::RecordOpen(key) => {
@@ -480,14 +485,23 @@ fn record_asked(c: &mut Controller<Live>, ev: Event) {
             }
             refresh_records(c);
         }
-        Event::RecordSave(key) => {
-            let plain = c.parts.s.records_format == "txt";
+        Event::RecordSave(key, asked) => {
+            let formats = records_ui::formats();
+            let Some((ext, _)) = formats.get(asked).cloned() else { return };
+            // the asked format first in the dialog; a type picked there decides
+            let mut types = formats.clone();
+            types.rotate_left(asked);
+            let tx = tx.clone();
             pill::on_ui(move || {
                 let Some(r) = records_ui::find(&root, &key) else { return };
-                let Some(path) = settings_window::save_dialog(&records_ui::file_name(&r, plain), plain) else { return };
-                let as_text = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"));
-                match records::export(&r, &path, as_text) {
-                    Ok(()) => settings_window::record_saved(),
+                let Some(path) = settings_window::save_dialog(&records_ui::file_name(&r, &ext), &types) else { return };
+                let used = records_ui::format_of(&path, asked);
+                match records::export(&r, &path, formats[used].0 == "txt") {
+                    Ok(()) => {
+                        settings_window::record_saved();
+                        settings_window::record_format(used);
+                        let _ = tx.send(Event::RecordFormat(used));
+                    }
                     Err(e) => win::error_box(&trf("Не вдалося зберегти: {}", &[&e])),
                 }
             });
@@ -617,7 +631,15 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     refresh_records(c);
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(_) | Event::RecordDelete(_) | Event::RecordRename(..)) => record_asked(c, ev),
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordRename(..)) => {
+                record_asked(c, ev, &tx);
+            }
+            Event::RecordFormat(i) => {
+                if let Some(ext) = crate::settings::RECORD_FORMATS.get(i).filter(|e| **e != c.parts.s.records_format) {
+                    c.parts.s.records_format = ext.to_string();
+                    save_one(path, |s| s.records_format = ext.to_string());
+                }
+            }
             Event::Call(ch) => {
                 let may = may_offer(c);
                 show_offers(c, offers.change(ch, may, Instant::now()));

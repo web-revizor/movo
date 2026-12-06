@@ -124,7 +124,8 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_offer: s.records_offer,
         records_speakers: s.records_speakers,
         records_keep_audio: s.records_keep_audio,
-        records_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
+        record_formats: crate::records_ui::formats(),
+        record_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
         records_delete_on_uninstall: s.records_delete_on_uninstall,
         auto_update: s.auto_update,
     };
@@ -172,9 +173,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.records_offer = f.records_offer;
     s.records_speakers = f.records_speakers;
     s.records_keep_audio = f.records_keep_audio;
-    if let Some(r) = RECORD_FORMATS.get(f.records_format) {
-        s.records_format = r.to_string();
-    }
+    // records_format is the last one a record was saved in: set by saving one, never by this form
     s.records_delete_on_uninstall = f.records_delete_on_uninstall;
     s.auto_update = f.auto_update;
     if let Some(t) = lists.threads.get(f.threads) {
@@ -328,15 +327,31 @@ mod tests {
     fn records_settings_reach_the_settings() {
         let s = settings(|_| {});
         let (mut f, lists) = form(&s, &model(), &[], false);
-        assert_eq!((f.records_offer, f.records_speakers, f.records_keep_audio, f.records_format), (true, true, false, 0));
-        (f.records_offer, f.records_speakers, f.records_keep_audio, f.records_format) = (false, false, true, 1);
+        assert_eq!((f.records_offer, f.records_speakers, f.records_keep_audio), (true, true, false));
+        (f.records_offer, f.records_speakers, f.records_keep_audio) = (false, false, true);
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
-        assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio, back.records_format.as_str()), (false, false, true, "txt"));
+        assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio), (false, false, true));
         assert!(!f.records_delete_on_uninstall);
         f.records_delete_on_uninstall = true;
         apply(&f, &lists, &mut back);
         assert!(back.records_delete_on_uninstall);
+    }
+
+    #[test]
+    fn the_save_format_is_shown_but_only_saving_a_record_changes_it() {
+        let s = settings(|s| s.records_format = "txt".into());
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!(f.record_formats, crate::records_ui::formats());
+        assert_eq!(f.record_formats[f.record_format].0, "txt");
+        // the window was open while a record was saved as .md: Зберегти of the settings keeps that
+        f.record_format = 0;
+        let mut back = settings(|s| s.records_format = "md".into());
+        apply(&f, &lists, &mut back);
+        assert_eq!(back.records_format, "md");
+        f.record_format = 1;
+        apply(&f, &lists, &mut back);
+        assert_eq!(back.records_format, "md");
     }
 
     #[test]

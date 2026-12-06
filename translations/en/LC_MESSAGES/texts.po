@@ -310,8 +310,8 @@ msgstr "audio kept"
 msgid "Запис ще не завершено"
 msgstr "The recording is not finished yet"
 
-msgid "Текст (*.txt)"
-msgstr "Text (*.txt)"
+msgid "Текст (.txt)"
+msgstr "Text (.txt)"
 
 msgid "Іде запис; поки показано чернетку."
 msgstr "Recording; the draft is shown for now."

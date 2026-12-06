@@ -46,8 +46,9 @@ pub struct Form {
     pub records_offer: bool,
     pub records_speakers: bool,
     pub records_keep_audio: bool,
-    /// «Зберегти як…»: 0 Markdown, 1 plain text
-    pub records_format: usize,
+    /// what a record can be saved as: (extension, name in the menu); `record_format` is the one «Зберегти» uses now
+    pub record_formats: Vec<(String, String)>,
+    pub record_format: usize,
     pub records_delete_on_uninstall: bool,
     /// recognition threads: «Авто», then the numbers
     pub threads_list: Vec<String>,
@@ -134,8 +135,10 @@ pub struct Hooks {
     /// a row clicked: answer with `record_page`
     pub record_open: Box<dyn Fn(String)>,
     pub record_copy: Box<dyn Fn(String)>,
-    pub record_save: Box<dyn Fn(String)>,
-    /// confirmed by a second click
+    /// (record key, index in `Form::record_formats`), from its page or its row in the list: answer with
+    /// `save_dialog`, then `record_saved` and `record_format`
+    pub record_save: Box<dyn Fn(String, usize)>,
+    /// confirmed by a second click, on the record's page or in its row
     pub record_delete: Box<dyn Fn(String)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
     /// with `record_page`; the window shows a non-empty name at once
@@ -273,11 +276,14 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         }
     };
     ui.on_record_copy(on_record(|h| &h.record_copy));
-    ui.on_record_save(on_record(|h| &h.record_save));
-    let delete = on_record(|h| &h.record_delete);
-    ui.on_record_delete(move || {
-        with(|o| o.ui.set_confirm_delete(false));
-        delete();
+    ui.on_record_save(|key, format| {
+        with(|o| (o.hooks.record_save)(key.into(), format.max(0) as usize));
+    });
+    ui.on_record_delete(|key| {
+        with(|o| {
+            o.ui.set_confirm_delete(false);
+            (o.hooks.record_delete)(key.into());
+        });
     });
     ui.on_record_rename(|speaker, name| {
         with(|o| {
@@ -438,6 +444,7 @@ pub fn record_page(view: Option<RecordView>) {
             if same && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
                 o.ui.set_record_editing("".into());
             }
+            o.ui.set_record_key(v.key.as_str().into());
             o.record = Some(v.key);
             o.ui.set_record_open(true);
             follow
@@ -491,9 +498,14 @@ pub fn record_copied(ok: bool) {
     }
 }
 
-/// After Зберегти як…: «Збережено у файл» for a moment.
+/// After a record was saved: «Збережено у файл» for a moment (on its page).
 pub fn record_saved() {
     record_done(2);
+}
+
+/// The format «Зберегти» uses from now on (the last one a record was saved in).
+pub fn record_format(i: usize) {
+    with(|o| o.ui.set_record_format(i as i32));
 }
 
 fn record_done(kind: i32) {
@@ -518,14 +530,15 @@ pub fn shown_record() -> Option<String> {
     with(|o| o.record.clone().filter(|_| o.ui.get_record_open())).flatten()
 }
 
-/// «Зберегти як…»: the file the person chose (None: cancelled), owned by the window when it is open. `plain`: plain
-/// text offered first. Runs a modal dialog on the UI thread.
-pub fn save_dialog(name: &str, plain: bool) -> Option<std::path::PathBuf> {
+/// Saving a record: the file the person chose (None: cancelled), owned by the window when it is open. `types`:
+/// (extension, name) of each file type offered, the first one chosen at the start. Runs a modal dialog on the UI
+/// thread.
+pub fn save_dialog(name: &str, types: &[(String, String)]) -> Option<std::path::PathBuf> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
-    use windows::core::{HSTRING, PCWSTR, w};
+    use windows::core::{HSTRING, PCWSTR};
     let owner = with(|o| {
         o.ui.window().with_winit_window(|ww: &winit::window::Window| {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -537,17 +550,19 @@ pub fn save_dialog(name: &str, plain: bool) -> Option<std::path::PathBuf> {
     })
     .flatten()
     .flatten();
-    let (md_name, txt_name) = (HSTRING::from("Markdown (*.md)"), HSTRING::from(texts::tr("Текст (*.txt)")));
-    let md = COMDLG_FILTERSPEC { pszName: PCWSTR(md_name.as_ptr()), pszSpec: w!("*.md") };
-    let txt = COMDLG_FILTERSPEC { pszName: PCWSTR(txt_name.as_ptr()), pszSpec: w!("*.txt") };
-    let filters = if plain { [txt, md] } else { [md, txt] };
+    let (first, _) = types.first()?;
+    // the strings live until the dialog is gone
+    let names: Vec<(HSTRING, HSTRING)> = types.iter().map(|(e, n)| (HSTRING::from(n.as_str()), HSTRING::from(format!("*.{e}")))).collect();
+    let filters: Vec<COMDLG_FILTERSPEC> =
+        names.iter().map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) }).collect();
+    let ext = HSTRING::from(first.as_str());
     // SAFETY: COM calls on this thread with values that outlive them; the returned string is freed once.
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // already initialised by the window: fine
         let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         d.SetFileTypes(&filters).ok()?;
         d.SetFileTypeIndex(1).ok()?;
-        d.SetDefaultExtension(if plain { w!("txt") } else { w!("md") }).ok()?;
+        d.SetDefaultExtension(&ext).ok()?;
         d.SetFileName(&HSTRING::from(name)).ok()?;
         d.Show(owner).ok()?;
         let item = d.GetResult().ok()?;
@@ -606,7 +621,9 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_records_offer(f.records_offer);
     ui.set_records_speakers(f.records_speakers);
     ui.set_records_keep_audio(f.records_keep_audio);
-    ui.set_records_format(f.records_format as i32);
+    ui.set_record_formats(strings(&f.record_formats.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()));
+    ui.set_record_format_exts(strings(&f.record_formats.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>()));
+    ui.set_record_format(f.record_format as i32);
     ui.set_records_delete_on_uninstall(f.records_delete_on_uninstall);
     ui.set_threads_list(strings(&f.threads_list));
     ui.set_threads(f.threads as i32);
@@ -645,7 +662,8 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         records_offer: ui.get_records_offer(),
         records_speakers: ui.get_records_speakers(),
         records_keep_audio: ui.get_records_keep_audio(),
-        records_format: ui.get_records_format().max(0) as usize,
+        record_formats: f.record_formats.clone(),
+        record_format: ui.get_record_format().max(0) as usize,
         records_delete_on_uninstall: ui.get_records_delete_on_uninstall(),
         threads_list: f.threads_list.clone(),
         threads: ui.get_threads().max(0) as usize,

@@ -1,0 +1,380 @@
+// The window's controls, drawn like the standard Fluent ones, with a pointing hand over whatever can be clicked now
+// (a disabled control keeps the usual arrow). The standard widgets set the arrow themselves and cannot be changed.
+// Each takes keyboard focus: Space / Enter press a button or flip a switch, arrows move a choice or a slider.
+
+import { Palette, ScrollView } from "std-widgets.slint";
+
+global Look {
+    out property <length> height: 32px;
+    out property <length> radius: 4px;
+    out property <duration> fade: 120ms;
+}
+
+// the outline of the focused control (`w` × `h`: the control's size)
+component FocusRing inherits Rectangle {
+    in property <bool> shown;
+    in property <length> w;
+    in property <length> h;
+    x: -3px;
+    y: -3px;
+    width: w + 6px;
+    height: h + 6px;
+    border-radius: Look.radius + 3px;
+    border-width: shown ? 2px : 0;
+    border-color: Palette.foreground;
+}
+
+// a button; `primary`: the accent one; `small`: for rows of a list
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> small;
+    // the arrow beside a button: narrow, no label
+    in property <bool> narrow;
+    // corners on one side only, for a button joined to another: 0 both, 1 left, 2 right
+    in property <int> joined;
+    callback clicked();
+    out property <bool> has-hover: ta.has-hover;
+    property <length> r: Look.radius;
+    height: small ? 26px : Look.height;
+    min-width: narrow ? (small ? 22px : 28px) : max(label.preferred-width + (small ? 16px : 24px), self.height);
+    // as wide as its label, not stretched by a layout
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-top-left-radius: joined == 2 ? 0 : r;
+    border-bottom-left-radius: joined == 2 ? 0 : r;
+    border-top-right-radius: joined == 1 ? 0 : r;
+    border-bottom-right-radius: joined == 1 ? 0 : r;
+    background: !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.with-alpha(0.5))
+        : primary ? (ta.pressed ? Palette.accent-background.darker(0.2) : ta.has-hover ? Palette.accent-background.darker(0.1) : Palette.accent-background)
+        : ta.pressed ? Palette.control-background.mix(Palette.foreground, 0.9) : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;
+    border-width: primary ? 0 : 1px;
+    border-color: Palette.border;
+    animate background { duration: Look.fade; }
+    label := Text {
+        width: parent.width;
+        text: root.text;
+        font-size: root.small ? 12px : 14px;
+        color: !root.enabled ? Palette.foreground.with-alpha(0.45) : root.primary ? Palette.accent-foreground : Palette.foreground;
+        horizontal-alignment: center;
+        // the line box keeps room below for descenders: 1px up centres the letters themselves
+        y: (parent.height - self.height) / 2 - 1px;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
+}
+
+// a list of choices under a control; `pick(i)` when one is clicked
+component Menu inherits PopupWindow {
+    in property <[string]> items;
+    in property <int> current: -1;
+    callback pick(int);
+    property <length> item-height: 30px;
+    height: min(root.items.length * root.item-height + 8px, 320px);
+    Rectangle {
+        background: Palette.background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #0004;
+        ScrollView {
+            x: 4px;
+            y: 4px;
+            width: parent.width - 8px;
+            height: parent.height - 8px;
+            VerticalLayout {
+                for item[i] in root.items: Rectangle {
+                    height: root.item-height;
+                    border-radius: 4px;
+                    background: ita.has-hover ? Palette.foreground.with-alpha(0.07) : transparent;
+                    // the current one's mark
+                    Rectangle {
+                        x: 0;
+                        width: 3px;
+                        height: i == root.current ? 14px : 0;
+                        border-radius: 1.5px;
+                        background: Palette.accent-background;
+                    }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 20px;
+                        text: item;
+                        color: Palette.foreground;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        height: parent.height;
+                    }
+                    ita := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.pick(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// a choice of one value from `model`, its list opened by a click
+export component Choice inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    out property <string> current-value: current-index >= 0 && current-index < model.length ? model[current-index] : "";
+    callback selected(string);
+    height: Look.height;
+    min-width: 120px;
+    border-radius: Look.radius;
+    background: !enabled ? Palette.control-background.with-alpha(0.5)
+        : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;
+    border-width: 1px;
+    border-color: Palette.border;
+    animate background { duration: Look.fade; }
+    function choose(i: int) {
+        if i >= 0 && i < root.model.length && i != root.current-index {
+            root.current-index = i;
+            root.selected(root.model[i]);
+        }
+    }
+    Text {
+        x: 11px;
+        width: parent.width - 40px;
+        height: parent.height;
+        text: root.current-value;
+        color: root.enabled ? Palette.foreground : Palette.foreground.with-alpha(0.45);
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Path {
+        x: parent.width - 26px;
+        y: (parent.height - 12px) / 2;
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 2 4 L 6 8 L 10 4";
+        stroke: Palette.foreground.with-alpha(root.enabled ? 0.8 : 0.35);
+        stroke-width: 1.4px;
+        fill: transparent;
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.DownArrow {
+                root.choose(root.current-index + 1);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.choose(root.current-index - 1);
+                return accept;
+            }
+            if e.text == " " || e.text == "\n" {
+                menu.show();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { menu.show(); }
+    }
+    menu := Menu {
+        x: 0;
+        y: root.height + 2px;
+        width: root.width;
+        items: root.model;
+        current: root.current-index;
+        pick(i) => { root.choose(i); }
+    }
+    FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
+}
+
+// a button with a narrow arrow beside it: the button does the usual thing, the arrow lists the other ways
+export component SplitBtn inherits HorizontalLayout {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> small;
+    // what the arrow lists, and which one the button does now
+    in property <[string]> items;
+    in property <int> current: -1;
+    callback clicked();
+    callback pick(int);
+    spacing: 0;
+    main := Btn {
+        text: root.text;
+        enabled: root.enabled;
+        small: root.small;
+        joined: 1;
+        clicked => { root.clicked(); }
+    }
+    arrow := Btn {
+        narrow: true;
+        enabled: root.enabled;
+        small: root.small;
+        joined: 2;
+        clicked => { menu.show(); }
+        Path {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: "M 2 4 L 6 8 L 10 4";
+            stroke: Palette.foreground.with-alpha(root.enabled ? 0.8 : 0.35);
+            stroke-width: 1.4px;
+            fill: transparent;
+        }
+        menu := Menu {
+            x: parent.width - self.width;
+            y: parent.height + 2px;
+            width: 200px;
+            items: root.items;
+            current: root.current;
+            pick(i) => { root.pick(i); }
+        }
+    }
+}
+
+// on or off
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    width: 40px;
+    height: 20px;
+    border-radius: 10px;
+    background: !root.enabled ? Palette.foreground.with-alpha(0.12)
+        : root.checked ? (ta.has-hover ? Palette.accent-background.darker(0.1) : Palette.accent-background)
+        : ta.has-hover ? Palette.foreground.with-alpha(0.06) : transparent;
+    border-width: root.checked && root.enabled ? 0 : 1px;
+    border-color: Palette.foreground.with-alpha(root.enabled ? 0.6 : 0.3);
+    animate background { duration: Look.fade; }
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+    knob := Rectangle {
+        property <length> size: ta.pressed ? 14px : ta.has-hover ? 14px : 12px;
+        width: size;
+        height: size;
+        border-radius: size / 2;
+        y: (parent.height - size) / 2;
+        x: root.checked ? parent.width - size - 4px : 4px;
+        background: !root.enabled ? Palette.foreground.with-alpha(0.35)
+            : root.checked ? Palette.accent-foreground : Palette.foreground.with-alpha(0.75);
+        animate x, width, height { duration: Look.fade; easing: ease-out; }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.flip(); }
+    }
+    FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
+}
+
+// a value between `minimum` and `maximum`, dragged or clicked; `changed` on each move
+export component Range inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> value;
+    in property <bool> enabled: true;
+    // the arrow keys move it by this much
+    in property <float> step: 10;
+    callback changed(float);
+    height: 24px;
+    min-width: 120px;
+    property <float> share: root.maximum > root.minimum ? (root.value - root.minimum) / (root.maximum - root.minimum) : 0;
+    property <length> thumb: 18px;
+    function at(x: length) {
+        root.changed(Math.clamp(root.minimum + (x - root.thumb / 2) / (root.width - root.thumb) * (root.maximum - root.minimum), root.minimum, root.maximum));
+    }
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Palette.foreground.with-alpha(root.enabled ? 0.35 : 0.15);
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: root.thumb / 2 + (root.width - root.thumb) * Math.clamp(root.share, 0, 1);
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? Palette.accent-background : Palette.foreground.with-alpha(0.3);
+    }
+    Rectangle {
+        x: (root.width - root.thumb) * Math.clamp(root.share, 0, 1);
+        y: (parent.height - root.thumb) / 2;
+        width: root.thumb;
+        height: root.thumb;
+        border-radius: root.thumb / 2;
+        background: Palette.control-background;
+        border-width: 1px;
+        border-color: Palette.border;
+        Rectangle {
+            property <length> dot: ta.pressed ? 8px : ta.has-hover ? 12px : 10px;
+            width: dot;
+            height: dot;
+            border-radius: dot / 2;
+            background: root.enabled ? Palette.accent-background : Palette.foreground.with-alpha(0.3);
+            animate width, height { duration: Look.fade; }
+        }
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.changed(Math.min(root.value + root.step, root.maximum));
+                return accept;
+            }
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.changed(Math.max(root.value - root.step, root.minimum));
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.at(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.at(self.mouse-x);
+            }
+        }
+    }
+    FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
+}
