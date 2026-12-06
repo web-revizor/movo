@@ -1,9 +1,11 @@
 //! The recording pill window: always on top, never takes the focus, lets clicks through except on its stop and cancel
-//! buttons, left out of screen capture, on the screen with the cursor. `Pill::start` runs on the UI thread (Slint's);
+//! buttons, left out of screen capture, on the screen with the cursor. Two looks: dictation, and a conversation being
+//! recorded (`PillHandle::conversation`). `Pill::start` runs on the UI thread (Slint's);
 //! `PillHandle` works from any thread.
 
 pub mod glass;
 pub mod scene;
+pub mod talk;
 pub mod theme;
 
 use std::cell::RefCell;
@@ -16,16 +18,13 @@ use slint::{Color, ComponentHandle, Model, ModelRc, VecModel};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::Graphics::Dwm::{DWM_WINDOW_CORNER_PREFERENCE, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateFontW, DeleteDC, DeleteObject, GetMonitorInfoW, GetTextExtentPoint32W, HDC, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
-    MonitorFromPoint, SelectObject,
-};
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, EnumThreadWindows, GWLP_WNDPROC, GetClassNameW, WM_CLOSE, WNDPROC, GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, HWND_TOPMOST, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
-use windows::core::{BOOL, w};
+use windows::core::BOOL;
 
 use scene::{BUTTON, BUTTON_GAP, Flash, HEIGHT, Mark, PAD, Paint, Scene, WIDTH};
 
@@ -144,42 +143,11 @@ fn rgb(c: u32) -> Color {
     color(Paint { rgb: c, alpha: 1.0 })
 }
 
-/// Text widths in the pill's font (GDI, logical pixels; the drawn font may differ by a pixel or two per word).
-struct Measure {
-    dc: HDC,
-    font: HFONT,
-    old: HGDIOBJ,
-}
-
-impl Measure {
-    fn new() -> Measure {
-        // SAFETY: a memory DC with our font selected, released in drop.
-        unsafe {
-            let dc = CreateCompatibleDC(None);
-            let font = CreateFontW(-(scene::FONT_PX as i32), 0, 0, 0, 400, 0, 0, 0, Default::default(), Default::default(), Default::default(), Default::default(), 0, w!("Segoe UI"));
-            let old = SelectObject(dc, font.into());
-            Measure { dc, font, old }
-        }
-    }
-
-    fn width(&self, s: &str) -> f32 {
-        let t: Vec<u16> = s.encode_utf16().collect();
-        let mut sz = Default::default();
-        // SAFETY: our DC, a valid string.
-        let _ = unsafe { GetTextExtentPoint32W(self.dc, &t, &mut sz) };
-        sz.cx as f32 + 1.0 // the drawn font may be a little wider
-    }
-}
-
-impl Drop for Measure {
-    fn drop(&mut self) {
-        // SAFETY: made in new().
-        unsafe {
-            SelectObject(self.dc, self.old);
-            let _ = DeleteObject(self.font.into());
-            let _ = DeleteDC(self.dc);
-        }
-    }
+/// A text's width in the pill's text font as Slint draws it, logical pixels (a hidden Text of the window measures it,
+/// so words placed one by one keep even spaces).
+fn text_width(ui: &PillWindow, s: &str) -> f32 {
+    ui.set_measure_text(s.into());
+    ui.get_measured()
 }
 
 /// How and where the pill shows.
@@ -205,12 +173,34 @@ impl Default for Look {
     }
 }
 
-/// Where the pill goes and its size, physical pixels (x, y, width, height): inside the work area `work` of a screen
-/// with `dpi` (1.0 = 96 dpi). The pill grows with `look.size`; its distance from the edges follows the screen's scale
-/// only, so a bigger pill keeps its place.
+/// A conversation being recorded, as the pill shows it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Conversation {
+    pub seconds: u64,
+    /// RMS of the microphone («Я») and of the PC's sound («Вони»)
+    pub me_level: f32,
+    pub them_level: f32,
+    /// each side's whole text so far; the pill shows the end that fits
+    pub me: String,
+    pub them: String,
+}
+
+/// Where the dictation pill goes and its size, physical pixels (x, y, width, height): inside the work area `work` of a
+/// screen with `dpi` (1.0 = 96 dpi). The pill grows with `look.size`; its distance from the edges follows the screen's
+/// scale only, so a bigger pill keeps its place.
 pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
+    place_sized(work, dpi, look, (WIDTH, HEIGHT))
+}
+
+/// The logical size of the pill's look: the dictation one, or the conversation one.
+pub fn pill_size(conversation: bool) -> (f32, f32) {
+    if conversation { (WIDTH, talk::CONV_HEIGHT) } else { (WIDTH, HEIGHT) }
+}
+
+/// As `place`, for a pill of logical `size`.
+pub fn place_sized(work: RECT, dpi: f32, look: &Look, size: (f32, f32)) -> (i32, i32, i32, i32) {
     let s = dpi * look.size;
-    let (w, h) = ((WIDTH * s).round() as i32, (HEIGHT * s).round() as i32);
+    let (w, h) = ((size.0 * s).round() as i32, (size.1 * s).round() as i32);
     let side = (look.side * dpi).round() as i32;
     let margin = (look.margin * dpi).round() as i32;
     let x = match look.position.rsplit('-').next() {
@@ -257,7 +247,6 @@ struct PillUi {
     scene: Scene,
     hwnd: Option<HWND>,
     timer: slint::Timer,
-    measure: Measure,
     level: Box<dyn Fn() -> f32>,
     look: Look,
     home: (i32, i32),
@@ -271,6 +260,8 @@ struct PillUi {
     preview: bool,
     /// the configured look while a preview shows another one
     held: Option<Look>,
+    /// the window is laid out for the conversation look
+    laid_conversation: bool,
 }
 
 thread_local! {
@@ -288,6 +279,10 @@ impl PillHandle {
             PILL.with(|p| {
                 if let Some(p) = p.borrow_mut().as_mut() {
                     f(p, t);
+                    // the other look on screen: its size and place at once
+                    if p.shown && p.laid_conversation != (p.scene.mode == scene::Mode::Conversation) {
+                        p.layout();
+                    }
                     p.wake();
                 }
             })
@@ -356,6 +351,24 @@ impl PillHandle {
         Self::with(|p, t| p.scene.flash(Flash::Cancelled, scene::cancelled(), t));
     }
 
+    /// Shows or updates the conversation look (replacing whatever the pill showed); about 5 times a second.
+    pub fn conversation(&self, c: Conversation) {
+        Self::with(move |p, t| {
+            p.end_preview();
+            let ui = &p.ui;
+            p.scene.conversation([&c.me, &c.them], [c.me_level, c.them_level], c.seconds, t, &mut |w| text_width(ui, w));
+        });
+    }
+
+    /// Hides the conversation look (the pill slides away); a dictation look on screen stays.
+    pub fn conversation_end(&self) {
+        Self::with(|p, t| {
+            if p.scene.mode == scene::Mode::Conversation {
+                p.scene.hide(t);
+            }
+        });
+    }
+
     /// Draw without the glass (a plain background) from the next time it appears.
     pub fn solid(&self, on: bool) {
         Self::with(move |p, _| p.solid = on);
@@ -410,15 +423,13 @@ impl Pill {
         ui.set_font_px(scene::FONT_PX);
         ui.set_state_font_px(scene::STATE_FONT_PX);
         ui.show().map_err(|e| format!("pill: {e}"))?;
-        let measure = Measure::new();
-        let space = measure.width(" ") - 1.0;
+        let space = text_width(&ui, "x x") - text_width(&ui, "xx");
         PILL.with(|p| {
             *p.borrow_mut() = Some(PillUi {
                 ui,
                 scene: Scene::new(space),
                 hwnd: None,
                 timer: slint::Timer::default(),
-                measure,
                 level,
                 look,
                 home: (0, 0),
@@ -429,6 +440,7 @@ impl Pill {
                 hover: false,
                 preview: false,
                 held: None,
+                laid_conversation: false,
             })
         });
         // winit makes the window once the event loop runs: styles go on at the first tick that finds it
@@ -444,6 +456,15 @@ impl Pill {
         });
         std::mem::forget(t); // runs for the program's life; a no-op once set up
         Ok(PillHandle)
+    }
+
+    /// `f`: the conversation look's stop button was clicked. UI thread, after `start`; replaces an earlier one.
+    pub fn on_conversation_stop(f: impl Fn() + 'static) {
+        PILL.with(|p| {
+            if let Some(p) = p.borrow().as_ref() {
+                p.ui.on_conversation_stop_clicked(f);
+            }
+        });
     }
 }
 
@@ -514,7 +535,12 @@ impl PillUi {
         self.scene.accent = th.accent;
         self.scene.from_top = self.look.position.starts_with("top");
         let (work, dpi) = screen_under_cursor();
-        let (x, y, w, h) = place(work, dpi, &self.look);
+        let conversation = self.scene.mode == scene::Mode::Conversation;
+        self.laid_conversation = conversation;
+        let size = pill_size(conversation);
+        self.ui.set_win_w(size.0);
+        self.ui.set_win_h(size.1);
+        let (x, y, w, h) = place_sized(work, dpi, &self.look, size);
         self.home = (x, y);
         self.size = (w, h);
         let scale = dpi * self.look.size;
@@ -525,6 +551,14 @@ impl PillUi {
         self.ui.set_accent(rgb(pal.wave));
         self.ui.set_cancel_color(rgb(pal.muted));
         self.ui.set_cancel_sign(rgb(pal.text));
+        self.ui.set_me_color(rgb(pal.wave));
+        self.ui.set_them_color(rgb(pal.them));
+        self.ui.set_meter_track(color(scene::Paint { rgb: pal.muted, alpha: 0.28 }));
+        self.ui.set_text_color(rgb(pal.text));
+        self.ui.set_label_me(talk::label(0).into());
+        self.ui.set_label_them(talk::label(1).into());
+        self.ui.set_meter_me(talk::me().into());
+        self.ui.set_meter_them(talk::them().into());
         // the acrylic, or a solid background where Windows has none
         let glass = th.transparency && glass::acrylic(hwnd, pal.tint, scene::tint_alpha(pal.tint_alpha, self.look.transparency));
         if !glass {
@@ -545,8 +579,8 @@ impl PillUi {
         let Some(hwnd) = self.hwnd else { return };
         // a preview breathes like a voice instead of listening to the microphone
         let level = if self.preview { 0.05 + 0.04 * (now() * 5.0).sin().abs() as f32 } else { (self.level)() };
-        let m = &self.measure;
-        let f = self.scene.frame(now(), level, &mut |w| m.width(w));
+        let ui = &self.ui;
+        let f = self.scene.frame(now(), level, &mut |w| text_width(ui, w));
         if !f.visible {
             self.timer.stop();
             self.shown = false;
@@ -591,6 +625,19 @@ impl PillUi {
         }
         let words: Vec<WordItem> = f.words.iter().map(|w| WordItem { text: w.text.as_str().into(), x: w.x, y: w.y, color: color(w.paint) }).collect();
         ui.set_words(ModelRc::new(VecModel::from(words)));
+        ui.set_conv(f.conversation);
+        if f.conversation {
+            ui.set_meter_me_w(f.meters[0]);
+            ui.set_meter_them_w(f.meters[1]);
+            ui.set_label_w(f.label_w);
+            let items = |l: &talk::LineOut| -> ModelRc<WordItem> {
+                ModelRc::new(VecModel::from(l.words.iter().map(|w| WordItem { text: w.text.as_str().into(), x: w.x, y: w.y, color: color(w.paint) }).collect::<Vec<_>>()))
+            };
+            ui.set_conv_words(items(&f.lines[0]));
+            ui.set_conv_words2(items(&f.lines[1]));
+            ui.set_ellipsis_me(f.lines[0].ellipsis);
+            ui.set_ellipsis_them(f.lines[1].ellipsis);
+        }
         let y = self.home.1 + (f.dy * self.scale).round() as i32;
         // SAFETY: our window.
         unsafe {
@@ -598,21 +645,18 @@ impl PillUi {
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (f.alpha * 255.0).round() as u8, LWA_ALPHA);
         }
         // clicks go through the pill except on its buttons
-        let over = f.buttons && !self.preview && self.cursor_on_buttons(hwnd, y);
+        let over = (f.buttons || f.conversation) && !self.preview && self.cursor_on_buttons(f.conversation, y);
         if over != self.hover {
             self.set_click_through(hwnd, !over);
         }
     }
 
-    fn cursor_on_buttons(&self, _hwnd: HWND, y: i32) -> bool {
+    fn cursor_on_buttons(&self, conversation: bool, y: i32) -> bool {
         let mut c = POINT::default();
         // SAFETY: plain query.
         let _ = unsafe { GetCursorPos(&mut c) };
         let s = self.scale;
-        let (lx, ly) = ((c.x - self.home.0) as f32 / s, (c.y - y) as f32 / s);
-        let top = PAD + scene::HEADER / 2.0 - BUTTON / 2.0;
-        let left = WIDTH - PAD - 2.0 * BUTTON - BUTTON_GAP;
-        lx >= left && lx < WIDTH - PAD && ly >= top && ly < top + BUTTON
+        on_buttons(conversation, (c.x - self.home.0) as f32 / s, (c.y - y) as f32 / s)
     }
 
     fn set_click_through(&mut self, hwnd: HWND, through: bool) {
@@ -624,6 +668,14 @@ impl PillUi {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if through { ex | t } else { ex & !t });
         }
     }
+}
+
+/// Whether a point of the pill (logical, from its corner) is on its buttons: stop and cancel while dictating, the
+/// stop in the corner of the conversation look.
+pub fn on_buttons(conversation: bool, lx: f32, ly: f32) -> bool {
+    let top = PAD + scene::HEADER / 2.0 - BUTTON / 2.0;
+    let left = if conversation { WIDTH - PAD - BUTTON } else { WIDTH - PAD - 2.0 * BUTTON - BUTTON_GAP };
+    lx >= left && lx < WIDTH - PAD && ly >= top && ly < top + BUTTON
 }
 
 #[cfg(test)]
@@ -664,5 +716,24 @@ mod tests {
         assert_eq!(place(WORK, 1.0, &look("bottom-center", 1.0, 2000.0)).1, 0);
         assert_eq!(place(WORK, 1.0, &look("top-center", 1.0, 2000.0)).1, 1040 - 137);
         assert_eq!(place(WORK, 1.0, &look("bottom-center", 1.0, 0.0)).1, 1040 - 137);
+    }
+
+    #[test]
+    fn conversation_look_size_and_place() {
+        let (w, h) = pill_size(true);
+        assert_eq!((w, h), (480.0, 114.0), "as wide as dictation, two lines instead of three");
+        // same edge rules: bottom centre 140 px up, and at 150 % × 130 % sized by both
+        assert_eq!(place_sized(WORK, 1.0, &Look::default(), (w, h)), ((1920 - 480) / 2, 1040 - 140 - 114, 480, 114));
+        assert_eq!(place_sized(WORK, 1.5, &look("top-left", 1.3, 60.0), (w, h)), (45, 90, 936, 222));
+    }
+
+    #[test]
+    fn only_the_buttons_take_clicks() {
+        // dictation: stop (408..432) and cancel (440..464) across the header's middle
+        assert!(on_buttons(false, 420.0, 31.0) && on_buttons(false, 452.0, 31.0));
+        assert!(!on_buttons(false, 400.0, 31.0) && !on_buttons(false, 420.0, 60.0));
+        // conversation: only the stop in the corner; the meters left of it let clicks through
+        assert!(on_buttons(true, 452.0, 31.0));
+        assert!(!on_buttons(true, 420.0, 31.0) && !on_buttons(true, 452.0, 80.0));
     }
 }

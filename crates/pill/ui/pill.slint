@@ -1,5 +1,6 @@
-// The recording pill. Every value is computed by the program each frame (crates/app/src/pill/scene.rs); this file
-// only draws it. Sizes in logical pixels, as in scene.rs.
+// The recording pill. Every value is computed by the program each frame (crates/pill/src/scene.rs, talk.rs); this
+// file only draws it. Sizes in logical pixels, as in scene.rs. Two looks: dictation, and `conv` (a conversation being
+// recorded: meters «Я / Вони», one stop button, a line per side).
 
 export struct WordItem {
     text: string,
@@ -11,10 +12,12 @@ export struct WordItem {
 export component PillWindow inherits Window {
     title: "tinyasr-pill";
     no-frame: true;
-    width: 480px;
-    height: 137px;
+    width: root.win-w;
+    height: root.win-h;
     background: root.bg;
 
+    in property <length> win-w: 480px;
+    in property <length> win-h: 137px;
     in property <color> bg;
 
     in property <length> ring1-r;
@@ -61,6 +64,34 @@ export component PillWindow inherits Window {
     out property <length> cancel-y: cancel.absolute-position.y;
     callback stop-clicked();
     callback cancel-clicked();
+
+    // the conversation look
+    in property <bool> conv;
+    in property <color> me-color;
+    in property <color> them-color;
+    in property <color> meter-track;
+    in property <color> text-color;
+    in property <string> meter-me;
+    in property <string> meter-them;
+    in property <length> meter-me-w;
+    in property <length> meter-them-w;
+    in property <string> label-me;
+    in property <string> label-them;
+    in property <length> label-w;
+    in property <[WordItem]> conv-words: [];
+    in property <[WordItem]> conv-words2: [];
+    in property <float> ellipsis-me;
+    in property <float> ellipsis-them;
+    callback conversation-stop-clicked();
+
+    // measures words in the text font for the program (its own layout of words)
+    in property <string> measure-text;
+    out property <length> measured: measure-t.preferred-width;
+    measure-t := Text {
+        visible: false;
+        text: root.measure-text;
+        font-size: root.font-px;
+    }
 
     property <length> pad: 16px;
     property <length> header: 30px;
@@ -115,6 +146,7 @@ export component PillWindow inherits Window {
 
     // level wave, newest bar on the right, left of the buttons' place
     for h[i] in root.bars: Rectangle {
+        visible: !root.conv;
         x: root.width - pad - 16 * 6px - button - 10px - button - button-gap + i * 6px;
         y: cy - h / 2;
         width: 3px;
@@ -219,12 +251,128 @@ export component PillWindow inherits Window {
 
     // the text heard so far; lines scrolled out of view are cut off at the area's edges
     Rectangle {
+        visible: !root.conv;
         x: pad;
         y: pad + header + 6px;
         width: root.width - 2 * pad;
         height: 3 * 23px;
         clip: true;
         for w in root.words: Text {
+            x: w.x;
+            y: w.y;
+            text: w.text;
+            color: w.color;
+            font-size: root.font-px;
+        }
+    }
+
+    // the conversation look: two meters left of the stop button, then a line per side
+    property <length> meter-w: 64px;
+    property <length> meter-x: mark-x - 14px - meter-w;
+    for m[i] in [
+        { label: root.meter-me, w: root.meter-me-w, c: root.me-color },
+        { label: root.meter-them, w: root.meter-them-w, c: root.them-color },
+    ]: Rectangle {
+        visible: root.conv;
+        x: meter-x - 48px;
+        y: cy - 13px + i * 14px;
+        width: 48px + meter-w;
+        height: 12px;
+        Text {
+            x: 0;
+            width: 42px;
+            height: parent.height;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            text: m.label;
+            color: m.c;
+            font-size: 11px;
+        }
+        Rectangle {
+            x: 48px;
+            y: (parent.height - 5px) / 2;
+            width: meter-w;
+            height: 5px;
+            border-radius: 2.5px;
+            background: root.meter-track;
+        }
+        Rectangle {
+            x: 48px;
+            y: (parent.height - 5px) / 2;
+            width: m.w;
+            height: 5px;
+            border-radius: 2.5px;
+            background: m.c;
+        }
+    }
+
+    cstop := Rectangle {
+        x: snap(mark-x);
+        y: btn-y;
+        width: btn;
+        height: btn;
+        border-radius: 4px;
+        visible: root.conv;
+        background: cstop-ta.pressed ? root.stop-hover.with-alpha(0.2) : cstop-ta.has-hover ? root.stop-hover.with-alpha(0.3) : transparent;
+        animate background { duration: 120ms; }
+        Text {
+            width: btn;
+            height: btn;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: root.icon-font;
+            font-size: 11px;
+            text: root.glyph-stop;
+            color: cstop-ta.has-hover ? root.stop-hover : root.cancel-sign;
+            animate color { duration: 120ms; }
+        }
+        cstop-ta := TouchArea {
+            enabled: root.conv;
+            mouse-cursor: pointer;
+            clicked => { root.conversation-stop-clicked(); }
+        }
+    }
+
+    for l[i] in [
+        { label: root.label-me, c: root.me-color, ell: root.ellipsis-me },
+        { label: root.label-them, c: root.them-color, ell: root.ellipsis-them },
+    ]: Rectangle {
+        visible: root.conv;
+        x: pad;
+        y: pad + header + 6px + i * 23px;
+        width: root.width - 2 * pad;
+        height: 23px;
+        Text {
+            x: 0;
+            text: l.label;
+            color: l.c;
+            font-size: root.font-px;
+            font-weight: 600;
+        }
+        Text {
+            x: root.label-w;
+            text: "…";
+            color: root.text-color;
+            opacity: l.ell;
+            font-size: root.font-px;
+        }
+    }
+    // the words of both lines, cut off at the text column's edges
+    Rectangle {
+        visible: root.conv;
+        x: pad + root.label-w;
+        y: pad + header + 6px;
+        width: root.width - 2 * pad - root.label-w;
+        height: 2 * 23px + 6px;
+        clip: true;
+        for w in root.conv-words: Text {
+            x: w.x;
+            y: w.y;
+            text: w.text;
+            color: w.color;
+            font-size: root.font-px;
+        }
+        for w in root.conv-words2: Text {
             x: w.x;
             y: w.y;
             text: w.text;

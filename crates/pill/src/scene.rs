@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use crate::talk::{self, LineOut, Talk};
+
 pub const WIDTH: f32 = 480.0;
 pub const PAD: f32 = 16.0;
 pub const HEADER: f32 = 30.0;
@@ -87,14 +89,16 @@ pub struct Palette {
     pub border: u32,
     /// None: the accent colour
     pub sheen: Option<u32>,
-    /// the brand's pink of the level wave and the spinner (pale on dark glass, deep on light)
+    /// the brand's pink of the level wave and the spinner (pale on dark glass, deep on light); also «Я» of a conversation
     pub wave: u32,
+    /// «Вони» of a conversation: their meter and label
+    pub them: u32,
 }
 
 pub const DARK: Palette =
-    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_alpha: 0x30, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff), wave: 0xffb0d0 };
+    Palette { bg: 0x2a2a2f, tint: 0x1e1e22, tint_alpha: 0x30, text: 0xf4f4f6, draft: 0xa4a4ac, state: 0xd4d4da, muted: 0xa8a8b0, border: 0x5a5a62, sheen: Some(0xffffff), wave: 0xffb0d0, them: 0x9fd8ff };
 pub const LIGHT: Palette =
-    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_alpha: 0x60, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None, wave: 0xbd0078 };
+    Palette { bg: 0xececef, tint: 0xf4f4f6, tint_alpha: 0x60, text: 0x17171b, draft: 0x62626a, state: 0x2e2e35, muted: 0x55555d, border: 0xffffff, sheen: None, wave: 0xbd0078, them: 0x0067c0 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -102,6 +106,8 @@ pub enum Mode {
     Recording,
     Processing,
     Flash,
+    /// a call being recorded: its own look (talk.rs)
+    Conversation,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +125,7 @@ pub struct Paint {
 }
 
 impl Paint {
-    fn solid(rgb: u32) -> Paint {
+    pub(crate) fn solid(rgb: u32) -> Paint {
         Paint { rgb, alpha: 1.0 }
     }
 }
@@ -163,6 +169,11 @@ pub struct Frame {
     pub mark: Mark,
     pub mark_rgb: u32,
     pub words: Vec<WordOut>,
+    /// the conversation look: its stop button, meter bar widths («Я», «Вони»), lines and the labels' column width
+    pub conversation: bool,
+    pub meters: [f32; 2],
+    pub lines: [LineOut; 2],
+    pub label_w: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -194,6 +205,7 @@ pub struct Scene {
     pub glass: bool,
     /// slide from above (pill at the top of the screen)
     pub from_top: bool,
+    pub talk: Talk,
 }
 
 pub fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -232,6 +244,7 @@ impl Scene {
             accent: 0x0078d4,
             glass: true,
             from_top: false,
+            talk: Talk::new(space),
         }
     }
 
@@ -247,7 +260,7 @@ impl Scene {
         self.mode_since = now;
         self.state_text = state.into();
         self.dot = dot;
-        if mode == Mode::Recording || away {
+        if matches!(mode, Mode::Recording | Mode::Conversation) || away {
             // a recording starts empty, and so does a result shown on its own (not the last recording's text)
             self.words.clear();
             self.scroll = 0.0;
@@ -262,6 +275,18 @@ impl Scene {
 
     pub fn recording(&mut self, now: f64) {
         self.enter(Mode::Recording, listening(), MAGENTA, now);
+    }
+
+    /// A conversation being recorded: each side's whole text so far (me, them), RMS levels and its length. Replaces
+    /// whatever the pill showed.
+    pub fn conversation(&mut self, texts: [&str; 2], levels: [f32; 2], seconds: u64, now: f64, measure: &mut dyn FnMut(&str) -> f32) {
+        if self.mode != Mode::Conversation || self.is_away() {
+            if self.mode != Mode::Conversation {
+                self.talk.reset();
+            }
+            self.enter(Mode::Conversation, talk::title(), MAGENTA, now);
+        }
+        self.talk.update(texts, levels, seconds, now, measure);
     }
 
     pub fn processing(&mut self, now: f64) {
@@ -352,10 +377,10 @@ impl Scene {
         }
         let p = self.pal;
         let sheen = p.sheen.unwrap_or(self.accent);
-        let live = matches!(self.mode, Mode::Recording | Mode::Processing);
+        let live = matches!(self.mode, Mode::Recording | Mode::Processing | Mode::Conversation);
         let none = Paint { rgb: 0, alpha: 0.0 };
         let mut rings = [(0.0, none); 2];
-        if self.mode == Mode::Recording {
+        if matches!(self.mode, Mode::Recording | Mode::Conversation) {
             for (i, off) in [0.0, 0.5].into_iter().enumerate() {
                 let k = (((now - self.started) / RING_S + off) % 1.0) as f32;
                 rings[i] = (5.0 + (RING_R - 5.0) * ease_out(k as f64), Paint { rgb: self.dot, alpha: 1.0 - k });
@@ -365,9 +390,10 @@ impl Scene {
         let (dot_r, dot) = if live { (4.0 + 1.5 * pulse, Paint { rgb: self.dot, alpha: 0.5 + 0.5 * pulse }) } else { (5.0, Paint::solid(self.dot)) };
         let sx = PAD + 22.0;
         let state_paint = Paint::solid(mix(p.state, sheen, self.sheen_at(sx + 30.0, now)));
-        let timer = if live {
-            let s = (now - self.started).max(0.0) as u64;
-            format!("{}:{:02}", s / 60, s % 60)
+        let timer = if self.mode == Mode::Conversation {
+            clock(self.talk.seconds)
+        } else if live {
+            clock((now - self.started).max(0.0) as u64)
         } else {
             String::new()
         };
@@ -403,6 +429,12 @@ impl Scene {
             _ => Mark::None,
         };
         let words = self.layout(now, sheen, measure);
+        let conversation = self.mode == Mode::Conversation;
+        let (meters, lines, label_w) = if conversation {
+            (self.talk.meters().map(talk::meter_width), self.talk.lines(now, &p, measure), self.talk.label_width(measure))
+        } else {
+            ([0.0; 2], Default::default(), 0.0)
+        };
         Frame {
             visible: self.mode != Mode::Hidden,
             dy,
@@ -421,6 +453,10 @@ impl Scene {
             mark,
             mark_rgb: self.dot,
             words,
+            conversation,
+            meters,
+            lines,
+            label_w,
         }
     }
 
@@ -460,6 +496,11 @@ impl Scene {
         }
         out
     }
+}
+
+/// A recording's length: «4:05», «1:02:09».
+pub fn clock(s: u64) -> String {
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
 /// An arc around (cx, cy) with radius r, from `start` degrees (counter-clockwise from 3 o'clock) over `extent`.
@@ -622,6 +663,36 @@ mod tests {
         }
         assert!(f.bars[BARS - 1] > quiet + 10.0, "{} vs {quiet}", f.bars[BARS - 1]);
         assert!(f.bars[0] < quiet + 0.1, "older bars keep older levels");
+    }
+
+    #[test]
+    fn conversation_replaces_dictation_and_slides_away() {
+        let mut s = scene();
+        s.recording(0.0);
+        s.text("диктую", "", 0.0);
+        frame(&mut s, 1.0);
+        s.conversation(["Привіт", "Добрий день"], [0.05, 0.0], 75, 2.0, &mut |w| w.chars().count() as f32 * 9.0);
+        let f = frame(&mut s, 3.0);
+        assert!(f.conversation && !f.buttons && f.words.is_empty(), "dictation parts gone");
+        assert_eq!((f.state_text.as_str(), f.timer.as_str()), (talk::title(), "1:15"));
+        assert_eq!(f.lines[0].words[0].text, "Привіт");
+        assert_eq!(f.lines[1].words.len(), 2);
+        assert!(f.meters[0] > f.meters[1] && f.meters[1] == talk::METER_MIN);
+        assert!(f.rings[0].1.alpha > 0.0, "the dot rings as while recording");
+        s.hide(4.0);
+        assert!(frame(&mut s, 4.0 + SLIDE_S / 2.0).alpha < 1.0);
+        assert!(!frame(&mut s, 4.0 + SLIDE_S + 0.01).visible);
+        // the next conversation starts clean, sliding in
+        s.conversation(["", ""], [0.0; 2], 0, 5.0, &mut |_| 10.0);
+        let f = frame(&mut s, 5.0);
+        assert!(f.visible && f.alpha == 0.0 && f.lines.iter().all(|l| l.words.is_empty()));
+    }
+
+    #[test]
+    fn clock_shows_hours_only_when_needed() {
+        assert_eq!(clock(0), "0:00");
+        assert_eq!(clock(599), "9:59");
+        assert_eq!(clock(3729), "1:02:09");
     }
 
     #[test]

@@ -13,6 +13,10 @@
 //!   --screen <folder>: for screenshots from the screen (tools/screen_shots.py), no checks: the pill, let into screen
 //!   capture, at recording (with text), processing, success and failure; writes <folder>/<state>.ready at each and
 //!   waits for <folder>/<state>.done (success and failure only for a moment, as they hide by themselves).
+//!   --conversation <folder>: the conversation look instead (dark, then light, solid background) with checks: size and
+//!   place, clicks through outside its stop button, a posted click reaches the conversation stop (not the dictation
+//!   one), hidden after `conversation_end`, a dictation replacing it takes the dictation size; saves conv-dark.rgba
+//!   and conv-light.rgba there.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -187,6 +191,111 @@ fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::Path
     pill::run(|| {}).unwrap();
 }
 
+const ME: &str = "Добре, тоді інсталятор перевіряємо ще раз на чистій машині, а реліз переносимо на четвер";
+const THEM: &str = "Так, ми вже перевірили його на двох машинах, лишилося оновити документацію і відповісти користувачам";
+
+/// The conversation look, dark then light, with its checks.
+fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32>>, dir: std::path::PathBuf) {
+    let conv_stops = Rc::new(Cell::new(0u32));
+    let c2 = conv_stops.clone();
+    pill::Pill::on_conversation_stop(move || c2.set(c2.get() + 1));
+    p.solid(true);
+    let me: Vec<&str> = ME.split(' ').collect();
+    let them: Vec<&str> = THEM.split(' ').collect();
+    let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
+    let shown_on = Rc::new(Cell::new(cursor_screen()));
+    let step = Rc::new(Cell::new(0usize));
+    let timer = slint::Timer::default();
+    let pr0 = probe.clone();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let i = step.get();
+        step.set(i + 1);
+        let mut pr = pr0.borrow_mut();
+        let h = pill_hwnd();
+        if focus_is_ours() && !pr.fails.iter().any(|f| f.starts_with("focus")) {
+            pr.check(false, "focus never comes to the pill");
+        }
+        let send = |k: usize, n: usize| {
+            let t = k as f32 * 0.6;
+            p.conversation(pill::Conversation {
+                seconds: 754 + k as u64 / 10,
+                me_level: 0.01 + 0.06 * t.sin().abs(),
+                them_level: 0.004 + 0.02 * (t * 0.7).cos().abs(),
+                me: me[..n.min(me.len())].join(" "),
+                them: them[..n.min(them.len())].join(" "),
+            });
+        };
+        let shot = |name: &str| {
+            if let Some((w, h, px)) = pill::snapshot() {
+                let mut b = w.to_le_bytes().to_vec();
+                b.extend(h.to_le_bytes());
+                b.extend(px);
+                let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
+            }
+        };
+        match i {
+            2 => p.configure(pill::Look { theme: "dark".into(), ..look.clone() }),
+            3 => {
+                shown_on.set(cursor_screen());
+                send(0, 0);
+            }
+            4..=26 => {
+                send(i, i - 3);
+                if i == 18 {
+                    let (work, scale) = shown_on.get();
+                    let mut wr = RECT::default();
+                    // SAFETY: plain query on our own window.
+                    let _ = unsafe { GetWindowRect(h, &mut wr) };
+                    let size = pill::pill_size(true);
+                    let (x, y, w, hh) = pill::place_sized(work, scale, &look, size);
+                    pr.check(visible(h), "conversation shown");
+                    pr.check(
+                        (wr.left, wr.top) == (x, y) && (wr.right - wr.left - w).abs() <= 2 && (wr.bottom - wr.top - hh).abs() <= 2,
+                        &format!("conversation placed and sized: want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top),
+                    );
+                    let line = POINT { x: wr.left + (wr.right - wr.left) / 2, y: wr.top + (90.0 * scale * look.size) as i32 };
+                    let meters = POINT { x: wr.left + (380.0 * scale * look.size) as i32, y: wr.top + (31.0 * scale * look.size) as i32 };
+                    // SAFETY: plain queries.
+                    pr.check(unsafe { WindowFromPoint(line) } != h && unsafe { WindowFromPoint(meters) } != h, "clicks pass through the lines and the meters");
+                    click(h, scale * look.size, 452.0);
+                }
+                if i == 24 {
+                    pr.check(conv_stops.get() == 1 && stops.get() == 0, &format!("conversation stop reached, not the dictation stop ({} / {})", conv_stops.get(), stops.get()));
+                }
+                if i == 26 {
+                    shot("conv-dark");
+                    p.conversation_end();
+                }
+            }
+            33 => {
+                pr.check(!visible(h), "hidden after conversation_end");
+                p.configure(pill::Look { theme: "light".into(), ..look.clone() });
+            }
+            34..=50 => send(i + 40, me.len()),
+            51 => {
+                shot("conv-light");
+                shown_on.set(cursor_screen());
+                p.recording();
+            }
+            55 => {
+                let (good, how) = placed_as(h, shown_on.get(), &pill::Look { theme: "light".into(), ..look.clone() });
+                pr.check(visible(h) && good, &format!("a dictation replacing it takes the dictation size ({how})"));
+                p.cancelled();
+            }
+            65 => {
+                pr.check(!visible(h), "hidden after the dictation");
+                if !pr.fails.iter().any(|f| f.starts_with("focus")) {
+                    println!("PASS focus never comes to the pill");
+                }
+                println!("{}", if pr.fails.is_empty() { "all passed".to_string() } else { format!("FAILED: {:?}", pr.fails) });
+                std::process::exit(if pr.fails.is_empty() { 0 } else { 1 });
+            }
+            _ => {}
+        }
+    });
+    pill::run(|| {}).unwrap();
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -197,6 +306,9 @@ fn main() {
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let look = pill::Look { size, ..pill::Look::default() };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--conversation").nth(1) {
+        return conversation_states(p, look, stops, dir.into());
+    }
     if let Some(dir) = std::env::args().skip_while(|a| a != "--screen").nth(1) {
         return screen_states(p, level, dir.into());
     }
