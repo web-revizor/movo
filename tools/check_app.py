@@ -22,14 +22,16 @@ import winreg
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SETTINGS_TITLE = "Налаштування диктування"
-SETTINGS_TITLE_EN = "Dictation settings"
+# the same in every language: the checks below find the window, the language is checked by
+# crates/settings-window/examples/show.rs --check --lang en
+SETTINGS_TITLE = "Movo"
 
 
 def windows_title() -> str:
-    """The settings window's title when the program follows the Windows language."""
-    ukrainian = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x22
-    return SETTINGS_TITLE if ukrainian else SETTINGS_TITLE_EN
+    """The settings window's title."""
+    return SETTINGS_TITLE
+
+
 RUN_KEY, RUN_NAME = r"Software\Microsoft\Windows\CurrentVersion\Run", "Movo"
 u = ctypes.windll.user32
 k = ctypes.windll.kernel32
@@ -164,7 +166,7 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     (folder / "movo.json").write_text(json.dumps({"model": str(model), "ui_language": "en"}), encoding="utf-8")
     proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[2].pid
-    check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE_EN), 20)), "no button yet, English chosen: the settings window opens by itself in English")
+    check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE), 20)), "no button yet, English chosen: the settings window opens by itself")
     tray = windows_of(pid, "movo-tray")
     if tray:
         u.PostMessageW(tray[0], 0x0111, 3, 0)

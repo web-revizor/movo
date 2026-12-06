@@ -2,7 +2,7 @@
 
 python -X utf8 tools/fetch_diarize_models.py [--emb wespeaker-campp|wespeaker-resnet34|3dspeaker-campp|all]
 
-Always fetches the segmentation model (pyannote segmentation-3.0, unpacked to models/diarize/segmentation.onnx with
+Every file is checked against its SHA-256 below (a mismatch stops the tool). Always fetches the segmentation model (pyannote segmentation-3.0, unpacked to models/diarize/segmentation.onnx with
 its LICENSE). Each embedding model goes to models/diarize/<key>.onnx. Prints size and SHA-256 of each file and writes
 models/diarize/SOURCES.md (URL, licence, date). Files already there are not downloaded again.
 """
@@ -26,7 +26,7 @@ EMB = {
     "wespeaker-resnet34": (f"{BASE}/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
                            "CC BY 4.0 (WeSpeaker pretrained models follow their dataset's licence: VoxCeleb)"),
     "3dspeaker-campp": (f"{BASE}/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
-                        "UNCONFIRMED (3D-Speaker / ModelScope iic): comparison only, not for shipping"),
+                        "Apache-2.0 (ModelScope model card iic/speech_campplus_sv_zh_en_16k-common_advanced; copy in licenses/)"),
 }
 
 
@@ -38,9 +38,20 @@ def get(url: str) -> bytes:
         return r.read()
 
 
+# files as checked when they were chosen: a download that differs stops the tool (and a release build)
+SHA256 = {
+    "segmentation.onnx": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+    "wespeaker-campp.onnx": "7acd352a0372de23ce49379b02864833b7f3f501b4ea25248fc977389f08e5fc",
+    "wespeaker-resnet34.onnx": "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012",
+    "3dspeaker-campp.onnx": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+}
+
+
 def note(path: Path) -> str:
     h = hashlib.sha256(path.read_bytes()).hexdigest()
     print(f"{path.name}: {path.stat().st_size / 1e6:.1f} MB sha256 {h}")
+    if SHA256.get(path.name, h) != h:
+        sys.exit(f"{path}: SHA-256 {h}, expected {SHA256[path.name]}")
     return h
 
 

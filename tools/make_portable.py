@@ -7,9 +7,12 @@ Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portabl
 CPU; cargo runs every time and is a no-op when nothing changed; the home folder, cargo registry and checkout paths
 in it are mapped to neutral names, and the build stops if the user name is still inside), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
-not there), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
-the cargo registry, THIRD-PARTY.txt lists each crate with its license). No settings file: the first start makes one
-next to the exe.
+not there), the speaker models beside them (models/segmentation.onnx: pyannote segmentation-3.0, MIT;
+models/embedding.onnx: 3D-Speaker CAM++ zh_en advanced, Apache-2.0; from models/diarize, which
+tools/fetch_diarize_models.py --emb 3dspeaker-campp fills), sherpa-onnx-c-api.dll and onnxruntime.dll beside the exe
+(the sherpa-onnx crate's build puts them next to it), the licenses of tinyasr, earshot, the models, ONNX Runtime and
+every Rust crate the exe links (their license files from the cargo registry, THIRD-PARTY.txt lists each crate with its
+license). No settings file: the first start makes one next to the exe.
 
 Run it through tools/build-low.ps1 so the build stays gentle on a PC in use. Writes
 <out>/movo-<version>/ (version from crates/app/Cargo.toml; replaced on every run) and a zip of it. Check it with
@@ -30,6 +33,13 @@ APP_CRATE = ROOT / "crates" / "app"
 TARGET = ROOT / "target-portable"
 DEFAULT_MODEL = "models/en-ru-uk.tzf"
 PARAGRAPH_MODEL = "tinypar.tpar"
+DIARIZE = ROOT / "models" / "diarize"
+# shipped name -> file in models/diarize
+SPEAKER_MODELS = {"segmentation.onnx": "segmentation.onnx", "embedding.onnx": "3dspeaker-campp.onnx"}
+# loaded by the speaker labels (crates/diarize), by full path beside the exe
+DLLS = ["sherpa-onnx-c-api.dll", "onnxruntime.dll"]
+# license files of the parts that are not Rust crates, from licenses/
+OTHER_LICENSES = ["earshot-MIT.txt", "pyannote-segmentation-3.0-MIT.txt", "3D-Speaker-CAMPP-model-card.md", "onnxruntime-MIT.txt"]
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)", re.I)
 
 
@@ -113,7 +123,8 @@ def shipped_crates() -> list[dict]:
 def copy_licenses(lic: Path):
     lic.mkdir()
     shutil.copy2(ROOT / "vendor" / "tinyasr" / "LICENSE", lic / "tinyasr-GPL-3.0.txt")
-    shutil.copy2(ROOT / "licenses" / "earshot-MIT.txt", lic / "earshot-MIT.txt")
+    for name in OTHER_LICENSES:
+        shutil.copy2(ROOT / "licenses" / name, lic / name)
     crates, rows, missing, apache = lic / "crates", [], [], None
     for p in shipped_crates():
         src = Path(p["manifest_path"]).parent
@@ -132,10 +143,14 @@ def copy_licenses(lic: Path):
             shutil.copy(f, d / f.name)  # registry files are dated 1970, which zip cannot store
             if apache is None and "apache" in f.name.lower():
                 apache = f
-    if apache:
-        shutil.copy(apache, lic / "Apache-2.0.txt")
+    if not apache:
+        sys.exit("no Apache-2.0 license text among the crates (sherpa-onnx's is expected)")
+    shutil.copy(apache, lic / "Apache-2.0.txt")
     head = ("Rust crates linked into movo.exe and their licenses; the license texts are in crates\\.\n"
-            "tinyasr (GPL-3.0) and earshot (MIT) are in this folder.\n\n")
+            "In this folder: tinyasr (GPL-3.0), earshot (MIT), ONNX Runtime (onnxruntime.dll, MIT) and the speaker\n"
+            "models: models\\segmentation.onnx is pyannote segmentation-3.0 (MIT), models\\embedding.onnx is 3D-Speaker\n"
+            "CAM++ zh_en advanced (Apache-2.0: Apache-2.0.txt; its model card: 3D-Speaker-CAMPP-model-card.md).\n"
+            "sherpa-onnx-c-api.dll is sherpa-onnx (Apache-2.0), listed with its crate below.\n\n")
     foot = ("\nThese crates publish no license file of their own; their license is the one named above "
             "(GPL-3.0 text: tinyasr-GPL-3.0.txt, Apache-2.0 text: Apache-2.0.txt):\n" + "\n".join(missing) + "\n"
             if missing else "")
@@ -159,6 +174,14 @@ def main():
     (out / "models").mkdir()
     shutil.copy2(model, out / "models" / Path(DEFAULT_MODEL).name)
     shutil.copy2(paragraph_model(model), out / "models" / PARAGRAPH_MODEL)
+    for shipped, src in SPEAKER_MODELS.items():
+        if not (DIARIZE / src).is_file():
+            sys.exit(f"speaker model not found: {DIARIZE / src} (python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp)")
+        shutil.copy2(DIARIZE / src, out / "models" / shipped)
+    for dll in DLLS:
+        if not (exe.parent / dll).is_file():
+            sys.exit(f"{dll} not found beside {exe}")
+        shutil.copy2(exe.parent / dll, out / dll)
     copy_licenses(out / "LICENSES")
     z = shutil.make_archive(str(out), "zip", out.parent, out.name)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())

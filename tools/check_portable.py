@@ -7,7 +7,9 @@ under %TEMP% (another drive than this repo's), then
    itself listening for a button, no error box; every DLL it loaded comes from Windows (nothing from this repo, the
    cargo registry or the user's folders; DLLs drivers inject, such as audio software under ProgramData, are listed);
    idle memory printed; the settings file is written next to the exe with the defaults and no button; Вийти ends it
-   and removes the icon.
+   and removes the icon,
+3. the speaker models, their DLLs and licences are in the folder, and movo.exe --record-feed on
+   samples/dialog/uk-mixed writes record.md with at least two speakers (the models and DLLs from the folder).
 
 python -X utf8 tools/check_portable.py [--zip dist/movo-<version>.zip] [--report dev-docs/checks-latest.md]
 
@@ -129,7 +131,7 @@ def steps(zip_path: Path, tmp: Path, started: list):
         return
     check(until(lambda: icon_shown(tray[0]), 5), "icon in the notification area")
     check(bool(until(lambda: windows_of(pid, "Window Class", windows_title()), 20)),
-          "no settings yet: the settings window opens by itself, in the Windows language")
+          "no settings yet: the settings window opens by itself")
     time.sleep(1.0)
     check(not windows_of(pid, "#32770"), "no error message box")
     mods = modules(pid)
@@ -151,6 +153,26 @@ def steps(zip_path: Path, tmp: Path, started: list):
     written = json.loads((root / "movo.json").read_text(encoding="utf-8")) if (root / "movo.json").exists() else None
     check(written is not None and not written.get("trigger") and written.get("model") == "models/en-ru-uk.tzf",
           f"settings written next to the exe with the defaults, no button yet ({sorted(written or {})[:4]}…)")
+
+    # 3. a call record with speaker labels: the models and DLLs from the folder
+    shipped = ["models/segmentation.onnx", "models/embedding.onnx", "sherpa-onnx-c-api.dll", "onnxruntime.dll",
+               "LICENSES/pyannote-segmentation-3.0-MIT.txt", "LICENSES/3D-Speaker-CAMPP-model-card.md",
+               "LICENSES/onnxruntime-MIT.txt", "LICENSES/Apache-2.0.txt"]
+    check(all((root / f).is_file() for f in shipped), f"speaker models, DLLs and their licences in the folder "
+          f"{[f for f in shipped if not (root / f).is_file()]}")
+    dialog = ROOT / "samples" / "dialog" / "uk-mixed"
+    if not (dialog / "me.wav").exists():
+        print("SKIP call record from the unpacked folder: samples/ (private recordings) is not in this clone", flush=True)
+        return
+    rec = tmp / "record"
+    r = subprocess.run([str(exe), "--record-feed", str(rec), "--me", str(dialog / "me.wav"), "--them",
+                        str(dialog / "them.wav")], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                       timeout=900)
+    meta = json.loads((rec / "meta.json").read_text(encoding="utf-8")) if (rec / "meta.json").exists() else {}
+    check(r.returncode == 0 and meta.get("state") == "done" and (rec / "record.md").is_file(),
+          f"--record-feed uk-mixed: record.md written (exit {r.returncode}{', ' + r.stderr.strip()[-200:] if r.returncode else ''})")
+    check(meta.get("speakers", 0) >= 2, f"speaker labels from the shipped models: {meta.get('speakers')} speakers")
+    facts["call record (uk-mixed)"] = f"{meta.get('duration_s', 0):.0f} s audio, {meta.get('speakers')} speakers"
 
 
 def report(path: Path, version: str):

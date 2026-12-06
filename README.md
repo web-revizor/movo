@@ -52,6 +52,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - A small always-on-top recording indicator shows: level wave, timer, the last lines of text, the result. It never takes the focus and is left out of screenshots and screen sharing.
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
+- Conversation records: your microphone and the other side's sound apart, the text with times and who said what (speakers can be renamed), copy or save as .md / .txt. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 75 MB of memory while idle, one program.
 
@@ -67,7 +68,8 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 
 1. Start `movo.exe`. On the first start the settings window opens and waits for your button: press the mouse button or key you want to dictate with, then press it once more to confirm.
 2. Put the cursor where the text should go. Hold the button, speak, release.
-3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Change button, Quit.
+3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Record a conversation, Change button, Quit.
+4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to rename them in that record.
 
 ![Settings: the button](docs/screenshots/en/button.png)
 
@@ -77,6 +79,7 @@ Open the tray menu, **Settings**.
 
 | Section | What you set |
 |---|---|
+| Recordings | recorded conversations; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
 | Button | the dictation button; whether Esc cancels a recording |
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
 | Microphone | the device; open only while recording |
@@ -139,4 +142,6 @@ Movo is free software under the GNU GPL v3 or later (see [LICENSE](LICENSE)), th
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) by dkaraush (GPL-3.0): the recognizer and its models, trained on YODAS v3 (CC BY 3.0).
 - [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): voice activity detection ([licence text](licenses/earshot-MIT.txt)).
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT, [licence text](licenses/onnxruntime-MIT.txt)): telling the speakers of a recorded conversation apart.
+- [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) (MIT, [licence text](licenses/pyannote-segmentation-3.0-MIT.txt)) and [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ zh_en advanced (Apache-2.0, [model card](licenses/3D-Speaker-CAMPP-model-card.md)): the speaker models.
 - [Slint](https://slint.dev) for the windows, [Velopack](https://velopack.io) for the installer and updates, and the Rust crates listed in `Cargo.lock`.
