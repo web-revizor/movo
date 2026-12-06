@@ -87,6 +87,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         theme: THEMES.iter().position(|t| *t == s.overlay_theme).unwrap_or(0),
         size: s.overlay_size,
         margin: s.overlay_margin,
+        side_margin: s.overlay_side_margin,
         transparency: s.overlay_transparency,
         ui_lang: UI_LANGUAGES.iter().position(|l| *l == s.ui_language).unwrap_or(0),
         autostart,
@@ -130,6 +131,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     }
     s.overlay_size = f.size.clamp(SIZE_MIN, SIZE_MAX);
     s.overlay_margin = f.margin.min(MARGIN_MAX);
+    s.overlay_side_margin = f.side_margin.min(MARGIN_MAX);
     s.overlay_transparency = f.transparency.min(100);
     if let Some(l) = UI_LANGUAGES.get(f.ui_lang) {
         s.ui_language = l.to_string();
@@ -221,18 +223,20 @@ mod tests {
     fn pill_size_and_margin_reach_the_settings_within_range() {
         let s = settings(|_| {});
         let (mut f, lists) = form(&s, &model(), &[], false);
-        assert_eq!((f.size, f.margin), (100, 140));
+        assert_eq!((f.size, f.margin, f.side_margin), (100, 140, 30));
         f.size = 130;
         f.margin = 200;
+        f.side_margin = 80;
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
-        assert_eq!((back.overlay_size, back.overlay_margin), (130, 200));
+        assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_side_margin), (130, 200, 80));
         f.transparency = 70;
         f.ui_lang = 2;
         f.size = 500;
         f.margin = 5000;
+        f.side_margin = 5000;
         apply(&f, &lists, &mut back);
-        assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, 70));
+        assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_side_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, MARGIN_MAX, 70));
         assert_eq!(back.ui_language, "en");
     }
 

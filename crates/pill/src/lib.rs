@@ -193,13 +193,15 @@ pub struct Look {
     pub size: f32,
     /// from the screen edge it sits at (bottom or top) to the pill, logical pixels
     pub margin: f32,
+    /// from the left or right screen edge to a pill placed at that side, logical pixels
+    pub side: f32,
     /// of the glass background: 0 opaque, 0.5 usual, 1 the bare blur (text and buttons stay opaque)
     pub transparency: f32,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, transparency: 0.5 }
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5 }
     }
 }
 
@@ -209,13 +211,14 @@ impl Default for Look {
 pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
     let s = dpi * look.size;
     let (w, h) = ((WIDTH * s).round() as i32, (HEIGHT * s).round() as i32);
-    let side = (scene::SIDE_OFFSET * dpi).round() as i32;
+    let side = (look.side * dpi).round() as i32;
     let margin = (look.margin * dpi).round() as i32;
     let x = match look.position.rsplit('-').next() {
         Some("left") => work.left + side,
         Some("right") => work.right - w - side,
         _ => (work.left + work.right - w) / 2,
     };
+    let x = x.clamp(work.left, (work.right - w).max(work.left));
     let y = if look.position.starts_with("top") { work.top + margin } else { work.bottom - margin - h };
     // never past the screen's edges, whatever the margin
     let y = y.clamp(work.top, (work.bottom - h).max(work.top));

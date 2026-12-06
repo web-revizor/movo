@@ -513,6 +513,7 @@ fn pill_look(s: &Settings) -> pill::Look {
         theme: s.overlay_theme.clone(),
         size: s.overlay_size as f32 / 100.0,
         margin: s.overlay_margin as f32,
+        side: s.overlay_side_margin as f32,
         transparency: s.overlay_transparency as f32 / 100.0,
     }
 }

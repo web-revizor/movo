@@ -44,6 +44,8 @@ pub struct Settings {
     pub overlay_size: usize,
     /// From the screen edge (bottom or top) to the pill, logical pixels.
     pub overlay_margin: usize,
+    /// From the left or right screen edge to a pill placed at that side, logical pixels.
+    pub overlay_side_margin: usize,
     /// Of the pill's glass background, % (50 = usual).
     pub overlay_transparency: usize,
     /// one of `UI_LANGUAGES`
@@ -76,6 +78,7 @@ impl Default for Settings {
             overlay_theme: "auto".into(),
             overlay_size: 100,
             overlay_margin: 140,
+            overlay_side_margin: 30,
             overlay_transparency: 50,
             ui_language: "auto".into(),
             mic_only_recording: false,
@@ -159,6 +162,7 @@ impl Settings {
             overlay_theme: r.get("overlay_theme", d.overlay_theme, |v| one_of(v, &THEMES)),
             overlay_size: r.get("overlay_size", d.overlay_size, |v| int_in(v, SIZE_MIN as u64, SIZE_MAX as u64)),
             overlay_margin: r.get("overlay_margin", d.overlay_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
+            overlay_side_margin: r.get("overlay_side_margin", d.overlay_side_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
             overlay_transparency: r.get("overlay_transparency", d.overlay_transparency, |v| int_in(v, 0, 100)),
             ui_language: r.get("ui_language", d.ui_language, |v| one_of(v, &UI_LANGUAGES)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
@@ -190,6 +194,7 @@ impl Settings {
             ("overlay_theme", json!(self.overlay_theme)),
             ("overlay_size", json!(self.overlay_size)),
             ("overlay_margin", json!(self.overlay_margin)),
+            ("overlay_side_margin", json!(self.overlay_side_margin)),
             ("overlay_transparency", json!(self.overlay_transparency)),
             ("ui_language", json!(self.ui_language)),
             ("mic_only_recording", json!(self.mic_only_recording)),

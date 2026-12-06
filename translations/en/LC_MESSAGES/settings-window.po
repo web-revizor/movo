@@ -71,9 +71,6 @@ msgstr "Sound at the start and end of a recording"
 msgid "Показувати пігулку під час запису"
 msgstr "Show the pill while recording"
 
-msgid "Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані."
-msgstr "Drag the pill where it won't be in the way. While this section is open, it shows on the screen."
-
 msgid "Тема"
 msgstr "Theme"
 
@@ -109,3 +106,12 @@ msgstr "Close"
 
 msgid "Зберегти"
 msgstr "Save"
+
+msgid "Відступ згори"
+msgstr "From the top"
+
+msgid "Відступ знизу"
+msgstr "From the bottom"
+
+msgid "Відступ збоку"
+msgstr "From the side"

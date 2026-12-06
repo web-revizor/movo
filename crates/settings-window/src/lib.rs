@@ -29,9 +29,11 @@ pub struct Form {
     pub overlay: bool,
     pub position: usize,
     pub theme: usize,
-    /// the pill's size, % (70..=160), and its distance from the screen edge, logical pixels (0..=600)
+    /// the pill's size, % (70..=160), its distance from the top or bottom screen edge and from the left or right one,
+    /// logical pixels (0..=600)
     pub size: usize,
     pub margin: usize,
+    pub side_margin: usize,
     /// of the pill's glass background, % (50 = usual)
     pub transparency: usize,
     pub autostart: bool,
@@ -108,17 +110,6 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         // the window stays open; "Збережено" fades after a moment
         slint::Timer::single_shot(std::time::Duration::from_millis(1600), || {
             with(|o| o.ui.set_saved(false));
-        });
-    });
-    ui.on_pill_dragged(|x, y, w, h| {
-        with(|o| {
-            let (sw, sh) = screen(&o.form);
-            let (position, margin) = drop_place(x, y, w, h, sw, sh);
-            if position as i32 != o.ui.get_position() || margin as i32 != o.ui.get_margin() {
-                o.ui.set_position(position as i32);
-                o.ui.set_margin(margin as i32);
-                o.ui.set_changed(true);
-            }
         });
     });
     // runs inside the setters of other callbacks: once, after them
@@ -250,6 +241,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_theme(f.theme as i32);
     ui.set_size(f.size as i32);
     ui.set_margin(f.margin as i32);
+    ui.set_side_margin(f.side_margin as i32);
     ui.set_transparency(f.transparency as i32);
     ui.set_autostart(f.autostart);
     ui.set_ui_lang(f.ui_lang as i32);
@@ -278,6 +270,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         theme: ui.get_theme().max(0) as usize,
         size: ui.get_size().max(0) as usize,
         margin: ui.get_margin().max(0) as usize,
+        side_margin: ui.get_side_margin().max(0) as usize,
         transparency: ui.get_transparency().max(0) as usize,
         autostart: ui.get_autostart(),
         ui_lang: ui.get_ui_lang().max(0) as usize,
@@ -290,23 +283,6 @@ fn screen(f: &Form) -> (f32, f32) {
     if f.screen_w > 0.0 && f.screen_h > 0.0 { (f.screen_w, f.screen_h) } else { (1920.0, 1040.0) }
 }
 
-/// Where a pill dragged on the screen picture lands, as (`position`, `margin`): its top-left `x`, `y` and size `w` ×
-/// `h` on a screen `sw` × `sh`, all logical pixels. Its middle picks the column (thirds) and the nearer edge (top or
-/// bottom); the distance from that edge, rounded to 10 and kept within 0..=600, is the margin.
-pub fn drop_place(x: f32, y: f32, w: f32, h: f32, sw: f32, sh: f32) -> (usize, usize) {
-    let cx = x + w / 2.0;
-    let col = if cx < sw / 3.0 {
-        0
-    } else if cx > sw * 2.0 / 3.0 {
-        2
-    } else {
-        1
-    };
-    let top = y + h / 2.0 < sh / 2.0;
-    let m = if top { y } else { sh - y - h };
-    let margin = ((m.clamp(0.0, 600.0) / 10.0).round() * 10.0) as usize;
-    (if top { col } else { 3 + col }, margin)
-}
 
 /// The window as drawn now (RGBA, physical pixels), for checks.
 pub fn snapshot() -> Option<(u32, u32, Vec<u8>)> {
@@ -322,24 +298,4 @@ pub fn with_window<R>(f: impl FnOnce(&SettingsWindow) -> R) -> Option<R> {
     // not borrowed while `f` runs: it may set off the window's own callbacks
     let ui = OPEN.with(|o| o.borrow().as_ref().map(|o| o.ui.as_weak()))?.upgrade()?;
     Some(f(&ui))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::drop_place;
-
-    #[test]
-    fn dragged_pill_lands_in_a_column_and_at_an_edge() {
-        // a 480 × 137 pill on 1920 × 1040, left where the usual bottom-centre place is: 140 from the bottom
-        assert_eq!(drop_place(720.0, 763.0, 480.0, 137.0, 1920.0, 1040.0), (4, 140));
-        // near the top left corner, 63 from the top: rounded to 60
-        assert_eq!(drop_place(10.0, 63.0, 480.0, 137.0, 1920.0, 1040.0), (0, 60));
-        // the middle past two thirds: right; above the screen's middle: top
-        assert_eq!(drop_place(1300.0, 300.0, 480.0, 137.0, 1920.0, 1040.0), (2, 300));
-        // past the edges: margin 0; far from the edge: at most 600
-        assert_eq!(drop_place(700.0, 1100.0, 480.0, 137.0, 1920.0, 1040.0), (4, 0));
-        assert_eq!(drop_place(700.0, -40.0, 480.0, 137.0, 1920.0, 1040.0), (1, 0));
-        assert_eq!(drop_place(700.0, 2000.0 - 1700.0, 480.0, 137.0, 1920.0, 2000.0), (1, 300));
-        assert_eq!(drop_place(700.0, 1500.0, 480.0, 137.0, 1920.0, 2400.0), (4, 600));
-    }
 }

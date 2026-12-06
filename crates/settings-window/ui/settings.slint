@@ -161,24 +161,26 @@ component Stage inherits Rectangle {
     in property <float> screen-h: 1040;
     in property <int> position;
     in property <int> margin;
+    in property <int> side;
     in property <int> size;
     in property <int> transparency;
     in property <bool> light;
     in property <bool> enabled;
-    // where the pill is dragged: its top-left and size, screen pixels
-    callback dragged(float, float, float, float);
-    out property <bool> dragging;
+    // a spot was clicked: the pill goes there (0 top left .. 5 bottom right)
+    callback picked(int);
 
-    // stage pixels per screen pixel
+    // stage pixels per screen pixel: everything below is drawn to the screen's scale
     property <float> k: self.width / 1px / root.screen-w;
-    // the pill in screen pixels, placed as on the real screen
     property <float> pw: 480 * root.size / 100;
     property <float> ph: 137 * root.size / 100;
-    property <int> column: Math.mod(root.position, 3);
-    property <float> px: root.column == 0 ? 30 : root.column == 1 ? (root.screen-w - root.pw) / 2 : root.screen-w - root.pw - 30;
-    property <float> py: Math.clamp(root.position < 3 ? root.margin : root.screen-h - root.margin - root.ph, 0, Math.max(0, root.screen-h - root.ph));
-    property <bool> top: root.position < 3;
     property <float> s: root.k * root.size / 100;
+    // where the pill sits for each spot, screen pixels, as the program places it
+    pure function left(i: int) -> float {
+        return Math.clamp(Math.mod(i, 3) == 0 ? root.side : Math.mod(i, 3) == 1 ? (root.screen-w - root.pw) / 2 : root.screen-w - root.pw - root.side, 0, Math.max(0, root.screen-w - root.pw));
+    }
+    pure function top(i: int) -> float {
+        return Math.clamp(i < 3 ? root.margin : root.screen-h - root.margin - root.ph, 0, Math.max(0, root.screen-h - root.ph));
+    }
 
     height: self.width * root.screen-h / root.screen-w;
     border-radius: 8px;
@@ -187,63 +189,60 @@ component Stage inherits Rectangle {
     opacity: root.enabled ? 1 : 0.45;
     animate opacity { duration: 150ms; }
 
-    // a chat window with its input field at the bottom
+    // the distances from the screen edges to the pill
     Rectangle {
-        x: parent.width * 0.2;
-        y: parent.height * 0.08;
-        width: parent.width * 0.6;
-        height: parent.height * 0.92;
-        border-radius: 5px;
-        background: root.light ? #f6f6f8 : #1e1f25;
-        for b in [{ l: 0.06, t: 0.1, w: 0.5 }, { l: 0.44, t: 0.24, w: 0.5 }, { l: 0.06, t: 0.38, w: 0.42 }]: Rectangle {
-            x: parent.width * b.l;
-            y: parent.height * b.t;
-            width: parent.width * b.w;
-            height: 8px;
-            border-radius: 4px;
-            background: root.light ? #00000014 : #ffffff1a;
-        }
-        Rectangle {
-            x: 8px;
-            y: parent.height - 26px;
-            width: parent.width - 16px;
-            height: 18px;
-            border-radius: 9px;
-            border-width: 1px;
-            border-color: root.light ? #00000030 : #ffffff38;
-        }
-    }
-
-    // the distance from the screen edge, while dragging
-    Rectangle {
-        x: (root.px + root.pw / 2) * root.k * 1px;
-        y: root.top ? 0 : (root.py + root.ph) * root.k * 1px;
+        x: (root.left(root.position) + root.pw / 2) * root.k * 1px;
+        y: root.position < 3 ? 0 : (root.top(root.position) + root.ph) * root.k * 1px;
         width: 1px;
-        height: (root.top ? root.py : root.screen-h - root.py - root.ph) * root.k * 1px;
-        background: Palette.accent-background;
-        opacity: root.dragging ? 1 : 0;
-        animate opacity { duration: 150ms; }
+        height: (root.position < 3 ? root.top(root.position) : root.screen-h - root.top(root.position) - root.ph) * root.k * 1px;
+        background: #ffffff;
+        opacity: 0.55;
+        animate x, y, height { duration: 180ms; easing: ease-out; }
     }
-    Text {
-        x: (root.px + root.pw / 2) * root.k * 1px + 5px;
-        y: root.top ? 2px : parent.height - self.preferred-height - 2px;
-        text: @tr("{} пкс", root.margin);
-        font-size: 11px;
-        font-weight: 600;
-        color: #ffffff;
-        opacity: root.dragging ? 1 : 0;
-        animate opacity { duration: 150ms; }
+    Rectangle {
+        x: Math.mod(root.position, 3) == 0 ? 0 : (root.left(root.position) + root.pw) * root.k * 1px;
+        y: (root.top(root.position) + root.ph / 2) * root.k * 1px;
+        width: Math.mod(root.position, 3) == 1 ? 0 : (Math.mod(root.position, 3) == 0 ? root.left(root.position) : root.screen-w - root.left(root.position) - root.pw) * root.k * 1px;
+        height: 1px;
+        background: #ffffff;
+        opacity: Math.mod(root.position, 3) == 1 ? 0 : 0.55;
+        animate x, y, width, opacity { duration: 180ms; easing: ease-out; }
     }
 
-    // the pill
-    pill := Rectangle {
-        x: root.px * root.k * 1px;
-        y: root.py * root.k * 1px;
+    // the other places it can go
+    for i in 6: Rectangle {
+        property <bool> here: i == root.position;
+        x: (root.left(i) + root.pw / 2) * root.k * 1px - self.width / 2;
+        y: (root.top(i) + root.ph / 2) * root.k * 1px - self.height / 2;
+        width: spot.has-hover ? 16px : 12px;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1.5px;
+        border-color: #ffffff;
+        background: spot.has-hover ? #ffffff66 : #ffffff1f;
+        opacity: self.here ? 0 : 0.85;
+        animate width, opacity, background { duration: 120ms; }
+        animate x, y { duration: 180ms; easing: ease-out; }
+        spot := TouchArea {
+            x: (parent.width - 28px) / 2;
+            y: (parent.height - 28px) / 2;
+            width: 28px;
+            height: 28px;
+            enabled: root.enabled && !parent.here;
+            mouse-cursor: pointer;
+            clicked => { root.picked(i); }
+        }
+    }
+
+    // the pill, to scale
+    Rectangle {
+        x: root.left(root.position) * root.k * 1px;
+        y: root.top(root.position) * root.k * 1px;
         width: root.pw * root.k * 1px;
         height: root.ph * root.k * 1px;
-        animate x, y { duration: 120ms; easing: ease-out; }
-        drop-shadow-blur: 8px;
-        drop-shadow-color: #000000a0;
+        animate x, y, width, height { duration: 180ms; easing: ease-out; }
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #00000090;
         border-radius: 12px * root.s;
         background: (root.light ? #f3f3f3 : #202024).with-alpha(1 - root.transparency / 100 * 0.75);
         border-width: 1px;
@@ -251,7 +250,7 @@ component Stage inherits Rectangle {
         Rectangle {
             x: 16px * root.s;
             y: 22px * root.s;
-            width: max(4px, 10px * root.s);
+            width: 10px * root.s;
             height: self.width;
             border-radius: self.width / 2;
             background: #e24b4a;
@@ -271,21 +270,6 @@ component Stage inherits Rectangle {
             height: 10px * root.s;
             border-radius: self.height / 2;
             background: root.light ? #00000026 : #ffffff33;
-        }
-        TouchArea {
-            enabled: root.enabled;
-            mouse-cursor: root.dragging ? grabbing : grab;
-            moved => {
-                if (self.pressed) {
-                    root.dragging = true;
-                    root.dragged((pill.x + self.mouse-x - self.pressed-x) / 1px / root.k, (pill.y + self.mouse-y - self.pressed-y) / 1px / root.k, root.pw, root.ph);
-                }
-            }
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-                    root.dragging = false;
-                }
-            }
         }
     }
 }
@@ -320,6 +304,7 @@ export component SettingsWindow inherits Window {
     // the pill's size, %, and its distance from the screen edge, px
     in-out property <int> size;
     in-out property <int> margin;
+    in-out property <int> side-margin;
     // of the pill's glass background, %
     in-out property <int> transparency;
     in-out property <bool> autostart;
@@ -344,13 +329,19 @@ export component SettingsWindow inherits Window {
     callback save();
     callback cancel();
     // the pill dragged on the screen picture: its top-left and size, screen pixels
-    callback pill-dragged(float, float, float, float);
+    // a spot on the screen picture: the pill goes there
+    callback pick(int);
+    pick(i) => {
+        root.position = i;
+        root.changed = true;
+    }
     // anything the pill preview shows changed (section, place, look)
     callback pill-look();
     changed page => { root.pill-look(); }
     changed overlay => { root.pill-look(); }
     changed position => { root.pill-look(); }
     changed margin => { root.pill-look(); }
+    changed side-margin => { root.pill-look(); }
     changed size => { root.pill-look(); }
     changed transparency => { root.pill-look(); }
     changed theme => { root.pill-look(); }
@@ -565,32 +556,72 @@ export component SettingsWindow inherits Window {
                                 screen-h: root.screen-h;
                                 position: root.position;
                                 margin: root.margin;
+                                side: root.side-margin;
                                 size: root.size;
                                 transparency: root.transparency;
                                 light: root.theme == 1 || (root.theme == 0 && Palette.color-scheme == ColorScheme.light);
                                 enabled: root.overlay;
-                                dragged(x, y, w, h) => { root.pill-dragged(x, y, w, h); }
+                                picked(i) => { root.pick(i); }
                             }
                             VerticalLayout {
                                 alignment: start;
-                                spacing: 6px;
-                                Text {
-                                    text: @tr("Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані.");
-                                    wrap: word-wrap;
-                                    color: Palette.foreground.with-alpha(0.75);
-                                    font-size: 12px;
-                                }
-                                Rectangle { height: 6px; }
+                                spacing: 4px;
+                                opacity: root.overlay ? 1 : 0.45;
                                 Text {
                                     text: @tr("Тема");
                                     color: Palette.foreground;
-                                    opacity: root.overlay ? 1 : 0.45;
                                 }
                                 ComboBox {
                                     enabled: root.overlay;
                                     model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
                                     current-index <=> root.theme;
                                     selected => { root.changed = true; }
+                                }
+                                Rectangle { height: 8px; }
+                                HorizontalLayout {
+                                    Text {
+                                        text: root.position < 3 ? @tr("Відступ згори") : @tr("Відступ знизу");
+                                        color: Palette.foreground;
+                                    }
+                                    Text {
+                                        horizontal-alignment: right;
+                                        text: @tr("{} пкс", root.margin);
+                                        color: Palette.foreground.with-alpha(0.75);
+                                    }
+                                }
+                                Slider {
+                                    enabled: root.overlay;
+                                    minimum: 0;
+                                    maximum: 600;
+                                    value: root.margin;
+                                    changed(v) => {
+                                        root.margin = Math.round(v / 10) * 10;
+                                        root.changed = true;
+                                    }
+                                }
+                                Rectangle { height: 4px; }
+                                HorizontalLayout {
+                                    opacity: Math.mod(root.position, 3) == 1 ? 0.45 : 1;
+                                    animate opacity { duration: 150ms; }
+                                    Text {
+                                        text: @tr("Відступ збоку");
+                                        color: Palette.foreground;
+                                    }
+                                    Text {
+                                        horizontal-alignment: right;
+                                        text: @tr("{} пкс", root.side-margin);
+                                        color: Palette.foreground.with-alpha(0.75);
+                                    }
+                                }
+                                Slider {
+                                    enabled: root.overlay && Math.mod(root.position, 3) != 1;
+                                    minimum: 0;
+                                    maximum: 600;
+                                    value: root.side-margin;
+                                    changed(v) => {
+                                        root.side-margin = Math.round(v / 10) * 10;
+                                        root.changed = true;
+                                    }
                                 }
                             }
                         }

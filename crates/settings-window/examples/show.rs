@@ -34,6 +34,7 @@ fn sample() -> Form {
         theme: 0,
         size: 100,
         margin: 140,
+        side_margin: 30,
         transparency: 50,
         autostart: true,
         screen_w: 1920.0,
@@ -139,8 +140,10 @@ fn main() {
                 w(|ui| {
                     ui.set_beep(true);
                     ui.set_page(3);
-                    // dragged near the top left corner of a 1920 × 1040 screen
-                    ui.invoke_pill_dragged(10.0, 63.0, 624.0, 178.0);
+                    // the top left spot, then both distances
+                    ui.invoke_pick(0);
+                    ui.set_margin(60);
+                    ui.set_side_margin(50);
                     ui.set_size(130);
                     ui.set_transparency(70);
                     ui.invoke_save();
@@ -150,9 +153,9 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
-                ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the drag");
+                ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
                 ok(w(|ui| {
                     let s = ui.window().size();
