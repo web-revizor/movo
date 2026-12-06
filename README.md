@@ -25,7 +25,7 @@ Windows 10 or 11, 64-bit. [All releases](../../releases)
 
 - Works in every window: hold the button, speak, release. A short click starts a recording and the next click stops it. Esc cancels.
 - Live recognition while you speak, so the text is ready right after you release (about 0.25 s after 20 s of speech).
-- English, Ukrainian and Russian (one model; several languages at once, e.g. English and Ukrainian). With several, the program's own language is the main one: a sentence comes out in another language only when it is clearly spoken in it.
+- English, Ukrainian and Russian (one model; several languages at once, e.g. English and Ukrainian). With several, each sentence is recognized in the one the model is surest of.
 - A small always-on-top pill shows the recording: level wave, timer, the last lines of text, the result. It never takes the focus and is left out of screenshots and screen sharing.
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
