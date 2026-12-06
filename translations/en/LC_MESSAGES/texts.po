@@ -182,3 +182,58 @@ msgstr "Update to {} (restart)"
 
 msgid "Не вдалося оновити: {}"
 msgstr "Could not update: {}"
+
+# conversation records (record.md)
+msgid "Я"
+msgstr "Me"
+
+msgid "Вони"
+msgstr "Them"
+
+msgid "Мовець {}"
+msgstr "Speaker {}"
+
+msgid "[не розпізнано]"
+msgstr "[not recognised]"
+
+msgid "Розмова"
+msgstr "Conversation"
+
+msgid "{} хв"
+msgstr "{} min"
+
+msgid "січня"
+msgstr "January"
+
+msgid "лютого"
+msgstr "February"
+
+msgid "березня"
+msgstr "March"
+
+msgid "квітня"
+msgstr "April"
+
+msgid "травня"
+msgstr "May"
+
+msgid "червня"
+msgstr "June"
+
+msgid "липня"
+msgstr "July"
+
+msgid "серпня"
+msgstr "August"
+
+msgid "вересня"
+msgstr "September"
+
+msgid "жовтня"
+msgstr "October"
+
+msgid "листопада"
+msgstr "November"
+
+msgid "грудня"
+msgstr "December"

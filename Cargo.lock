@@ -3878,8 +3878,10 @@ dependencies = [
 name = "records"
 version = "0.1.0"
 dependencies = [
+ "diarize",
  "engine",
  "serde_json",
+ "texts",
  "windows",
 ]
 
