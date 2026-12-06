@@ -278,8 +278,8 @@ export component SettingsWindow inherits Window {
     title: @tr("Налаштування диктування");
     icon: @image-url("icon.png");
     // one size, everything in view: the window is not resized
-    width: 760px;
-    height: 450px;
+    width: 900px;
+    height: 540px;
     background: Palette.background;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
@@ -407,11 +407,21 @@ export component SettingsWindow inherits Window {
                                     for i in 2: VerticalLayout {
                                         alignment: center;
                                         Rectangle {
-                                            width: 8px;
-                                            height: 8px;
-                                            border-radius: 4px;
-                                            background: i < root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.2);
-                                            animate background { duration: 150ms; }
+                                            width: 22px;
+                                            height: 22px;
+                                            border-radius: 11px;
+                                            border-width: 1.5px;
+                                            border-color: i < root.presses ? Palette.accent-background : i == root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.25);
+                                            background: i < root.presses ? Palette.accent-background : transparent;
+                                            animate background, border-color { duration: 150ms; }
+                                            Text {
+                                                text: i < root.presses ? "✓" : @tr("{}", i + 1);
+                                                font-size: 12px;
+                                                font-weight: 600;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: i < root.presses ? Palette.accent-foreground : i == root.presses ? Palette.foreground : Palette.foreground.with-alpha(0.45);
+                                            }
                                         }
                                     }
                                 }
@@ -551,7 +561,7 @@ export component SettingsWindow inherits Window {
                         HorizontalLayout {
                             spacing: 14px;
                             Stage {
-                                width: 340px;
+                                width: 440px;
                                 screen-w: root.screen-w;
                                 screen-h: root.screen-h;
                                 position: root.position;

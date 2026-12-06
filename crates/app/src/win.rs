@@ -38,9 +38,13 @@ pub fn single_instance(settings: &std::path::Path) -> bool {
     }
 }
 
-/// One copy per settings file: a copy with its own settings (a check, a second folder) may run beside it.
+/// One copy per user, whatever folder it runs from. Only the checks (`MOVO_SEPARATE=1`) get one name per settings file,
+/// so a copy with its own settings runs beside the daily one.
 fn instance_name(settings: &std::path::Path) -> String {
     use std::hash::{Hash, Hasher};
+    if std::env::var_os("MOVO_SEPARATE").is_none() {
+        return r"Local\movo-app".into();
+    }
     let mut h = std::collections::hash_map::DefaultHasher::new();
     settings.to_string_lossy().to_lowercase().hash(&mut h);
     format!(r"Local\movo-{:016x}", h.finish())
@@ -62,10 +66,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn one_name_per_settings_file() {
+    fn one_name_per_user_unless_separate() {
+        let one = |p: &str| instance_name(std::path::Path::new(p));
+        // SAFETY: the only test touching this variable.
+        unsafe { std::env::remove_var("MOVO_SEPARATE") };
+        assert_eq!(one(r"F:\Apps\movo.json"), one(r"C:\Temp\other\movo.json"), "other folder, same user");
+        unsafe { std::env::set_var("MOVO_SEPARATE", "1") };
         let a = instance_name(std::path::Path::new(r"F:\Apps\Dictation\movo.json"));
         assert_eq!(a, instance_name(std::path::Path::new(r"f:\apps\dictation\MOVO.json")), "same file, other case");
         assert_ne!(a, instance_name(std::path::Path::new(r"C:\Temp\check\movo.json")));
         assert!(a.starts_with(r"Local\movo-") && !a.contains('\t'), "{a:?}");
+        unsafe { std::env::remove_var("MOVO_SEPARATE") };
     }
 }

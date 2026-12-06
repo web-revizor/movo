@@ -24,7 +24,9 @@ pub const EDGE_MARGIN: f32 = 140.0;
 pub const SIDE_OFFSET: f32 = 30.0;
 
 pub const RED: u32 = 0xe24b4a;
-pub const STOP_HOVER: u32 = 0xf0605f;
+/// The brand's bright magenta: the recording dot, rings and level bars.
+pub const MAGENTA: u32 = 0xe6139b;
+pub const STOP_HOVER: u32 = 0xf24db5;
 pub const AMBER: u32 = 0xef9f27;
 pub const GREEN: u32 = 0x3fb950;
 /// the stop and cancel buttons (circles right of the level wave)
@@ -220,7 +222,7 @@ impl Scene {
             levels: [0.0; BARS],
             smoothed: 0.0,
             state_text: String::new(),
-            dot: RED,
+            dot: MAGENTA,
             flash: None,
             slide: None,
             leave_at: None,
@@ -257,7 +259,7 @@ impl Scene {
     }
 
     pub fn recording(&mut self, now: f64) {
-        self.enter(Mode::Recording, listening(), RED, now);
+        self.enter(Mode::Recording, listening(), MAGENTA, now);
     }
 
     pub fn processing(&mut self, now: f64) {
@@ -383,7 +385,11 @@ impl Scene {
             _ => self.levels.iter_mut().for_each(|v| *v *= 0.8),
         }
         let bars = self.levels.map(|v| 3.0 + v * (HEADER - 8.0));
-        let bar_paint = Paint::solid(if self.mode == Mode::Flash { self.dot } else { self.accent });
+        let bar_paint = Paint::solid(match self.mode {
+            Mode::Flash => self.dot,
+            Mode::Recording => MAGENTA,
+            _ => self.accent,
+        });
         let mark = match self.mode {
             Mode::Processing => {
                 let k = (now - self.mode_since) / SPIN_S;

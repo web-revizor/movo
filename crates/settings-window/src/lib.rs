@@ -89,7 +89,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             o.ui.set_learning(true);
             o.ui.set_learn_key("".into());
             o.ui.set_presses(0);
-            o.ui.set_learn_text(texts::tr("Натисніть кнопку миші чи клавішу, якою хочете диктувати.").into());
+            o.ui.set_learn_text(texts::tr("Крок 1 з 2: натисніть кнопку миші чи клавішу, якою хочете диктувати.").into());
             (o.hooks.learn)();
         });
     });
@@ -179,7 +179,7 @@ pub fn learn_press(label: &str, presses: usize) {
     with(|o| {
         o.ui.set_learn_key(label.into());
         o.ui.set_presses(presses as i32);
-        o.ui.set_learn_text(texts::tr("Натисніть ще раз, щоб підтвердити.").into());
+        o.ui.set_learn_text(texts::tr("Крок 2 з 2: натисніть ту саму кнопку ще раз, щоб підтвердити.").into());
         o.ui.set_key_down(true);
     });
     slint::Timer::single_shot(std::time::Duration::from_millis(140), || {

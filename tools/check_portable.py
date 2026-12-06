@@ -117,7 +117,7 @@ def steps(zip_path: Path, tmp: Path, started: list):
             print(f"     {lines[i]}; peak working set {peak:.0f} MB", flush=True)
 
     # 2. first start on a new PC
-    quiet = {**os.environ, "MOVO_QUIET_WINDOWS": "1"}
+    quiet = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_SEPARATE": "1"}
     started.append(subprocess.Popen([str(exe)], cwd=root, env=quiet))
     pid = started[-1].pid
     tray = until(lambda: windows_of(pid, "movo-tray"), 30)

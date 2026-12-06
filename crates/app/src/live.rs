@@ -83,7 +83,7 @@ impl Parts for Live {
         opened.map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
         let (rate, audio) = self.feed.begin();
         self.cancel = Arc::new(AtomicBool::new(false));
-        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs().iter().map(|l| l.to_string()).collect(), beam: self.s.beam, gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
+        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs_for_job(), beam: self.s.beam, gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
         self.recording = true;
         if let Some(l) = &self.listener {
             l.set_recording(true);

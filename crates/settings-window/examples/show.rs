@@ -18,7 +18,7 @@ use slint::winit_030::WinitWindowAccessor;
 fn sample() -> Form {
     Form {
         trigger: "mouse:x2".into(),
-        trigger_label: "Миша X2".into(),
+        trigger_label: texts::tr("Бокова кнопка миші X2 (Вперед)").into(),
         esc_cancels: true,
         langs: vec!["Українська".into(), "Англійська".into(), "Українська й англійська".into()],
         lang: 0,
@@ -161,7 +161,7 @@ fn main() {
                     let s = ui.window().size();
                     let k = ui.window().scale_factor();
                     ((s.width as f32 / k).round(), (s.height as f32 / k).round())
-                }) == Some((760.0, 450.0)), "760 × 450 at any screen scale");
+                }) == Some((900.0, 540.0)), "900 × 540 at any screen scale");
                 settings_window::close();
                 ok(previews.borrow().last() == Some(&None), "closing the window hides the preview");
                 settings_window::open(sample(), Hooks { save: Box::new(|_| {}), learn: Box::new(|| {}), learn_cancel: Box::new(|| {}), preview: Box::new(|_| {}) }, true).unwrap();

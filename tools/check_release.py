@@ -142,7 +142,7 @@ def main():
         sys.exit("run tools/make_portable.py first")
     tmp = Path(tempfile.mkdtemp(prefix="tinyasr-release-check-"))
     feed, root = tmp / "feed", tmp / "install"
-    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_UPDATES": str(feed)}
+    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_SEPARATE": "1", "MOVO_UPDATES": str(feed)}
     try:
         steps(feed, root, env)
     finally:

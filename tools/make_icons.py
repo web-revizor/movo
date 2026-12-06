@@ -1,5 +1,5 @@
-"""Draws the tray icons into crates/app/icons/*.ico (built into the exe; rebuild after a change): sound waves that end
-in a text caret, no background (voice becomes text); blue when idle, red while recording. Each size is drawn on its
+"""Draws the tray icons into crates/app/icons/*.ico and the settings window's own icon crates/settings-window/ui/icon.png (built into the exe; rebuild after a change): sound waves that end
+in a text caret, no background (voice becomes text); pale pink when idle, bright magenta while recording. Each size is drawn on its
 own at 16x supersampling, so the small ones stay sharp.
 
 .venv/Scripts/python.exe tools/make_icons.py
@@ -8,8 +8,10 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-OUT = Path(__file__).resolve().parent.parent / "crates" / "app" / "icons"
-ICONS = {"idle": "#3b9bff", "recording": "#ff5a5f"}
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "crates" / "app" / "icons"
+WINDOW_ICON = ROOT / "crates" / "settings-window" / "ui" / "icon.png"
+ICONS = {"idle": "#ffb0d0", "recording": "#e6139b"}  # the brand: pale pink idle, bright magenta recording
 SIZES = [16, 20, 24, 32, 48, 64, 256]
 SS = 16
 BAR_X, BAR_H, BAR_W = [4, 20, 36, 52], [26, 52, 76, 46], 11  # in 1/100 of the icon
@@ -35,6 +37,8 @@ def main():
         imgs = [draw(color, n) for n in SIZES]
         imgs[-1].save(p, sizes=[(n, n) for n in SIZES], append_images=imgs[:-1])
         print(p)
+    draw(ICONS["idle"], 128).save(WINDOW_ICON)
+    print(WINDOW_ICON)
 
 
 if __name__ == "__main__":

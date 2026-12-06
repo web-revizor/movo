@@ -215,9 +215,27 @@ impl Settings {
         }
         self.broken = false;
         let text = self.to_json();
-        let tmp = path.with_extension("json.tmp");
+        // own temporary name: two copies of the program saving at once never share one
+        let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
         std::fs::write(&tmp, &text).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // another process (a second copy, a scanner, a sync client) may hold the target for a moment
+        let mut last = None;
+        for _ in 0..10 {
+            match std::fs::rename(&tmp, path) {
+                Ok(()) => {
+                    last = None;
+                    break;
+                }
+                Err(e) => {
+                    last = Some(e);
+                    std::thread::sleep(std::time::Duration::from_millis(60));
+                }
+            }
+        }
+        if let Some(e) = last {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(format!("{}: {e}", path.display()));
+        }
         self.doc = match serde_json::from_str(&text) {
             Ok(Value::Object(m)) => m,
             _ => return Err("the written settings do not read back".into()),
@@ -234,6 +252,20 @@ impl Settings {
         }
         let beside = dir.join(&p);
         if beside.exists() || !exe_dir.join(&p).exists() { beside } else { exe_dir.join(p) }
+    }
+
+    /// `langs()` with the program's own language first: the recognizer starts in the first one, so a person who
+    /// dictates in two languages starts in the one the program speaks.
+    pub fn langs_for_job(&self) -> Vec<String> {
+        let own = match texts::from_setting(&self.ui_language) {
+            texts::Lang::Uk => "uk",
+            texts::Lang::En => "en",
+        };
+        let mut v: Vec<String> = self.langs().iter().map(|l| l.to_string()).collect();
+        if let Some(i) = v.iter().position(|l| l == own) {
+            v[..=i].rotate_right(1);
+        }
+        v
     }
 
     pub fn langs(&self) -> Vec<&str> {
@@ -395,6 +427,16 @@ mod tests {
         assert_eq!(bad.len(), 2, "{bad:?}");
         let out = Settings::default().to_json();
         assert!(out.contains("\"overlay_size\": 100") && out.contains("\"overlay_margin\": 140"), "{out}");
+    }
+
+    #[test]
+    fn job_langs_start_with_the_program_language() {
+        let (s, _) = Settings::parse(r#"{"lang": "en,uk", "ui_language": "uk"}"#);
+        assert_eq!(s.langs_for_job(), ["uk", "en"]);
+        let (s, _) = Settings::parse(r#"{"lang": "en,uk", "ui_language": "en"}"#);
+        assert_eq!(s.langs_for_job(), ["en", "uk"]);
+        let (s, _) = Settings::parse(r#"{"lang": "ru,uk,en", "ui_language": "uk"}"#);
+        assert_eq!(s.langs_for_job(), ["uk", "ru", "en"]);
     }
 
     #[test]

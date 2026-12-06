@@ -74,11 +74,11 @@ msgid "Налаштування: {}"
 msgstr "Settings: {}"
 
 # learning a new button
-msgid "Натисніть кнопку миші чи клавішу, якою хочете диктувати."
-msgstr "Press the mouse button or key you want to dictate with."
+msgid "Крок 1 з 2: натисніть кнопку миші чи клавішу, якою хочете диктувати."
+msgstr "Step 1 of 2: press the mouse button or key you want to dictate with."
 
-msgid "Натисніть ще раз, щоб підтвердити."
-msgstr "Press it again to confirm."
+msgid "Крок 2 з 2: натисніть ту саму кнопку ще раз, щоб підтвердити."
+msgstr "Step 2 of 2: press the same button again to confirm."
 
 msgid "{} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)"
 msgstr "{} buttons at once — take one (Ctrl, Alt, Shift or Win may go with it)"

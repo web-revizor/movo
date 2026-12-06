@@ -1,0 +1,124 @@
+"""Screenshots of the settings window as a person sees it: with the system title bar and border.
+
+python -X utf8 tools/window_shots.py [--lang uk|en] [--out DIR] [--exe target/release/examples/show.exe]
+
+Runs the settings window example in its check mode (off screen, never active, sample values: no real data) and, each
+time it saves a page, grabs the whole window with PrintWindow (the frame included, which the example's own snapshot
+lacks) into DIR/<page>.png. The window is off screen, so nothing shows on the user's desktop and no focus moves.
+Needs Pillow. The grabbed pages are a short moment after the example's own snapshots: compare by eye.
+"""
+import argparse
+import ctypes
+import ctypes.wintypes as wt
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parent.parent
+u, g = ctypes.windll.user32, ctypes.windll.gdi32
+u.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+u.GetWindowDC.argtypes = [wt.HWND]
+u.GetWindowDC.restype = wt.HDC
+u.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+u.PrintWindow.argtypes = [wt.HWND, wt.HDC, wt.UINT]
+g.CreateCompatibleDC.argtypes = [wt.HDC]
+g.CreateCompatibleDC.restype = wt.HDC
+g.CreateCompatibleBitmap.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int]
+g.CreateCompatibleBitmap.restype = wt.HBITMAP
+g.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+g.SelectObject.restype = wt.HGDIOBJ
+g.DeleteObject.argtypes = [wt.HGDIOBJ]
+g.DeleteDC.argtypes = [wt.HDC]
+g.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p, ctypes.c_void_p, wt.UINT]
+u.EnumWindows.argtypes = [ctypes.c_void_p, wt.LPARAM]
+u.IsWindowVisible.argtypes = [wt.HWND]
+u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+
+
+class BMI(ctypes.Structure):
+    _fields_ = [("size", wt.DWORD), ("w", wt.LONG), ("h", wt.LONG), ("planes", wt.WORD), ("bits", wt.WORD),
+                ("comp", wt.DWORD), ("img", wt.DWORD), ("xp", wt.LONG), ("yp", wt.LONG), ("used", wt.DWORD), ("imp", wt.DWORD)]
+
+
+def windows_of(pid: int) -> list[int]:
+    out = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def cb(h, _):
+        p = wt.DWORD()
+        u.GetWindowThreadProcessId(h, ctypes.byref(p))
+        if p.value == pid and u.IsWindowVisible(h):
+            r = wt.RECT()
+            u.GetWindowRect(h, ctypes.byref(r))
+            if r.right - r.left > 300:
+                out.append(h)
+        return True
+
+    u.EnumWindows(cb, 0)
+    return out
+
+
+def grab(h: int) -> Image.Image | None:
+    r = wt.RECT()
+    u.GetWindowRect(h, ctypes.byref(r))
+    w, hh = r.right - r.left, r.bottom - r.top
+    wdc = u.GetWindowDC(h)
+    mdc = g.CreateCompatibleDC(wdc)
+    bmp = g.CreateCompatibleBitmap(wdc, w, hh)
+    old = g.SelectObject(mdc, bmp)
+    ok = u.PrintWindow(h, mdc, 2)  # PW_RENDERFULLCONTENT
+    bi = BMI(ctypes.sizeof(BMI), w, -hh, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * hh * 4)
+    g.GetDIBits(mdc, bmp, 0, hh, buf, ctypes.byref(bi), 0)
+    g.SelectObject(mdc, old)
+    g.DeleteObject(bmp)
+    g.DeleteDC(mdc)
+    u.ReleaseDC(h, wdc)
+    return Image.frombuffer("RGBA", (w, hh), buf, "raw", "BGRA", 0, 1).convert("RGB") if ok else None
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--lang", default="uk", choices=["uk", "en"])
+    p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
+    p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
+    a = p.parse_args()
+    out = a.out / a.lang
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix="movo-shots-"))
+    suffix = "-en" if a.lang == "en" else ""
+    cmd = [str(a.exe), "--check", str(tmp)] + (["--lang", "en"] if a.lang == "en" else [])
+    proc = subprocess.Popen(cmd, env={**os.environ, "MOVO_QUIET_WINDOWS": "1"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    done: set[str] = set()
+    try:
+        end = time.monotonic() + 40
+        while proc.poll() is None and time.monotonic() < end:
+            for f in tmp.glob("*.rgba"):
+                name = f.stem[: -len(suffix)] if suffix and f.stem.endswith(suffix) else f.stem
+                if name in done:
+                    continue
+                time.sleep(0.05)
+                for h in windows_of(proc.pid):
+                    im = grab(h)
+                    if im is not None:
+                        im.save(out / f"{name}.png")
+                        done.add(name)
+                        print(out / f"{name}.png", im.size)
+                        break
+            time.sleep(0.05)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        for f in tmp.glob("*"):
+            f.unlink()
+        tmp.rmdir()
+    if not done:
+        raise SystemExit("no page grabbed")
+
+
+if __name__ == "__main__":
+    main()
