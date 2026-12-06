@@ -24,6 +24,9 @@ msgstr "Dictation"
 msgid "Диктування: запис"
 msgstr "Dictation: recording"
 
+msgid "Диктування запущено"
+msgstr "Dictation is on"
+
 msgid "Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти."
 msgstr "Dictation is already running (icon in the tray). Close it first: right click → Quit."
 

@@ -303,7 +303,7 @@ fn control(
         open_settings(&c, &run_value, &cmd, &tx, true);
     }
     if !first {
-        c.parts.tray.notice(&tr("Диктування запущено"), &tip(&c.parts.s));
+        c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
     }
     let found = tx.clone();
     updates::start(move |r| {

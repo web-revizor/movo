@@ -415,7 +415,7 @@ export component SettingsWindow inherits Window {
                                             background: i < root.presses ? Palette.accent-background : transparent;
                                             animate background, border-color { duration: 150ms; }
                                             Text {
-                                                text: i < root.presses ? "✓" : @tr("{}", i + 1);
+                                                text: i < root.presses ? "✓" : "\{i + 1}";
                                                 font-size: 12px;
                                                 font-weight: 600;
                                                 horizontal-alignment: center;

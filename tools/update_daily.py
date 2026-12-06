@@ -1,4 +1,4 @@
-"""Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
+r"""Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
 window), waits for it to end, copies the exe over, starts it again.
 
 python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>]
