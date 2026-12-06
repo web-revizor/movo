@@ -4,6 +4,11 @@
 
 Push-to-talk dictation for Windows. Hold a mouse button or a key, speak, release: the text is pasted at the cursor, in any program. Recognition runs on your PC (CPU only, no cloud, no account) with [tinyasr](https://github.com/dkaraush/tinyasr), the speech model Telegram ships in its Android app.
 
+[![Download the installer](https://img.shields.io/badge/Download-Setup.exe-bd0078?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Setup.exe)
+[![Download the portable zip](https://img.shields.io/badge/Download-Portable%20zip-6e6e78?style=for-the-badge&logo=windows&logoColor=white)](../../releases/latest/download/movo-win-Portable.zip)
+
+Windows 10 or 11, 64-bit. [All releases](../../releases)
+
 ![The recording pill](docs/screenshots/pill/recording.png)
 
 ## Contents
@@ -20,7 +25,7 @@ Push-to-talk dictation for Windows. Hold a mouse button or a key, speak, release
 
 - Works in every window: hold the button, speak, release. A short click starts a recording and the next click stops it. Esc cancels.
 - Live recognition while you speak, so the text is ready right after you release (about 0.25 s after 20 s of speech).
-- English, Ukrainian and Russian (one model; several languages at once, e.g. English and Ukrainian).
+- English, Ukrainian and Russian (one model; several languages at once, e.g. English and Ukrainian). With several, the program's own language is the main one: a sentence comes out in another language only when it is clearly spoken in it.
 - A small always-on-top pill shows the recording: level wave, timer, the last lines of text, the result. It never takes the focus and is left out of screenshots and screen sharing.
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
@@ -31,8 +36,8 @@ Push-to-talk dictation for Windows. Hold a mouse button or a key, speak, release
 
 Releases (Setup.exe and a portable zip) will be published on the Releases page of this repository. Until then, build it yourself: see [Build from source](#build-from-source).
 
-- **Setup.exe** installs for the current user (no administrator rights) and updates itself.
-- **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept next to it.
+- **Setup.exe** installs for the current user (no administrator rights). A new version is downloaded in the background; the tray menu then offers **Update to …**.
+- **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept in that folder, and it updates the same way.
 - The program is not code-signed, so Windows SmartScreen may warn on the first start of a downloaded file.
 
 ## Usage
@@ -76,7 +81,7 @@ You need Rust (MSVC toolchain, via rustup), Git and Windows 10 or 11.
 
 1. `git clone https://github.com/dkaraush/tinyasr vendor/tinyasr`
 2. `git -C vendor/tinyasr checkout 70dc778`, then `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch`
-3. Unpack the model `en-ru-uk.tzf` from `vendor\tinyasr\models\` to `models\en-ru-uk.tzf` (and `tinypar.tpar.gz` to `models\tinypar.tpar` for paragraphs).
+3. Unpack (gunzip) the model `vendor\tinyasr\models\en-ru-uk.tzf.gz` to `models\en-ru-uk.tzf` (and `tinypar.tpar.gz` to `models\tinypar.tpar` for paragraphs).
 4. `cargo build --release -p movo`, then run `target\release\movo.exe`.
 
 Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshots, packaging); they are Python 3.12 scripts, some need `pip install -r requirements.txt`.

@@ -6,6 +6,7 @@ target/
 target-portable/
 
 # model weights are never committed
+models/
 *.tzf
 *.tzf.gz
 *.onnx
