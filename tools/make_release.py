@@ -1,0 +1,58 @@
+"""Makes the installer, the updatable portable zip and the update packages of the dictation from the portable folder.
+
+python -X utf8 tools/make_release.py [--version X.Y.Z] [--out dist/releases] [--id ID] [--no-shortcuts]
+
+Takes dist/tinyasr-ptt-<version from crates/app/Cargo.toml>/ (made by tools/make_portable.py; run that first) and
+runs Velopack's vpk (a repository-local dotnet tool, dotnet-tools.json; `dotnet tool restore` installs it) on it.
+Writes into --out, which keeps earlier releases so each new one gets a delta package from the one before:
+  <id>-win-Setup.exe           installs for the current user into %LocalAppData%\\<id> (no admin), Start menu shortcut
+  <id>-win-Portable.zip        the same program unpacked anywhere, updating itself
+  <id>-<v>-full.nupkg, <id>-<v>-delta.nupkg, releases.win.json, assets.win.json   what installed copies update from
+Publishing them (a GitHub release with these files) is a separate step.
+
+APP_ID never changes once a release is out: installed copies find their updates by it. --id gives checks their own
+id, so a test install never meets a real one; --version packs the same folder as another version (checks of updates).
+"""
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_portable import ROOT, version  # noqa: E402
+
+APP_ID = "tinyasr-ptt"
+TITLE = "tinyasr-ptt"
+ICON = ROOT / "crates" / "app" / "icons" / "idle.ico"
+
+
+def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None:
+    cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes",
+           "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "tinyasr-ptt.exe",
+           "--packTitle", TITLE, "--icon", ICON, "--outputDir", out,
+           "--shortcuts", "StartMenuRoot" if shortcuts else ""]
+    env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
+    print("$", " ".join(map(str, cmd)), flush=True)
+    subprocess.run(list(map(str, cmd)), check=True, cwd=ROOT, env=env)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--version", default=None, help="default: crates/app/Cargo.toml")
+    p.add_argument("--out", type=Path, default=ROOT / "dist" / "releases")
+    p.add_argument("--id", default=APP_ID)
+    p.add_argument("--no-shortcuts", action="store_true")
+    a = p.parse_args()
+    stage = ROOT / "dist" / f"tinyasr-ptt-{version()}"
+    if not (stage / "tinyasr-ptt.exe").is_file():
+        sys.exit(f"no portable folder at {stage}: run tools/make_portable.py first")
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    pack(stage, out, a.version or version(), a.id, not a.no_shortcuts)
+    for f in sorted(out.iterdir()):
+        print(f"  {f.name}  {f.stat().st_size / 2**20:.1f} MB")
+
+
+if __name__ == "__main__":
+    main()

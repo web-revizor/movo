@@ -15,6 +15,7 @@ use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
 use crate::settings::Settings;
+use crate::updates;
 use crate::settings_form::{self, Lists};
 use crate::tray::{Icon, Item, Tray};
 use crate::win;
@@ -34,7 +35,15 @@ enum Event {
     LearnCancel,
     /// listening ended: the new button, none, or why it failed
     Learned(Result<Option<Trigger>, String>),
+    /// a new version is downloaded
+    UpdateReady(updates::Ready),
 }
+
+/// The tray menu's lines, by the id their choice reports.
+const SETTINGS: usize = 0;
+const NEW_BUTTON: usize = 1;
+const QUIT: usize = 2;
+const UPDATE: usize = 3;
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -217,7 +226,7 @@ fn control(
     pill: Option<PillHandle>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
-    _exe: &Path,
+    exe: &Path,
     settings_path: &Path,
     run_value: RunValue,
     cmd: String,
@@ -225,7 +234,7 @@ fn control(
     let done = Mutex::new(tx.clone());
     let p2 = pill.clone();
     let rec = Recognizer::start(
-        &s.model_path(&dir),
+        &s.model_path(&dir, exe.parent().unwrap_or(Path::new("."))),
         s.threads,
         &s.langs(),
         Box::new(move |sure, draft| {
@@ -255,7 +264,17 @@ fn control(
         s.mic_only_recording,
     );
 
-    let items = Box::new(|| [tr("Налаштування…"), tr("Змінити кнопку…"), tr("Вийти")].iter().map(|l| Item { label: l.to_string(), checked: false }).collect());
+    // the version a downloaded update brings, offered in the menu
+    let offer: Arc<Mutex<Option<String>>> = Arc::default();
+    let shown = offer.clone();
+    let items = Box::new(move || {
+        let mut lines = vec![(SETTINGS, tr("Налаштування…").to_string()), (NEW_BUTTON, tr("Змінити кнопку…").to_string())];
+        if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
+            lines.push((UPDATE, trf("Оновити до {} (перезапуск)", &[&v])));
+        }
+        lines.push((QUIT, tr("Вийти").to_string()));
+        lines.into_iter().map(|(id, label)| Item { id, label, checked: false }).collect()
+    });
     let menu_tx = Mutex::new(tx.clone());
     let tray = Tray::start(
         Icon::Idle,
@@ -281,7 +300,11 @@ fn control(
     if first {
         open_settings(&c, &run_value, &cmd, &tx, true);
     }
-    events(&mut c, rx, tx, settings_path, &run_value, &cmd);
+    let found = tx.clone();
+    updates::start(move |r| {
+        let _ = found.send(Event::UpdateReady(r));
+    });
+    events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer);
     pill::on_ui(settings_window::close);
     c.parts.listener = None;
     c.parts.mic.close();
@@ -373,7 +396,8 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
     }
 }
 
-fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str) {
+fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>) {
+    let mut ready: Option<updates::Ready> = None;
     // set while listening for a new button: stops it
     let mut learning: Option<Arc<AtomicBool>> = None;
     for ev in rx {
@@ -384,8 +408,25 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Done(o) => c.done(o),
-            Event::Menu(i @ (0 | 1)) => open_settings(c, rv, cmd, &tx, i == 1),
+            Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
+            Event::Menu(UPDATE) => {
+                // never in the middle of a recording; the line stays for later
+                if let Some(r) = &ready
+                    && c.is_idle()
+                {
+                    match updates::apply_after_exit(r) {
+                        Ok(()) => break,
+                        Err(e) => win::error_box(&trf("Не вдалося оновити: {}", &[&e])),
+                    }
+                }
+            }
             Event::Menu(_) => break,
+            Event::UpdateReady(r) => {
+                if let Ok(mut g) = offer.lock() {
+                    *g = Some(r.version.clone());
+                }
+                ready = Some(r);
+            }
             Event::LearnStart => {
                 if learning.is_some() {
                     continue;

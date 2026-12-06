@@ -166,3 +166,10 @@ msgstr "Done"
 
 msgid "Скасовано"
 msgstr "Cancelled"
+
+# updates
+msgid "Оновити до {} (перезапуск)"
+msgstr "Update to {} (restart)"
+
+msgid "Не вдалося оновити: {}"
+msgstr "Could not update: {}"

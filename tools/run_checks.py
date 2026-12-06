@@ -53,6 +53,7 @@ FULL = [
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
     ("portable build", low(*py(ROOT / "tools" / "make_portable.py"))),
     ("portable check", guarded(3072, 300, *py(ROOT / "tools" / "check_portable.py", "--report", REPORT))),
+    ("installer and updates", guarded(4096, 600, *py(ROOT / "tools" / "check_release.py"))),
 ]
 
 

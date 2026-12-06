@@ -81,9 +81,17 @@ impl Default for Settings {
     }
 }
 
-/// Where the settings file lives for the exe at `exe_dir`: next to it, or, for a build inside a Cargo `target*` folder
-/// (dev runs), in the folder that holds that `target*` folder (the repository root).
+/// Where the settings file lives for the exe at `exe_dir`: next to it; for a copy installed by Setup.exe or unpacked
+/// from its portable zip (the exe in `current`, Update.exe beside that folder), in the folder above, which updates
+/// keep; for a build inside a Cargo `target*` folder (dev runs), in the folder that holds that `target*` folder (the
+/// repository root).
 pub fn dir_for(exe_dir: &Path) -> PathBuf {
+    if exe_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current"))
+        && let Some(root) = exe_dir.parent()
+        && root.join("Update.exe").is_file()
+    {
+        return root.to_path_buf();
+    }
     let mut p = exe_dir;
     while let Some(parent) = p.parent() {
         if p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("target")) {
@@ -205,10 +213,15 @@ impl Settings {
         Ok(())
     }
 
-    /// The model file: relative paths count from `dir` (the settings file's folder).
-    pub fn model_path(&self, dir: &Path) -> PathBuf {
+    /// The model file: relative paths count from `dir` (the settings file's folder), or, when nothing is there, from
+    /// `exe_dir` (an installed copy keeps its settings above the program's folder).
+    pub fn model_path(&self, dir: &Path, exe_dir: &Path) -> PathBuf {
         let p = PathBuf::from(&self.model);
-        if p.is_absolute() { p } else { dir.join(p) }
+        if p.is_absolute() {
+            return p;
+        }
+        let beside = dir.join(&p);
+        if beside.exists() || !exe_dir.join(&p).exists() { beside } else { exe_dir.join(p) }
     }
 
     pub fn langs(&self) -> Vec<&str> {
@@ -333,6 +346,26 @@ mod tests {
         assert_eq!(dir_for(Path::new("F:/r/target/release")), Path::new("F:/r"));
         assert_eq!(dir_for(Path::new("F:/r/target-portable/release")), Path::new("F:/r"));
         assert_eq!(dir_for(Path::new("D:/apps/dictation")), Path::new("D:/apps/dictation"));
+    }
+
+    #[test]
+    fn installed_copies_keep_settings_above_the_program() {
+        let root = std::env::temp_dir().join(format!("tinyasr-ptt-test-installed-{}", std::process::id()));
+        let current = root.join("current");
+        std::fs::create_dir_all(current.join("models")).unwrap();
+        // a folder named current without Update.exe beside it is an ordinary folder
+        assert_eq!(dir_for(&current), current);
+        std::fs::write(root.join("Update.exe"), b"").unwrap();
+        assert_eq!(dir_for(&current), root, "settings survive updates, which replace current");
+        // the model shipped with the program is found from the settings above it
+        std::fs::write(current.join("models/m.tzf"), b"").unwrap();
+        let s = Settings { model: "models/m.tzf".into(), ..Settings::default() };
+        assert_eq!(s.model_path(&root, &current), current.join("models/m.tzf"));
+        // one beside the settings comes first
+        std::fs::create_dir_all(root.join("models")).unwrap();
+        std::fs::write(root.join("models/m.tzf"), b"").unwrap();
+        assert_eq!(s.model_path(&root, &current), root.join("models/m.tzf"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! same audio always gives the same text (re-decodes spaced by an estimate, not the real time they took). Model,
 //! language, beam and threads default to the settings file's.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use engine::{AutoGain, Models, Options, Pipeline, wav};
@@ -22,7 +23,8 @@ struct WavArgs {
 }
 
 fn parse(args: &[String], s: &Settings, dir: &std::path::Path) -> Result<WavArgs, String> {
-    let model = s.model_path(dir).to_string_lossy().into_owned();
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let model = s.model_path(dir, &exe_dir).to_string_lossy().into_owned();
     let mut a = WavArgs { wav: String::new(), realtime: false, gain: s.auto_gain, wall_clock: true, model, lang: s.lang.clone(), beam: s.beam, threads: s.threads };
     let mut it = args.iter();
     while let Some(x) = it.next() {

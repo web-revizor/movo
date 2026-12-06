@@ -1,0 +1,165 @@
+"""Checks the installer and updates as a user meets them, in a temporary folder, without input or focus.
+
+python -X utf8 tools/check_release.py
+
+Needs the portable folder (tools/make_portable.py). Packs it twice with tools/make_release.py under its own id
+(tinyasr-ptt-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
+  Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
+  menu shortcut runs does, windows open off screen and inactive through
+  TINYASR_PTT_QUIET_WINDOWS; updates come from the feed through TINYASR_PTT_UPDATES); the settings file appears above
+  the program's folder; a setting written there by hand is kept through what follows;
+  started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 3) quits it,
+  Update.exe applies 2.0.1 and starts it again, the setting is still there;
+  uninstalling removes the folder and the copy's entry in the installed programs, and leaves the user's own
+  start-with-Windows value as it was.
+Everything it made (processes from the folder, the install, the feed) is removed after, also on failure.
+"""
+import json
+import re
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import winreg
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_app  # noqa: E402
+from check_app import check, icon_shown, until, windows_of  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+ID = "tinyasr-ptt-check"
+UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{ID}"
+EXE = "tinyasr-ptt.exe"
+
+
+def pids(exe: Path) -> list[int]:
+    """Processes running this very exe."""
+    ps = ("Get-Process tinyasr-ptt -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '" + str(exe) + "' } | "
+          "ForEach-Object { $_.Id }")
+    r = subprocess.run(["pwsh", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    return [int(x) for x in r.stdout.split()]
+
+
+def release(feed: Path, version: str):
+    subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tools" / "make_release.py"), "--version", version,
+                    "--out", str(feed), "--id", ID, "--no-shortcuts"], check=True, stdout=subprocess.DEVNULL)
+
+
+def uninstall_entry() -> bool:
+    try:
+        winreg.OpenKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY).Close()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def tray_of(pid: int):
+    t = until(lambda: windows_of(pid, "tinyasr-ptt-tray"), 30)
+    return t[0] if t else None
+
+
+def quit_app(exe: Path):
+    for pid in pids(exe):
+        for h in windows_of(pid, "tinyasr-ptt-tray"):
+            check_app.u.PostMessageW(h, 0x0111, 3, 0)  # Вийти
+    until(lambda: not pids(exe), 15)
+
+
+def version_of(root: Path) -> str:
+    v = root / "current" / "sq.version"
+    if not v.is_file():
+        return ""
+    text = v.read_text(encoding="utf-8", errors="replace")
+
+    m = re.search(r"<version>([^<]+)</version>", text)
+    return m.group(1) if m else ""
+
+
+def steps(feed: Path, root: Path, env: dict):
+    release(feed, "2.0.0")
+    run_before = check_app.run_value()
+    subprocess.run([str(feed / f"{ID}-win-Setup.exe"), "--silent", "--installto", str(root)], env=env, timeout=180)
+    exe = root / "current" / EXE
+    check(exe.is_file() and (root / "Update.exe").is_file(), "Setup.exe installs into the chosen folder")
+    check(version_of(root) == "2.0.0", f"version 2.0.0 installed ({version_of(root)!r})")
+    check((root / EXE).is_file(), "the stub a shortcut starts sits above the program's folder")
+    subprocess.Popen([str(root / EXE)], env=env)
+    started = until(lambda: pids(exe), 30)
+    check(bool(started), "the stub starts the installed copy")
+    if not started:
+        return
+    tray = tray_of(started[0])
+    check(bool(tray) and until(lambda: icon_shown(tray), 5), "its tray icon shows")
+    settings = root / "tinyasr-ptt.json"
+    check(bool(until(settings.is_file, 10)) and not (root / "current" / "tinyasr-ptt.json").exists(),
+          "settings above the program's folder, not in it")
+    quit_app(exe)
+    check(not pids(exe), "Вийти ends it")
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    s.update({"trigger": "key:135", "overlay_size": 130})
+    settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    release(feed, "2.0.1")
+    check(any(f.name.endswith("2.0.1-delta.nupkg") for f in feed.iterdir()), "2.0.1 comes with a delta from 2.0.0")
+    subprocess.Popen([str(exe)], env=env)
+    started = until(lambda: pids(exe), 30)
+    tray = tray_of(started[0]) if started else None
+    packages = root / "packages"
+    # the delta arrives first; the full package rebuilt from it means the download is done
+    got = until(lambda: packages.is_dir() and any(packages.glob("*2.0.1-full.nupkg")), 90)
+    check(bool(got), "2.0.1 is downloaded in the background")
+    if not (got and tray):
+        return
+    check(version_of(root) == "2.0.0", "nothing changes before the update line is chosen")
+
+    last = [0.0]
+
+    def chosen():
+        # the line shows once the copy has taken the download; until then choosing it does nothing
+        if time.monotonic() - last[0] > 2 and windows_of(started[0], "tinyasr-ptt-tray"):
+            last[0] = time.monotonic()
+            check_app.u.PostMessageW(tray, 0x0111, 4, 0)
+        return version_of(root) == "2.0.1"
+    check(bool(until(chosen, 90)), f"the update line applies 2.0.1 ({version_of(root)!r})")
+    again = until(lambda: pids(exe), 30)
+    check(bool(again) and (not started or again[0] != started[0]), "and starts it again")
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135", "settings kept through the update")
+    quit_app(exe)
+
+    check(uninstall_entry(), "listed in the installed programs")
+    subprocess.run([str(root / "Update.exe"), "--silent", "uninstall"], env=env, timeout=120)
+    check(bool(until(lambda: not (root / "current").exists(), 30)), "uninstalling removes the program")
+    check(not uninstall_entry(), "and its entry in the installed programs")
+    check(check_app.run_value() == run_before, "the user's start-with-Windows value stays as it was")
+
+
+def main():
+    if not (ROOT / "dist").glob("tinyasr-ptt-*/tinyasr-ptt.exe"):
+        sys.exit("run tools/make_portable.py first")
+    tmp = Path(tempfile.mkdtemp(prefix="tinyasr-release-check-"))
+    feed, root = tmp / "feed", tmp / "install"
+    env = {**os.environ, "TINYASR_PTT_QUIET_WINDOWS": "1", "TINYASR_PTT_UPDATES": str(feed)}
+    try:
+        steps(feed, root, env)
+    finally:
+        exe = root / "current" / EXE
+        quit_app(exe)
+        for pid in pids(exe):
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+        if (root / "Update.exe").is_file():
+            subprocess.run([str(root / "Update.exe"), "--silent", "uninstall"], env=env, timeout=120, capture_output=True)
+        if uninstall_entry():
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY)
+        # a process ending a moment ago may still hold the folder
+        until(lambda: (shutil.rmtree(tmp, ignore_errors=True), not tmp.exists())[1], 30)
+        check(not tmp.exists() and not uninstall_entry(), "nothing left behind")
+    print("all passed" if not check_app.fails else f"FAILED: {check_app.fails}")
+    sys.exit(1 if check_app.fails else 0)
+
+
+if __name__ == "__main__":
+    main()

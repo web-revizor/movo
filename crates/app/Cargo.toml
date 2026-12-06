@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+velopack = "=1.2.161"
 texts = { path = "../texts" }
 engine = { path = "../engine" }
 input = { path = "../input" }

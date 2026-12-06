@@ -12,12 +12,22 @@ mod recognizer;
 mod settings;
 mod settings_form;
 mod tray;
+mod updates;
 mod wav_mode;
 mod win;
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // first: Setup.exe, updates and uninstalling start the exe with their own arguments and expect it to end
+    velopack::VelopackApp::build()
+        .on_before_uninstall_fast_callback(|_| {
+            // the start-with-Windows value of this copy goes with it
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = autostart::RunValue::real().disable(&autostart::command_for(&exe));
+            }
+        })
+        .run();
     texts::set(texts::windows());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exe = match std::env::current_exe() {

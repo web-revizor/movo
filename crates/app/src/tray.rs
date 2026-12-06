@@ -1,5 +1,5 @@
 //! Notification-area icon with a menu, on its own thread. Comes back after Explorer restarts (TaskbarCreated) and is
-//! removed when the `Tray` is dropped. A menu choice arrives as WM_COMMAND with its 1-based number (checks post the
+//! removed when the `Tray` is dropped. A menu choice arrives as WM_COMMAND with its line's id + 1 (checks post the
 //! same message to "click" it); WM_CLOSE from another program arrives as the choice `CLOSED`.
 
 use std::cell::RefCell;
@@ -37,6 +37,8 @@ pub enum Icon {
 
 /// One menu line as it shows now.
 pub struct Item {
+    /// what the choice reports: the same for a line wherever it shows in the menu
+    pub id: usize,
     pub label: String,
     pub checked: bool,
 }
@@ -68,7 +70,7 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// `items` is asked for the menu each time it opens; `choice` gets the chosen line's index (on the tray thread).
+    /// `items` is asked for the menu each time it opens; `choice` gets the chosen line's id (on the tray thread).
     pub fn start(icon: Icon, tip: &str, items: Items, choice: Choice) -> Result<Tray, String> {
         let look = Arc::new(Mutex::new(Look { icon, tip: tip.into() }));
         let l = look.clone();
@@ -200,10 +202,10 @@ fn menu(hwnd: HWND) {
     // SAFETY: a popup menu shown and destroyed here; the choice comes back as WM_COMMAND.
     unsafe {
         let Ok(m) = CreatePopupMenu() else { return };
-        for (i, it) in items.iter().enumerate() {
+        for it in &items {
             let label: Vec<u16> = it.label.encode_utf16().chain([0]).collect();
             let flags = if it.checked { MF_STRING | MF_CHECKED } else { MF_STRING };
-            let _ = AppendMenuW(m, flags, i + 1, PCWSTR(label.as_ptr()));
+            let _ = AppendMenuW(m, flags, it.id + 1, PCWSTR(label.as_ptr()));
         }
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -301,7 +303,7 @@ mod tests {
     fn icon_shows_changes_comes_back_and_goes() {
         let chosen = Arc::new(Mutex::new(vec![]));
         let c = chosen.clone();
-        let items: Items = Box::new(|| vec![Item { label: "Один".into(), checked: false }, Item { label: "Два".into(), checked: true }]);
+        let items: Items = Box::new(|| vec![Item { id: 0, label: "Один".into(), checked: false }, Item { id: 1, label: "Два".into(), checked: true }]);
         let t = Tray::start(Icon::Idle, "test tip", items, Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
         let h = t.hwnd();
         assert!(until(|| shown(h)), "icon shown");
