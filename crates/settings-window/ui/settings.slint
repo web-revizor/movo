@@ -307,6 +307,7 @@ export component SettingsWindow inherits Window {
     in property <[string]> langs;
     in-out property <int> lang;
     in-out property <bool> trailing-space;
+    in-out property <bool> paragraphs;
     in-out property <bool> auto-gain;
     in property <[string]> devices;
     in-out property <int> device;
@@ -489,6 +490,14 @@ export component SettingsWindow inherits Window {
                                 title: @tr("Пробіл після тексту");
                                 Switch {
                                     checked <=> root.trailing-space;
+                                    toggled => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: @tr("Довгий текст ділити на абзаци");
+                                Switch {
+                                    checked <=> root.paragraphs;
                                     toggled => { root.changed = true; }
                                 }
                             }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use engine::{AutoGain, Models, Options, Pipeline, wav};
 
-use crate::settings::Settings;
+use crate::settings::{PARAGRAPH_MODEL, Settings};
 
 struct WavArgs {
     wav: String,
@@ -20,12 +20,23 @@ struct WavArgs {
     lang: String,
     beam: usize,
     threads: usize,
+    paragraphs: bool,
 }
 
 fn parse(args: &[String], s: &Settings, dir: &std::path::Path) -> Result<WavArgs, String> {
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
     let model = s.model_path(dir, &exe_dir).to_string_lossy().into_owned();
-    let mut a = WavArgs { wav: String::new(), realtime: false, gain: s.auto_gain, wall_clock: true, model, lang: s.lang.clone(), beam: s.beam, threads: s.threads };
+    let mut a = WavArgs {
+        wav: String::new(),
+        realtime: false,
+        gain: s.auto_gain,
+        wall_clock: true,
+        model,
+        lang: s.lang.clone(),
+        beam: s.beam,
+        threads: s.threads,
+        paragraphs: s.paragraphs,
+    };
     let mut it = args.iter();
     while let Some(x) = it.next() {
         let mut val = |name: &str| it.next().cloned().ok_or(format!("{name} needs a value"));
@@ -44,11 +55,12 @@ fn parse(args: &[String], s: &Settings, dir: &std::path::Path) -> Result<WavArgs
             "--lang" => a.lang = val("--lang")?,
             "--beam" => a.beam = val("--beam")?.parse().map_err(|e| format!("--beam: {e}"))?,
             "--threads" => a.threads = val("--threads")?.parse().map_err(|e| format!("--threads: {e}"))?,
+            "--paragraphs" => a.paragraphs = on_off("--paragraphs", &val("--paragraphs")?)?,
             o => return Err(format!("unknown option {o}")),
         }
     }
     if a.wav.is_empty() {
-        return Err("usage: tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: tinyasr-ptt --wav <f.wav> [--realtime] [--gain on|off] [--clock real|estimated] [--model f.tzf] [--lang uk] [--beam 4] [--threads 4] [--paragraphs on|off]".into());
     }
     Ok(a)
 }
@@ -65,8 +77,13 @@ fn run_wav(a: &WavArgs) -> Result<(), String> {
     let t0 = Instant::now();
     let model = std::path::PathBuf::from(&a.model);
     let bytes = std::fs::read(&model).map_err(|e| format!("{}: {e}", model.display()))?;
-    let m = Models::load(&bytes, a.threads)?;
+    let mut m = Models::load(&bytes, a.threads)?;
     drop(bytes);
+    if a.paragraphs {
+        let path = model.with_file_name(PARAGRAPH_MODEL);
+        let para = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        m.set_paragraphs(Some(&para))?;
+    }
     let name = model.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
     println!("tinyasr loaded in {:.2}s ({name}, lang {})", t0.elapsed().as_secs_f64(), a.lang);
 

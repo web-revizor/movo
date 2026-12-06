@@ -53,6 +53,9 @@ msgstr "Dictation language"
 msgid "Пробіл після тексту"
 msgstr "Space after the text"
 
+msgid "Довгий текст ділити на абзаци"
+msgstr "Split long text into paragraphs"
+
 msgid "Підсилювати тихий голос"
 msgstr "Boost a quiet voice"
 

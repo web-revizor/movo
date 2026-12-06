@@ -20,6 +20,8 @@ pub struct Job {
     pub langs: Vec<String>,
     pub beam: usize,
     pub gain: bool,
+    /// line and paragraph breaks in a long text (when the paragraph model was found)
+    pub paragraphs: bool,
 }
 
 pub type OnText = Box<dyn Fn(&str, &str) + Send>;
@@ -32,10 +34,13 @@ pub struct Recognizer {
 }
 
 impl Recognizer {
-    /// Loads the model (blocks until done); fails if it cannot be read or does not know one of `langs`.
-    pub fn start(model: &Path, threads: usize, langs: &[&str], on_text: OnText, on_done: OnDone) -> Result<Recognizer, String> {
+    /// Loads the model (blocks until done); fails if it cannot be read or does not know one of `langs`. `para`: the
+    /// paragraph model, used by jobs that ask for it; a file that is missing or unreadable means no breaks.
+    pub fn start(model: &Path, para: &Path, threads: usize, langs: &[&str], on_text: OnText, on_done: OnDone) -> Result<Recognizer, String> {
         let bytes = std::fs::read(model).map_err(|e| texts::trf("Не вдалося прочитати модель {}: {}", &[&model.display(), &e]))?;
-        let m = Models::load(&bytes, threads).map_err(|e| texts::trf("Модель {} не підходить: {}", &[&model.display(), &e]))?;
+        let mut m = Models::load(&bytes, threads).map_err(|e| texts::trf("Модель {} не підходить: {}", &[&model.display(), &e]))?;
+        let para = std::fs::read(para).ok().filter(|b| m.set_paragraphs(Some(b)).is_ok());
+        let _ = m.set_paragraphs(None);
         drop(bytes);
         let known = m.langs();
         let model_langs = known.clone();
@@ -47,7 +52,12 @@ impl Recognizer {
             .name("recognizer".into())
             .spawn(move || {
                 let mut gain: Option<AutoGain> = None;
+                let mut bound = false;
                 for job in rx {
+                    let want = job.paragraphs && para.is_some();
+                    if want != bound {
+                        bound = m.set_paragraphs(if want { para.as_deref() } else { None }).is_ok() && want;
+                    }
                     if job.gain {
                         gain.get_or_insert_with(AutoGain::default);
                     } else {
@@ -107,6 +117,7 @@ mod tests {
 
     const MODEL: &str = "F:/Models/stt/tinyasr/en-ru-uk.tzf";
     const WAV: &str = "../../samples/tg-crop-12-32.wav";
+    const LONG_WAV: &str = "../../samples/tg-2026-12-03.wav";
 
     /// The model and a private sample are needed; without them the test says so and fails (a skip is not a pass).
     fn setup() -> (Recognizer, Arc<Mutex<Vec<String>>>, std::sync::mpsc::Receiver<Outcome>) {
@@ -117,6 +128,7 @@ mod tests {
         let tx = Mutex::new(tx);
         let r = Recognizer::start(
             Path::new(MODEL),
+            &Path::new(MODEL).with_file_name(crate::settings::PARAGRAPH_MODEL),
             4,
             &["uk"],
             Box::new(move |s, d| t.lock().unwrap().push(format!("{s}|{d}"))),
@@ -129,10 +141,14 @@ mod tests {
     }
 
     fn feed(cancel: bool) -> (Job, Sender<Msg>, Vec<f32>) {
-        let (x, rate) = engine::wav::read(WAV).unwrap();
+        feed_wav(WAV, cancel)
+    }
+
+    fn feed_wav(wav: &str, cancel: bool) -> (Job, Sender<Msg>, Vec<f32>) {
+        let (x, rate) = engine::wav::read(wav).unwrap();
         let (tx, rx) = channel();
         let c = Arc::new(AtomicBool::new(cancel));
-        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, gain: true }, tx, x)
+        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, gain: true, paragraphs: false }, tx, x)
     }
 
     #[test]
@@ -159,10 +175,31 @@ mod tests {
         assert_eq!(done.recv_timeout(Duration::from_secs(10)).unwrap(), Outcome::Lost("gone".into()));
     }
 
+    /// Each recording asks for breaks or not; the same recognizer serves both, one after another.
+    #[test]
+    fn paragraphs_are_chosen_per_recording() {
+        assert!(Path::new(LONG_WAV).exists(), "needs {LONG_WAV}");
+        let (r, _, done) = setup();
+        let text = |paragraphs: bool| {
+            let (mut job, tx, x) = feed_wav(LONG_WAV, false);
+            job.paragraphs = paragraphs;
+            r.submit(job);
+            for b in x.chunks(320) {
+                tx.send(Msg::Audio(b.to_vec())).unwrap();
+            }
+            drop(tx);
+            let Outcome::Text(t) = done.recv_timeout(Duration::from_secs(120)).unwrap() else { panic!("no text") };
+            t
+        };
+        assert!(text(true).contains('\n'), "a long text gets a break");
+        assert!(!text(false).contains('\n'), "none when not asked for");
+        assert!(text(true).contains('\n'), "and again when asked");
+    }
+
     #[test]
     fn unknown_language_is_refused() {
         assert!(Path::new(MODEL).exists(), "needs {MODEL}");
-        let e = Recognizer::start(Path::new(MODEL), 1, &["xx"], Box::new(|_, _| {}), Box::new(|_| {})).err().unwrap();
+        let e = Recognizer::start(Path::new(MODEL), Path::new("none"), 1, &["xx"], Box::new(|_, _| {}), Box::new(|_| {})).err().unwrap();
         assert!(e.contains("«xx»"), "{e}");
     }
 }

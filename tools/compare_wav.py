@@ -49,12 +49,14 @@ def run(wav: Path, opts: dict, exe: Path = EXE) -> tuple[str, str]:
         args += [f"--{k}", v]
     cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", "2048", "-TimeSec", "120", "--", *args]
     out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
-    lines = [l for l in out.stdout.splitlines() if l.strip()]
+    lines = out.stdout.splitlines()
     guard = next((l for l in (out.stdout + out.stderr).splitlines() if l.startswith("guarded-run:")), "guarded-run: ?")
     timing = next((i for i, l in enumerate(lines) if l.startswith("audio=")), None)
     if out.returncode or timing is None:
         sys.exit(f"run failed ({wav.name} {opts}):\n{out.stdout}\n{out.stderr}")
-    return lines[timing + 1] if timing + 1 < len(lines) and not lines[timing + 1].startswith("guarded-run:") else "", guard
+    # the text: every line after the timing one (with paragraphs on it has line breaks), up to guarded-run's report
+    text = [l for l in lines[timing + 1:] if not l.startswith("guarded-run:")]
+    return "\n".join(text).strip(), guard
 
 
 def main():

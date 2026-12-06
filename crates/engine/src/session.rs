@@ -16,6 +16,11 @@ impl Models {
         Ok(Models(m))
     }
 
+    /// `para`: tinypar's .tpar bytes: long texts get line and paragraph breaks at the end of a session; None: none.
+    pub fn set_paragraphs(&mut self, para: Option<&[u8]>) -> Result<(), String> {
+        self.0.set_para(para).map_err(str::to_string)
+    }
+
     pub fn langs(&self) -> Vec<String> {
         self.0.langs().into_iter().map(str::to_string).collect()
     }
@@ -104,6 +109,12 @@ impl Transcript {
                     self.open = open.len();
                     self.partial = open.into_iter().chain(tail).collect();
                 }
+                // the whole text again, with line and paragraph breaks as words of their own
+                Event::Replace(w) => {
+                    self.words = w;
+                    self.partial.clear();
+                    self.open = 0;
+                }
                 _ => {}
             }
         }
@@ -135,6 +146,14 @@ mod tests {
         assert_eq!(u.parts(), ("Добрий день.", ""));
         let u = t.take(vec![Event::Partial { open: vec![w("Як", false)], tail: vec![w("справи", false)] }]);
         assert_eq!(u.parts(), ("Добрий день. Як", " справи"));
+    }
+
+    #[test]
+    fn a_replace_gives_the_text_with_its_breaks() {
+        let mut t = Transcript::default();
+        t.take(vec![Event::Commit(vec![w("Перше.", false)]), Event::Commit(vec![w("Друге.", false)])]);
+        let u = t.take(vec![Event::Replace(vec![w("Перше.", false), w("\n\n", true), w("Друге.", true)])]);
+        assert_eq!(u.parts(), ("Перше.\n\nДруге.", ""));
     }
 
     #[test]

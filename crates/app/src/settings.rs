@@ -15,6 +15,8 @@ pub const SIZE_MIN: usize = 70;
 pub const SIZE_MAX: usize = 160;
 /// The pill's farthest place from the screen edge, logical pixels.
 pub const MARGIN_MAX: usize = 600;
+/// The paragraph model (tinyasr's tinypar), in the recognizer model's folder.
+pub const PARAGRAPH_MODEL: &str = "tinypar.tpar";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -31,6 +33,8 @@ pub struct Settings {
     pub min_seconds: f64,
     pub click_seconds: f64,
     pub trailing_space: bool,
+    /// a long text gets line and paragraph breaks
+    pub paragraphs: bool,
     pub beep: bool,
     pub overlay: bool,
     pub overlay_position: String,
@@ -64,6 +68,7 @@ impl Default for Settings {
             min_seconds: 0.3,
             click_seconds: 0.3,
             trailing_space: true,
+            paragraphs: false,
             beep: false,
             overlay: true,
             overlay_position: "bottom-center".into(),
@@ -146,6 +151,7 @@ impl Settings {
             min_seconds: r.get("min_seconds", d.min_seconds, |v| num_in(v, 0.0, 10.0)),
             click_seconds: r.get("click_seconds", d.click_seconds, |v| num_in(v, 0.0, 2.0)),
             trailing_space: r.get("trailing_space", d.trailing_space, Value::as_bool),
+            paragraphs: r.get("paragraphs", d.paragraphs, Value::as_bool),
             beep: r.get("beep", d.beep, Value::as_bool),
             overlay: r.get("overlay", d.overlay, Value::as_bool),
             overlay_position: r.get("overlay_position", d.overlay_position, |v| one_of(v, &POSITIONS)),
@@ -176,6 +182,7 @@ impl Settings {
             ("min_seconds", json!(self.min_seconds)),
             ("click_seconds", json!(self.click_seconds)),
             ("trailing_space", json!(self.trailing_space)),
+            ("paragraphs", json!(self.paragraphs)),
             ("beep", json!(self.beep)),
             ("overlay", json!(self.overlay)),
             ("overlay_position", json!(self.overlay_position)),
@@ -272,6 +279,7 @@ mod tests {
   "min_seconds": 0.3,
   "click_seconds": 0.3,
   "trailing_space": true,
+  "paragraphs": false,
   "beep": false,
   "overlay": true,
   "overlay_position": "bottom-center",

@@ -5,7 +5,8 @@ python -X utf8 tools/make_portable.py [--out dist]
 
 Takes: tinyasr-ptt.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
 CPU; cargo runs every time and is a no-op when nothing changed), the model the settings name (default
-models/en-ru-uk.tzf), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
+models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
+not there), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
 the cargo registry, THIRD-PARTY.txt lists each crate with its license). No settings file: the first start makes one
 next to the exe.
 
@@ -14,6 +15,7 @@ Run it through tools/build-low.ps1 so the build stays gentle on a PC in use. Wri
 tools/check_portable.py.
 """
 import argparse
+import gzip
 import json
 import os
 import re
@@ -26,6 +28,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP_CRATE = ROOT / "crates" / "app"
 TARGET = ROOT / "target-portable"
 DEFAULT_MODEL = "models/en-ru-uk.tzf"
+PARAGRAPH_MODEL = "tinypar.tpar"
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)", re.I)
 
 
@@ -55,6 +58,15 @@ def model_file() -> Path:
     s = ROOT / "tinyasr-ptt.json"
     m = json.loads(s.read_text(encoding="utf-8")).get("model", DEFAULT_MODEL) if s.exists() else DEFAULT_MODEL
     return Path(m) if Path(m).is_absolute() else ROOT / m
+
+
+def paragraph_model(model: Path) -> Path:
+    """tinypar.tpar beside the model (as the program looks for it), unpacked there from tinyasr's models first if missing."""
+    p = model.with_name(PARAGRAPH_MODEL)
+    if not p.is_file():
+        with gzip.open(ROOT / "vendor" / "tinyasr" / "models" / (PARAGRAPH_MODEL + ".gz"), "rb") as f, open(p, "wb") as o:
+            shutil.copyfileobj(f, o)
+    return p
 
 
 def shipped_crates() -> list[dict]:
@@ -120,6 +132,7 @@ def main():
     shutil.copy2(exe, out / exe.name)
     (out / "models").mkdir()
     shutil.copy2(model, out / "models" / Path(DEFAULT_MODEL).name)
+    shutil.copy2(paragraph_model(model), out / "models" / PARAGRAPH_MODEL)
     copy_licenses(out / "LICENSES")
     z = shutil.make_archive(str(out), "zip", out.parent, out.name)
     size = sum(f.stat().st_size for f in out.rglob("*") if f.is_file())

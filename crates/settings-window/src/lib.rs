@@ -20,6 +20,7 @@ pub struct Form {
     pub langs: Vec<String>,
     pub lang: usize,
     pub trailing_space: bool,
+    pub paragraphs: bool,
     pub auto_gain: bool,
     pub devices: Vec<String>,
     pub device: usize,
@@ -238,6 +239,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_langs(strings(&f.langs));
     ui.set_lang(f.lang as i32);
     ui.set_trailing_space(f.trailing_space);
+    ui.set_paragraphs(f.paragraphs);
     ui.set_auto_gain(f.auto_gain);
     ui.set_devices(strings(&f.devices));
     ui.set_device(f.device as i32);
@@ -265,6 +267,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         langs: f.langs.clone(),
         lang: ui.get_lang().max(0) as usize,
         trailing_space: ui.get_trailing_space(),
+        paragraphs: ui.get_paragraphs(),
         auto_gain: ui.get_auto_gain(),
         devices: f.devices.clone(),
         device: ui.get_device().max(0) as usize,

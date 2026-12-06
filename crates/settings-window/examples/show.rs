@@ -23,6 +23,7 @@ fn sample() -> Form {
         langs: vec!["Українська".into(), "Англійська".into(), "Українська й англійська".into()],
         lang: 0,
         trailing_space: true,
+        paragraphs: false,
         auto_gain: true,
         devices: vec!["Як у Windows".into(), "Гарнітура (USB)".into()],
         device: 0,

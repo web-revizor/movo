@@ -14,7 +14,7 @@ use input::{Input, Listener, Signal, Trigger};
 use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
-use crate::settings::Settings;
+use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
 use crate::settings_form::{self, Lists};
 use crate::tray::{Icon, Item, Tray};
@@ -83,7 +83,7 @@ impl Parts for Live {
         opened.map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
         let (rate, audio) = self.feed.begin();
         self.cancel = Arc::new(AtomicBool::new(false));
-        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs().iter().map(|l| l.to_string()).collect(), beam: self.s.beam, gain: self.s.auto_gain });
+        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs().iter().map(|l| l.to_string()).collect(), beam: self.s.beam, gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
         self.recording = true;
         if let Some(l) = &self.listener {
             l.set_recording(true);
@@ -233,8 +233,10 @@ fn control(
 ) -> Result<(), String> {
     let done = Mutex::new(tx.clone());
     let p2 = pill.clone();
+    let model = s.model_path(&dir, exe.parent().unwrap_or(Path::new(".")));
     let rec = Recognizer::start(
-        &s.model_path(&dir, exe.parent().unwrap_or(Path::new("."))),
+        &model,
+        &model.with_file_name(PARAGRAPH_MODEL),
         s.threads,
         &s.langs(),
         Box::new(move |sure, draft| {

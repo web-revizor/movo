@@ -134,7 +134,9 @@ pub fn put(items: &[Saved], private: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Line breaks as Windows programs expect them on the clipboard (\r\n).
 pub fn text_item(text: &str) -> Saved {
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     let data = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
     Saved { format: CF_UNICODETEXT, data }
 }
@@ -208,6 +210,16 @@ fn register(name: PCWSTR) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_breaks_go_to_the_clipboard_as_crlf() {
+        let text = |s: &str| {
+            let d = text_item(s).data;
+            String::from_utf16(&d.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect::<Vec<_>>()).unwrap()
+        };
+        assert_eq!(text("а\n\nб\r\nв"), "а\r\n\r\nб\r\nв\0");
+        assert_eq!(text("без"), "без\0");
+    }
 
     #[test]
     fn only_memory_formats_are_saved() {

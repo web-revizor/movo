@@ -76,6 +76,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         langs: langs.iter().map(|l| langs_label(l)).collect(),
         lang,
         trailing_space: s.trailing_space,
+        paragraphs: s.paragraphs,
         auto_gain: s.auto_gain,
         devices: devs.iter().map(|d| d.clone().unwrap_or_else(default_device)).collect(),
         device,
@@ -113,6 +114,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         }
     }
     s.trailing_space = f.trailing_space;
+    s.paragraphs = f.paragraphs;
     s.auto_gain = f.auto_gain;
     if let Some(d) = lists.devices.get(f.device) {
         s.input_device = d.clone();

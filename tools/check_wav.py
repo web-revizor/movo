@@ -24,6 +24,7 @@ CASES = [  # (sample, --wav options)
     ("samples/tg-crop-12-32-quiet26.wav", {"gain": "on"}),
     ("samples/tg-2026-12-03.wav", {"gain": "on"}),
     ("samples/tg-crop-12-32-48k.wav", {"gain": "off"}),  # microphone rate: goes through the resampler
+    ("samples/tg-2026-12-03.wav", {"gain": "on", "paragraphs": "on"}),  # a long text gets a paragraph break
 ]
 
 
@@ -47,6 +48,9 @@ def main():
         elif k not in expected:
             failed.append(k)
             print(f"FAIL {k}: no expected text (run with --update)")
+        elif opts.get("paragraphs") == "on" and "\n" not in text:
+            failed.append(k)
+            print(f"FAIL {k}: no line or paragraph break in\n  {text}")
         elif (e := wer(words(expected[k]), words(text))) <= MAX_WER:
             print(f"PASS {k}: WER {e:.0%} vs saved  [{guard}]")
         else:

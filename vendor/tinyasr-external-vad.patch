@@ -1,8 +1,8 @@
 diff --git a/src/file.rs b/src/file.rs
-index 6493dc9..e8e5987 100644
+index 75f99ec..64381b8 100644
 --- a/src/file.rs
 +++ b/src/file.rs
-@@ -37,6 +37,7 @@ pub struct Transcription<'m> {
+@@ -40,6 +40,7 @@ pub struct Transcription<'m> {
  impl<'m> Transcription<'m> {
      /// `audio`: 16 kHz. `langs`: as for [`crate::Session::new`] (with several, the recognizer picks for each piece).
      /// `beam`: beam width of the decoding ([`crate::DEFAULT_BEAM`]; 1: greedy, fastest).
@@ -10,7 +10,7 @@ index 6493dc9..e8e5987 100644
      pub fn new(m: &'m Models, audio: &[f32], langs: &[&str], beam: usize) -> Transcription<'m> {
          let mut a = audio.to_vec();
          a.resize(a.len().div_ceil(FR as usize) * FR as usize, 0.0);
-@@ -47,12 +48,25 @@ impl<'m> Transcription<'m> {
+@@ -50,12 +51,25 @@ impl<'m> Transcription<'m> {
          for f in 0..a.len() / FR as usize {
              let end = (f + 1) * FR as usize;
              while done + CHUNK <= end {
@@ -35,13 +35,13 @@ index 6493dc9..e8e5987 100644
 +
 +    fn from_flags(m: &'m Models, a: Vec<f32>, vf: Vec<bool>, langs: &[&str], beam: usize) -> Transcription<'m> {
          let langs = allowed(m, langs);
-         Transcription { m, audio: a, vf, lang: langs[0], langs, beam: beam.max(1), open0: 0, ctx: 0, ended: true, last_end: 0.0 }
-     }
+         Transcription {
+             m, audio: a, vf, lang: langs[0], langs, beam: beam.max(1), open0: 0, ctx: 0, ended: true, last_end: 0.0,
 diff --git a/src/lib.rs b/src/lib.rs
-index 42d9083..2646c73 100644
+index 22bf503..b471592 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
-@@ -112,14 +112,15 @@ pub struct Files<'a> {
+@@ -114,14 +114,15 @@ pub struct Files<'a> {
      /// The recognizer (.tzf, uncompressed). If it has no end-of-turn head (`eou_head.*`, v5.6 on), a sentence ends
      /// only after 1.6 s of silence.
      pub asr: &'a [u8],
@@ -56,19 +56,19 @@ index 42d9083..2646c73 100644
      asr: model::Model,
 -    vad: Vad,
 +    vad: Option<Vad>,
+     pub(crate) para: Option<tinypar::TinyPar>,
      #[cfg(feature = "std")]
      exec: Option<alloc::sync::Arc<par::Exec>>,
- }
-@@ -128,7 +129,7 @@ impl Models {
+@@ -131,7 +132,7 @@ impl Models {
      pub fn load(f: Files) -> Result<Models, &'static str> {
          Ok(Models {
              asr: crate::model::Model::from_bytes(f.asr)?,
 -            vad: Vad::from_onnx(f.vad)?,
 +            vad: if f.vad.is_empty() { None } else { Some(Vad::from_onnx(f.vad)?) },
+             para: None,
              #[cfg(feature = "std")]
              exec: None,
-         })
-@@ -216,10 +217,13 @@ pub struct Options {
+@@ -229,10 +230,13 @@ pub struct Options {
      /// Save CPU in live sessions (for low/mid-range devices): run the end-of-turn head once per pause on a shorter
      /// window, count its time against the re-decode budget, and space out periodic re-decodes.
      pub low_cpu: bool,
@@ -84,10 +84,10 @@ index 42d9083..2646c73 100644
      }
  }
 diff --git a/src/session.rs b/src/session.rs
-index 6e8f3c1..aa20fcb 100644
+index 616d65e..fdfc87b 100644
 --- a/src/session.rs
 +++ b/src/session.rs
-@@ -506,7 +506,11 @@ impl<'m> Session<'m> {
+@@ -519,7 +519,11 @@ impl<'m> Session<'m> {
          let (vad_on, vad_off) = (self.m.asr.vad_on, self.m.asr.vad_off);
          self.vbuf.extend_from_slice(&f);
          while self.vbuf.len() >= CHUNK {
