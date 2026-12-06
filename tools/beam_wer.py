@@ -1,7 +1,7 @@
 """Scores recognition speeds (beam widths) on read Ukrainian sentences with known texts, and shows what each beam
 writes for real speech without a reference.
 
-python -X utf8 tools/beam_wer.py [--beam 2 --beam 4 ...] [--voice lada ...] [--real samples/x.wav ...]
+python -X utf8 tools/beam_wer.py [--beam 2 --beam 4 ...] [--voice lada ... | --no-voices] [--real samples/x.wav ...]
     [--exe target/release/movo.exe] [--out results.md]
 
 Each voice of samples/datasets/opentts-uk (25 sentences, texts.tsv) is joined into one temporary WAV with 0.9 s of
@@ -50,11 +50,12 @@ def main():
     p.add_argument("--beam", action="append", type=int)
     p.add_argument("--voice", action="append")
     p.add_argument("--real", action="append", type=Path, default=[])
+    p.add_argument("--no-voices", action="store_true", help="only the --real files")
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "movo.exe")
     p.add_argument("--out", type=Path)
     a = p.parse_args()
     beams = a.beam or [2, 4, 6, 8]
-    voices = a.voice or sorted(d.name for d in DATA.iterdir() if (d / "texts.tsv").is_file())
+    voices = [] if a.no_voices else a.voice or sorted(d.name for d in DATA.iterdir() if (d / "texts.tsv").is_file())
     opts = lambda b: {"beam": str(b), "clock": "estimated", "lang": "uk", "gain": "on"}  # noqa: E731
     out = [f"exe: {a.exe}", "", "| voice | " + " | ".join(f"beam {b} WER / s" for b in beams) + " |",
            "|---|" + "---|" * len(beams)]
@@ -73,12 +74,16 @@ def main():
                 cells.append(f"{e:.1%} / {s:.1f}")
             out.append(f"| {v} | " + " | ".join(cells) + " |")
             print(out[-1], flush=True)
-    out.append("| **all** | " + " | ".join(f"**{t[0] / max(1, t[1]):.1%}** / {t[2]:.1f}" for t in total.values()) + " |")
+    if not voices:
+        out = out[:1]
+    else:
+        out.append("| **all** | " + " | ".join(f"**{t[0] / max(1, t[1]):.1%}** / {t[2]:.1f}" for t in total.values()) + " |")
     for f in a.real:
         out += ["", f"### {f.name}", ""]
         for b in beams:
             text, guard = run(f, opts(b), a.exe)
             out.append(f"- beam {b} ({seconds(guard):.1f} s): {text}")
+            print(f"{f.name} beam {b} done", flush=True)
     report = "\n".join(out)
     print(report)
     if a.out:
