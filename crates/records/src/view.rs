@@ -6,7 +6,7 @@ use std::path::Path;
 use texts::{tr, trf};
 
 use crate::folder::{Meta, Record};
-use crate::markdown::{Line, Who, to_markdown, to_text};
+use crate::markdown::{Line, Who};
 
 /// A speaker name in either language the program speaks.
 fn who_of(name: &str) -> Who {
@@ -127,16 +127,47 @@ pub fn delete(root: &Path, rec: &Record) -> Result<(), String> {
     std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))
 }
 
+/// A speaker's stable key in `meta.names`: "me", "them", "speaker:N".
+pub fn speaker_key(w: Who) -> String {
+    match w {
+        Who::Me => "me".into(),
+        Who::Them => "them".into(),
+        Who::Speaker(n) => format!("speaker:{n}"),
+    }
+}
+
+/// The speaker's name in this record: the one the user gave, else the usual one.
+pub fn speaker_name(meta: &Meta, w: Who) -> String {
+    meta.names.get(&speaker_key(w)).cloned().unwrap_or_else(|| crate::markdown::who(w))
+}
+
+/// Gives a speaker of this record its own name (blank: back to the usual one) and saves it.
+pub fn rename(rec: &mut Record, key: &str, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    if name.is_empty() {
+        rec.meta.names.remove(key);
+    } else {
+        rec.meta.names.insert(key.to_string(), name.to_string());
+    }
+    rec.save_meta()
+}
+
+/// The record's text with its speakers' names, as Markdown or plain text (Копіювати, Зберегти як…).
+pub fn render(rec: &Record, plain: bool) -> String {
+    let (title, lines, _) = text(rec);
+    let name = |w: Who| speaker_name(&rec.meta, w);
+    if plain { crate::markdown::text_with(&title, &lines, &name) } else { crate::markdown::markdown_with(&title, &lines, &name) }
+}
+
 /// Writes the record's text to `path`: Markdown as `record.md` has it, or plain text.
 pub fn export(rec: &Record, path: &Path, plain: bool) -> Result<(), String> {
-    let (title, lines, _) = text(rec);
-    let body = if plain { to_text(&title, &lines) } else { to_markdown(&title, &lines) };
-    std::fs::write(path, body).map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(path, render(rec, plain)).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::{to_markdown, to_text};
     use crate::folder::State;
 
     fn lines() -> Vec<Line> {
@@ -200,6 +231,7 @@ mod tests {
             state: State::Done,
             speakers,
             audio,
+            names: Default::default(),
         }
     }
 
@@ -254,6 +286,34 @@ mod tests {
         export(&rec, &txt, true).unwrap();
         assert_eq!(std::fs::read_to_string(&md).unwrap(), to_markdown("T", &lines()));
         assert_eq!(std::fs::read_to_string(&txt).unwrap(), to_text("T", &lines()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn speaker_keys_are_stable() {
+        assert_eq!([speaker_key(Who::Me), speaker_key(Who::Them), speaker_key(Who::Speaker(2))], ["me", "them", "speaker:2"]);
+    }
+
+    #[test]
+    fn renamed_speakers_show_in_copy_and_export() {
+        let root = temp_root("rename");
+        let mut rec = record(&root);
+        std::fs::write(rec.dir.join("record.md"), to_markdown("T", &lines())).unwrap();
+        rename(&mut rec, "speaker:1", "  Олена ").unwrap();
+        rename(&mut rec, "me", "Влад").unwrap();
+        let back = crate::folder::list(&root).into_iter().next().unwrap();
+        assert_eq!(speaker_name(&back.meta, Who::Speaker(1)), "Олена");
+        assert_eq!(speaker_name(&back.meta, Who::Them), "Вони");
+        let txt = render(&back, true);
+        assert!(txt.contains("Влад: Добрий день") && txt.contains("Олена: Так, чути добре.") && txt.contains("Вони: Бувайте"), "{txt}");
+        assert!(render(&back, false).contains("**Олена:** Так"));
+        let out = root.join("named.txt");
+        export(&back, &out, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), txt);
+        rename(&mut rec, "speaker:1", " ").unwrap();
+        let back = crate::folder::list(&root).into_iter().next().unwrap();
+        assert!(render(&back, true).contains("Мовець 1: Так"), "a blank name gives the usual one back");
+        assert_eq!(text(&back).1, lines(), "record.md keeps the usual names");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

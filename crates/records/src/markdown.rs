@@ -63,24 +63,34 @@ pub fn title(app: Option<&str>, folder: &str, duration_s: f64) -> String {
 }
 
 pub fn to_markdown(title: &str, lines: &[Line]) -> String {
+    markdown_with(title, lines, &who)
+}
+
+/// `to_markdown` with the speakers named by `name`.
+pub fn markdown_with(title: &str, lines: &[Line], name: &dyn Fn(Who) -> String) -> String {
     let mut out = format!("# {title}\n");
     if !lines.is_empty() {
         out.push('\n');
     }
     for l in lines {
-        out += &format!("`{}` **{}:** {}\n", clock(l.start), who(l.who), l.text);
+        out += &format!("`{}` **{}:** {}\n", clock(l.start), name(l.who), l.text);
     }
     out
 }
 
 /// The same lines without markup: "00:00:04  Я: text".
 pub fn to_text(title: &str, lines: &[Line]) -> String {
+    text_with(title, lines, &who)
+}
+
+/// `to_text` with the speakers named by `name`.
+pub fn text_with(title: &str, lines: &[Line], name: &dyn Fn(Who) -> String) -> String {
     let mut out = format!("{title}\n");
     if !lines.is_empty() {
         out.push('\n');
     }
     for l in lines {
-        out += &format!("{}  {}: {}\n", clock(l.start), who(l.who), l.text);
+        out += &format!("{}  {}: {}\n", clock(l.start), name(l.who), l.text);
     }
     out
 }

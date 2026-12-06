@@ -27,6 +27,8 @@ pub struct Meta {
     pub state: State,
     pub speakers: u32,
     pub audio: bool,
+    /// names the user gave speakers of this record, by `view::speaker_key`
+    pub names: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,6 +149,7 @@ impl Meta {
             state: State::Recording,
             speakers: 0,
             audio: false,
+            names: Default::default(),
         }
     }
 
@@ -160,6 +163,7 @@ impl Meta {
             "state": self.state.name(),
             "speakers": self.speakers,
             "audio": self.audio,
+            "names": self.names,
         });
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
@@ -175,6 +179,10 @@ impl Meta {
             state: State::from_name(v["state"].as_str()?)?,
             speakers: v["speakers"].as_u64().unwrap_or(0) as u32,
             audio: v["audio"].as_bool().unwrap_or(false),
+            names: v["names"]
+                .as_object()
+                .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
+                .unwrap_or_default(),
         })
     }
 }
@@ -256,7 +264,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, names: [("speaker:1".to_string(), "Олена".to_string())].into() };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
