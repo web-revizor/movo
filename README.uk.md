@@ -30,7 +30,7 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 
 <div align="center">
 
-![Індикатор запису](docs/screenshots/pill/recording.png)
+[![Movo за 37 секунд](docs/promo-uk.png)](../../releases/download/v1.0.0/movo-promo-uk.mp4)
 
 </div>
 

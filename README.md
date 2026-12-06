@@ -30,7 +30,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 
 <div align="center">
 
-![The recording indicator](docs/screenshots/pill/recording.png)
+[![Watch Movo in 37 seconds](docs/promo-en.png)](../../releases/download/v1.0.0/movo-promo-en.mp4)
 
 </div>
 
