@@ -154,18 +154,32 @@ thread_local! {
     static DONE_TIMER: slint::Timer = slint::Timer::default();
 }
 
-/// Slint gives the window only its small icon (the title bar); the taskbar shows the big one, so it gets the exe's own
-/// icon resource (ordinal 1). A build without that resource (the examples) keeps Windows' default.
-fn taskbar_icon(ui: &SettingsWindow) {
+/// Set by checks: the window opens without taking the focus.
+const QUIET_WINDOWS: &str = "MOVO_QUIET_WINDOWS";
+
+/// Once the native window exists (a little after show(), when the event loop has run; looked for every 20 ms, up to
+/// 2 s): it takes the focus — opened from the tray, the tray's flyout keeps it otherwise, stays open and covers the
+/// window — and gets the exe's own icon resource (ordinal 1) for the taskbar, which Slint does not set (a build without
+/// that resource, the examples, keeps Windows' default).
+fn when_made(ui: &SettingsWindow) {
     use winit::platform::windows::{IconExtWindows, WindowExtWindows};
-    let Ok(icon) = winit::window::Icon::from_resource(1, None) else { return };
-    // the native window is made a little after show(), once the event loop has run: looked for every 20 ms, up to 2 s
+    let icon = winit::window::Icon::from_resource(1, None).ok();
+    let focus = std::env::var_os(QUIET_WINDOWS).is_none();
     let (w, tries) = (ui.as_weak(), std::cell::Cell::new(0));
     ICON_TIMER.with(|timer| {
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(20), move || {
             tries.set(tries.get() + 1);
-            let set = w.upgrade().and_then(|ui| ui.window().with_winit_window(|w: &winit::window::Window| w.set_taskbar_icon(Some(icon.clone()))));
-            if set.is_some() || tries.get() >= 100 {
+            let made = w.upgrade().and_then(|ui| {
+                ui.window().with_winit_window(|w: &winit::window::Window| {
+                    if let Some(i) = &icon {
+                        w.set_taskbar_icon(Some(i.clone()));
+                    }
+                    if focus {
+                        w.focus_window();
+                    }
+                })
+            });
+            if made.is_some() || tries.get() >= 100 {
                 ICON_TIMER.with(slint::Timer::stop);
             }
         });
@@ -178,7 +192,9 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     let shown = OPEN.with(|o| o.borrow().as_ref().map(|o| o.ui.as_weak()));
     if let Some(w) = shown {
         if let Some(ui) = w.upgrade() {
-            ui.window().with_winit_window(|w: &winit::window::Window| w.focus_window());
+            if std::env::var_os(QUIET_WINDOWS).is_none() {
+                ui.window().with_winit_window(|w: &winit::window::Window| w.focus_window());
+            }
             if learn_now && !ui.get_learning() {
                 ui.invoke_learn();
             }
@@ -288,7 +304,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         slint::CloseRequestResponse::HideWindow
     });
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
-    taskbar_icon(&ui);
+    when_made(&ui);
     OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();

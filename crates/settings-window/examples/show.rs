@@ -210,6 +210,10 @@ fn main() {
     let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
     let screen: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--screen").nth(1).map(Into::into);
     let quiet = check.is_some() || record.is_some();
+    if quiet {
+        // SAFETY: set before any other thread starts.
+        unsafe { std::env::set_var("MOVO_QUIET_WINDOWS", "1") };
+    }
     let on_screen = screen.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
