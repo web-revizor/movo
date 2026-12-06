@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/texts", "crates/engine", "crates/input", "crates/audio", "crates/pill", "crates/settings-window", "crates/app", "engines/tinyasr-cli"]
-exclude = ["spikes", "vendor"]
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"

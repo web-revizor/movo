@@ -1,6 +1,9 @@
 """Screenshots of the settings window as a person sees it: with the system title bar and border.
 
-python -X utf8 tools/window_shots.py [--lang uk|en] [--out DIR] [--exe target/release/examples/show.exe]
+python -X utf8 tools/window_shots.py [--lang uk|en] [--out DIR] [--exe target/release/examples/show.exe] [--pages all]
+
+By default only the states the READMEs show are saved (README_PAGES); --pages all (or a comma-separated list) for
+the others, such as button-learning, microphone and system.
 
 Runs the settings window example in its check mode (off screen, never active, sample values: no real data) and, each
 time it saves a page, grabs the whole window with PrintWindow (the frame included, which the example's own snapshot
@@ -20,6 +23,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
+README_PAGES = ("button", "text", "pill")  # the states the READMEs show
 u, g = ctypes.windll.user32, ctypes.windll.gdi32
 u.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
 u.GetWindowDC.argtypes = [wt.HWND]
@@ -105,7 +109,9 @@ def main():
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
     p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
+    p.add_argument("--pages", default=",".join(README_PAGES), help="comma-separated states to save, or 'all'")
     a = p.parse_args()
+    wanted = None if a.pages == "all" else set(a.pages.split(","))
     out = a.out / a.lang
     out.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="movo-shots-"))
@@ -118,7 +124,7 @@ def main():
         while proc.poll() is None and time.monotonic() < end:
             for f in tmp.glob("*.rgba"):
                 name = f.stem[: -len(suffix)] if suffix and f.stem.endswith(suffix) else f.stem
-                if name in done:
+                if name in done or wanted is not None and name not in wanted:
                     continue
                 time.sleep(0.05)
                 for h in windows_of(proc.pid):
