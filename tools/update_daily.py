@@ -4,8 +4,9 @@ window), waits for it to end, copies the exe over, starts it again.
 python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>]
 
 The daily copy is the one installed by Setup.exe (%LocalAppData%\movo\current; --dest names another).
-Touches only the daily copy's exe, and adds the paragraph model (models/tinypar.tpar) when it is missing (settings
-and other models stay); stops nothing else. Fails if the copy does not quit in
+Touches only the daily copy's exe, and adds what it is missing of the paragraph model (models/tinypar.tpar), the
+speaker models (models/segmentation.onnx, models/embedding.onnx) and their libraries (sherpa-onnx-c-api.dll,
+onnxruntime.dll, replaced when their size differs); settings and other models stay; stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
 Run it directly, never under guarded-run.ps1: the guard ends its whole process tree, the started copy included.
 """
@@ -19,6 +20,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_portable import DIARIZE, DLLS, SPEAKER_MODELS  # noqa: E402  what a release ships beside the exe
 
 ROOT = Path(__file__).resolve().parent.parent
 u = ctypes.windll.user32
@@ -52,12 +56,46 @@ def daily_trays(app: Path) -> list[tuple[int, int]]:
     return out
 
 
+PARA_GZ = ROOT / "vendor" / "tinyasr" / "models" / "tinypar.tpar.gz"
+
+
+def sources_missing(exe_dir: Path) -> list[str]:
+    """What add_missing would need and is not there (checked before the daily copy is quit)."""
+    need = [exe_dir / n for n in DLLS] + [DIARIZE / s for s in SPEAKER_MODELS.values()] + [PARA_GZ]
+    return [str(p) for p in need if not p.is_file()]
+
+
+def add_missing(exe_dir: Path, dest: Path) -> list[Path]:
+    """The paragraph model, the speaker models and their libraries the copy in `dest` lacks (libraries also when
+    their size differs); without the speaker ones every other voice of a record is one «Вони». Returns what it wrote."""
+    added = []
+    for name in DLLS:
+        src, dst = exe_dir / name, dest / name
+        if not dst.exists() or dst.stat().st_size != src.stat().st_size:
+            shutil.copy2(src, dst)
+            added.append(dst)
+    models = dest / "models"
+    if models.is_dir():
+        para = models / "tinypar.tpar"
+        if not para.exists():
+            with gzip.open(PARA_GZ, "rb") as f, open(para, "wb") as o:
+                shutil.copyfileobj(f, o)
+            added.append(para)
+        for shipped, src in SPEAKER_MODELS.items():
+            if not (models / shipped).exists():
+                shutil.copy2(DIARIZE / src, models / shipped)
+                added.append(models / shipped)
+    return added
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "movo.exe")
     a.add_argument("--dest", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "movo" / "current")
     args = a.parse_args()
     app = args.dest / "movo.exe"
+    if missing := sources_missing(args.exe.parent):
+        sys.exit("missing, nothing replaced: " + ", ".join(missing))
     for hwnd, pid in daily_trays(app):
         u.PostMessageW(hwnd, 0x0111, QUIT_ITEM, 0)
         end = time.monotonic() + 10
@@ -68,11 +106,8 @@ def main():
         print(f"quit the daily copy (pid {pid})")
     time.sleep(0.5)  # the exe file is released a moment after the process ends
     shutil.copy2(args.exe, app)
-    para = args.dest / "models" / "tinypar.tpar"
-    if (args.dest / "models").is_dir() and not para.exists():
-        with gzip.open(ROOT / "vendor" / "tinyasr" / "models" / "tinypar.tpar.gz", "rb") as f, open(para, "wb") as o:
-            shutil.copyfileobj(f, o)
-        print(f"added {para}")
+    for p in add_missing(args.exe.parent, args.dest):
+        print(f"added {p}")
     subprocess.Popen([str(app)], cwd=str(args.dest), creationflags=0x00000008)  # DETACHED_PROCESS
     time.sleep(3)
     running = daily_trays(app)
