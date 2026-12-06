@@ -48,6 +48,7 @@ pub struct Form {
     pub records_keep_audio: bool,
     /// «Зберегти як…»: 0 Markdown, 1 plain text
     pub records_format: usize,
+    pub records_delete_on_uninstall: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -578,6 +579,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_records_speakers(f.records_speakers);
     ui.set_records_keep_audio(f.records_keep_audio);
     ui.set_records_format(f.records_format as i32);
+    ui.set_records_delete_on_uninstall(f.records_delete_on_uninstall);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
@@ -611,6 +613,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         records_speakers: ui.get_records_speakers(),
         records_keep_audio: ui.get_records_keep_audio(),
         records_format: ui.get_records_format().max(0) as usize,
+        records_delete_on_uninstall: ui.get_records_delete_on_uninstall(),
         screen_w: f.screen_w,
         screen_h: f.screen_h,
     }

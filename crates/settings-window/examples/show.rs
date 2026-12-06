@@ -99,6 +99,7 @@ fn sample() -> Form {
         records_speakers: true,
         records_keep_audio: false,
         records_format: 0,
+        records_delete_on_uninstall: false,
     }
 }
 
@@ -338,7 +339,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0), "the records settings come back as given");
+                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.records_format == 0 && !f.records_delete_on_uninstall), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");

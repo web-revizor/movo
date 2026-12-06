@@ -535,6 +535,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> records-offer;
     in-out property <bool> records-speakers;
     in-out property <bool> records-keep-audio;
+    in-out property <bool> records-delete-on-uninstall;
     // 0 Markdown, 1 plain text
     in-out property <int> records-format;
     callback record-toggle();
@@ -750,6 +751,15 @@ export component SettingsWindow inherits Window {
                                             model: ["Markdown (.md)", @tr("Текст (.txt)")];
                                             current-index <=> root.records-format;
                                             selected => { root.changed = true; }
+                                        }
+                                    }
+                                    Line { }
+                                    Row {
+                                        title: @tr("Видаляти записи разом із програмою");
+                                        note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
+                                        Switch {
+                                            checked <=> root.records-delete-on-uninstall;
+                                            toggled => { root.changed = true; }
                                         }
                                     }
                                 }

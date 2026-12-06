@@ -32,7 +32,8 @@ fn main() -> ExitCode {
             // the start-with-Windows value of this copy goes with it
             if let Ok(exe) = std::env::current_exe() {
                 let _ = autostart::RunValue::real().disable(&autostart::command_for(&exe));
-            }
+                // no window may be shown here: the user chose in the settings beforehand
+                let _ = recording::on_uninstall(&live::settings_path(&exe), &records::root());            }
         })
         .run();
     texts::set(texts::windows());

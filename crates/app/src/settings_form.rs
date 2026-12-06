@@ -98,6 +98,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_speakers: s.records_speakers,
         records_keep_audio: s.records_keep_audio,
         records_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
+        records_delete_on_uninstall: s.records_delete_on_uninstall,
     };
     (f, Lists { langs, devices: devs })
 }
@@ -146,6 +147,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     if let Some(r) = RECORD_FORMATS.get(f.records_format) {
         s.records_format = r.to_string();
     }
+    s.records_delete_on_uninstall = f.records_delete_on_uninstall;
 }
 
 #[cfg(test)]
@@ -259,6 +261,10 @@ mod tests {
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
         assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio, back.records_format.as_str()), (false, false, true, "txt"));
+        assert!(!f.records_delete_on_uninstall);
+        f.records_delete_on_uninstall = true;
+        apply(&f, &lists, &mut back);
+        assert!(back.records_delete_on_uninstall);
     }
 
     #[test]

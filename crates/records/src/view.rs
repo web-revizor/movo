@@ -127,6 +127,22 @@ pub fn delete(root: &Path, rec: &Record) -> Result<(), String> {
     std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))
 }
 
+/// Deletes every record folder directly under `root` (finished or not), then `root` itself if that left it empty.
+/// Other files and folders stay; links are not followed. The number of records deleted.
+pub fn delete_all(root: &Path) -> Result<usize, String> {
+    if !root.is_dir() {
+        return Ok(0);
+    }
+    let mut n = 0;
+    // list() takes only real folders (a junction is not one) with a readable meta.json
+    for rec in crate::folder::list(root) {
+        std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))?;
+        n += 1;
+    }
+    let _ = std::fs::remove_dir(root); // only when nothing else is left in it
+    Ok(n)
+}
+
 /// A speaker's stable key in `meta.names`: "me", "them", "speaker:N".
 pub fn speaker_key(w: Who) -> String {
     match w {
@@ -275,6 +291,37 @@ mod tests {
         delete(&root, &rec).unwrap();
         assert!(!rec.dir.exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_all_removes_every_record_and_nothing_else() {
+        let root = temp_root("delete-all");
+        let done = record(&root);
+        let unfinished = crate::folder::create(&root, std::time::SystemTime::now()).unwrap(); // left by a crash
+        std::fs::write(done.dir.join("me.wav"), b"x").unwrap();
+        let other = root.join("notes");
+        std::fs::create_dir_all(&other).unwrap(); // not a record: no meta.json
+        std::fs::write(root.join("readme.txt"), b"mine").unwrap();
+        // a link to a folder outside: neither it nor what it points to is touched
+        let outside = temp_root("delete-all-outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::copy(done.dir.join("meta.json"), outside.join("meta.json")).unwrap(); // looks like a record
+        let link = root.join("2020-01-01_00-00-00");
+        let linked = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap().status.success();
+        assert!(linked, "junction made");
+
+        assert_eq!(delete_all(&root), Ok(2));
+        assert!(!done.dir.exists() && !unfinished.dir.exists());
+        assert!(other.is_dir() && root.join("readme.txt").is_file() && outside.join("meta.json").is_file());
+        let _ = std::fs::remove_dir(&link);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+
+        let root = temp_root("delete-all-empty");
+        record(&root);
+        assert_eq!(delete_all(&root), Ok(1));
+        assert!(!root.exists(), "an emptied records folder goes too");
+        assert_eq!(delete_all(&root), Ok(0), "no folder: nothing to do");
     }
 
     #[test]

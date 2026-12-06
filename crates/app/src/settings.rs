@@ -78,6 +78,8 @@ pub struct Settings {
     pub records_keep_audio: bool,
     /// one of `RECORD_FORMATS`
     pub records_format: String,
+    /// Uninstalling Movo deletes the records too (else they stay, like the settings).
+    pub records_delete_on_uninstall: bool,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
     doc: Map<String, Value>,
     /// The file could not be read as JSON: it is kept aside before the first save.
@@ -113,6 +115,7 @@ impl Default for Settings {
             records_speakers: true,
             records_keep_audio: false,
             records_format: "md".into(),
+            records_delete_on_uninstall: false,
             doc: Map::new(),
             broken: false,
         }
@@ -254,6 +257,7 @@ impl Settings {
             records_speakers: r.get("records_speakers", d.records_speakers, Value::as_bool),
             records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
+            records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
             doc: Map::new(),
             broken: false,
         };
@@ -290,6 +294,7 @@ impl Settings {
             ("records_speakers", json!(self.records_speakers)),
             ("records_keep_audio", json!(self.records_keep_audio)),
             ("records_format", json!(self.records_format)),
+            ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
         ];
         for (k, v) in known {
             m.insert(k.into(), v);
@@ -451,6 +456,16 @@ mod tests {
         assert_eq!(back.records_format, "txt");
         let (s, bad) = Settings::parse(r#"{"records_format": "docx"}"#);
         assert_eq!((s.records_format.as_str(), bad.len()), ("md", 1));
+    }
+
+    #[test]
+    fn records_stay_after_uninstall_unless_asked() {
+        let (s, _) = Settings::parse(OLD);
+        assert!(!s.records_delete_on_uninstall, "kept unless the user turned it on");
+        let (mut s, bad) = Settings::parse(r#"{"records_delete_on_uninstall": true}"#);
+        assert!(bad.is_empty() && s.records_delete_on_uninstall);
+        s.records_delete_on_uninstall = false;
+        assert!(!Settings::parse(&s.to_json()).0.records_delete_on_uninstall);
     }
 
     #[test]

@@ -143,6 +143,12 @@ msgstr "Save as…"
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
 
+msgid "Видаляти записи разом із програмою"
+msgstr "Delete the recordings along with the program"
+
+msgid "Інакше після видалення Movo вони лишаються на комп'ютері"
+msgstr "Otherwise they stay on the computer after Movo is uninstalled"
+
 msgid "Зупинити запис"
 msgstr "Stop recording"
 

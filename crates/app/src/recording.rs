@@ -366,6 +366,13 @@ impl Records {
     }
 }
 
+/// Movo is being uninstalled: the records under `root` go too when the settings at `settings` ask for it. The
+/// number of records deleted.
+pub fn on_uninstall(settings: &Path, root: &Path) -> Result<usize, String> {
+    let (s, _) = Settings::load(settings)?;
+    if s.records_delete_on_uninstall { records::delete_all(root) } else { Ok(0) }
+}
+
 fn below_normal() {
     use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
     // SAFETY: the pseudo handle of this thread.
@@ -388,6 +395,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn uninstall_deletes_records_only_when_the_setting_says_so() {
+        let dir = std::env::temp_dir().join(format!("movo-uninstall-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (settings, root) = (dir.join("settings.json"), dir.join("records"));
+        let rec = records::create(&root, std::time::SystemTime::now()).unwrap();
+        assert_eq!(on_uninstall(&settings, &root), Ok(0), "no settings file: the records stay");
+        std::fs::write(&settings, r#"{"records_delete_on_uninstall": false}"#).unwrap();
+        assert_eq!(on_uninstall(&settings, &root), Ok(0));
+        assert!(rec.dir.is_dir());
+        std::fs::write(&settings, r#"{"records_delete_on_uninstall": true}"#).unwrap();
+        assert_eq!(on_uninstall(&settings, &root), Ok(1));
+        assert!(!root.exists() && settings.is_file(), "the settings stay as before");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_recording_stops_after_three_hours() {
