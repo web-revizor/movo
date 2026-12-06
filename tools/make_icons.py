@@ -4,6 +4,8 @@ becomes text), no background; pale pink when idle, bright magenta while recordin
 
 .venv/Scripts/python.exe tools/make_icons.py
 """
+import io
+import struct
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -45,12 +47,41 @@ def draw(color: str, size: int) -> Image.Image:
     return im.resize((size, size), Image.LANCZOS)
 
 
+def bmp_entry(im: Image.Image) -> bytes:
+    """One icon image as Windows' shell reads every size: a 32-bit DIB (BGRA rows bottom-up, height doubled for the
+    AND mask, which stays empty as the alpha carries the shape)."""
+    w, h = im.size
+    header = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+    px = im.convert("RGBA").tobytes("raw", "BGRA")
+    rows = b"".join(px[y * w * 4:(y + 1) * w * 4] for y in reversed(range(h)))
+    mask = b"\0" * (((w + 31) // 32) * 4 * h)
+    return header + rows + mask
+
+
+def save_ico(path: Path, imgs: list[Image.Image]):
+    """Sizes below 256 as DIBs, 256 as PNG (Pillow writes PNG for all, which the taskbar, search and notifications
+    show as a blank icon)."""
+    parts = []
+    for im in imgs:
+        if im.width >= 256:
+            buf = io.BytesIO()
+            im.save(buf, "PNG")
+            parts.append(buf.getvalue())
+        else:
+            parts.append(bmp_entry(im))
+    out = struct.pack("<HHH", 0, 1, len(imgs))
+    offset = 6 + 16 * len(imgs)
+    for im, data in zip(imgs, parts):
+        out += struct.pack("<BBBBHHII", im.width % 256, im.height % 256, 0, 0, 1, 32, len(data), offset)
+        offset += len(data)
+    path.write_bytes(out + b"".join(parts))
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     for name, color in ICONS.items():
         p = OUT / f"{name}.ico"
-        imgs = [draw(color, n) for n in SIZES]
-        imgs[-1].save(p, sizes=[(n, n) for n in SIZES], append_images=imgs[:-1])
+        save_ico(p, [draw(color, n) for n in SIZES])
         print(p)
     draw(ICONS["app"], 128).save(WINDOW_ICON)
     print(WINDOW_ICON)
