@@ -1,0 +1,96 @@
+"""Speaker-label quality matrix: embedding model × clustering threshold × test file → DER, speakers, time, memory.
+
+python -X utf8 tools/diarize_matrix.py [--emb wespeaker-campp,wespeaker-resnet34,3dspeaker-campp]
+    [--thresholds 0.3,0.4,0.5,0.6,0.7] [--threads 4] [--out results.md]
+
+Runs target/release/examples/diarize.exe (build: cargo build --release -p diarize --example diarize) under
+guarded-run (2 GB, 300 s each) at below-normal priority on the «Вони» streams of samples/dialog/uk-mixed and uk-women
+(reference truth.rttm without «me») and on the VoxConverse files in samples/datasets/voxconverse. Scores with
+check_diarize (collar 0.25 s). Prints a Markdown table per model and the mean DER per (model, threshold); --out
+writes the same. RTTM outputs go to a temporary folder.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from check_diarize import der, read_rttm  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+EXE = ROOT / "target" / "release" / "examples" / "diarize.exe"
+GUARD = Path.home() / ".claude" / "tools" / "sandbox-run" / "guarded-run.ps1"
+MODELS = ROOT / "models" / "diarize"
+
+
+def cases() -> list[tuple[str, Path, Path, bool]]:
+    out = []
+    for name in ["uk-mixed", "uk-women"]:
+        d = ROOT / "samples" / "dialog" / name
+        out.append((name, d / "them.wav", d / "truth.rttm", True))
+    for w in sorted((ROOT / "samples" / "datasets" / "voxconverse").glob("*.wav")):
+        out.append((f"vox-{w.stem}", w, w.with_suffix(".rttm"), False))
+    return out
+
+
+def run(wav: Path, emb: str, threshold: float, threads: int, out: Path) -> tuple[float, int]:
+    cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", "2048", "-TimeSec", "300", "--",
+           str(EXE), str(wav), "--seg", str(MODELS / "segmentation.onnx"), "--emb", str(MODELS / f"{emb}.onnx"),
+           "--threshold", str(threshold), "--threads", str(threads)]
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       creationflags=subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+    if p.returncode != 0:
+        raise RuntimeError(f"{wav.name} {emb} {threshold}: exit {p.returncode}\n{p.stderr[-800:]}")
+    out.write_text(p.stdout, encoding="utf-8")
+    secs = re.search(r"in ([\d.]+) s", p.stderr)
+    mem = re.search(r"mem_peak_mb=(\d+)", p.stderr)
+    return (float(secs.group(1)) if secs else -1.0, int(mem.group(1)) if mem else -1)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--emb", default="wespeaker-campp,wespeaker-resnet34,3dspeaker-campp")
+    ap.add_argument("--thresholds", default="0.3,0.4,0.5,0.6,0.7")
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--out")
+    a = ap.parse_args()
+    if not EXE.exists():
+        print(f"{EXE} missing: cargo build --release -p diarize --example diarize", file=sys.stderr)
+        return 1
+    embs = [e for e in a.emb.split(",") if e]
+    ths = [float(t) for t in a.thresholds.split(",")]
+    lines, mean = [], {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for emb in embs:
+            lines += [f"\n### {emb}\n", "| file | threshold | DER | missed | false alarm | confusion | speakers found / true | s | MB |",
+                      "|---|---|---|---|---|---|---|---|---|"]
+            for th in ths:
+                ders = []
+                for name, wav, ref_path, drop_me in cases():
+                    hyp_path = Path(tmp) / f"{name}-{emb}-{th}.rttm"
+                    secs, mb = run(wav, emb, th, a.threads, hyp_path)
+                    ref = [t for t in read_rttm(str(ref_path)) if not (drop_me and t[2] == "me")]
+                    r = der(ref, read_rttm(str(hyp_path)), 0.25)
+                    ders.append(r["der"])
+                    lines.append(f"| {name} | {th} | {r['der']:.3f} | {r['missed']:.3f} | {r['false_alarm']:.3f} | "
+                                 f"{r['confusion']:.3f} | {r['speakers_hyp']} / {r['speakers_ref']} | {secs:.1f} | {mb} |")
+                    print(lines[-1], flush=True)
+                mean[(emb, th)] = sum(ders) / len(ders)
+    lines += ["\n### Mean DER over all files\n", "| model | " + " | ".join(str(t) for t in ths) + " |",
+              "|---|" + "---|" * len(ths)]
+    for emb in embs:
+        lines.append(f"| {emb} | " + " | ".join(f"{mean[(emb, t)]:.3f}" for t in ths) + " |")
+    best = min(mean, key=mean.get)
+    lines.append(f"\nBest: {best[0]} at threshold {best[1]} (mean DER {mean[best]:.3f})")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if a.out:
+        Path(a.out).write_text(text, encoding="utf-8", newline="\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
