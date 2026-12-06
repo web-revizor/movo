@@ -1,12 +1,12 @@
 //! Offline clean pass: `movo --record <dir> [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx]
-//! [--emb f.onnx] [--threshold 0.5] [--lang uk] [--beam 4] [--threads 4] [--engine file|live]` runs the pass of a
+//! [--emb f.onnx] [--threshold 0.5] [--lang uk] [--beam 4] [--threads 4]` runs the pass of a
 //! finished recording on a folder holding `me.wav` / `them.wav` (meta.json is made when missing) and writes
 //! `record.md` there. Speaker models default to `segmentation.onnx` / `embedding.onnx` beside the speech model.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use engine::{Models, Options, Pipeline};
+use engine::Models;
 
 use crate::settings::Settings;
 
@@ -21,7 +21,6 @@ struct RecordArgs {
     lang: String,
     beam: usize,
     threads: usize,
-    live: bool,
 }
 
 fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<RecordArgs, String> {
@@ -33,11 +32,10 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<RecordArgs, String
         model: s.model_path(dir, &exe_dir),
         seg: None,
         emb: None,
-        threshold: 0.5,
+        threshold: 0.6,
         lang: s.lang.clone(),
         beam: s.beam,
         threads: s.threads,
-        live: false,
     };
     let mut it = args.iter();
     while let Some(x) = it.next() {
@@ -59,18 +57,11 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<RecordArgs, String
             "--lang" => a.lang = val("--lang")?,
             "--beam" => a.beam = val("--beam")?.parse().map_err(|e| format!("--beam: {e}"))?,
             "--threads" => a.threads = val("--threads")?.parse().map_err(|e| format!("--threads: {e}"))?,
-            "--engine" => {
-                a.live = match val("--engine")?.as_str() {
-                    "file" => false,
-                    "live" => true,
-                    o => return Err(format!("--engine must be file or live, not {o}")),
-                }
-            }
             o => return Err(format!("unknown option {o}")),
         }
     }
     if a.dir.as_os_str().is_empty() {
-        return Err("usage: movo --record <dir> [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.5] [--lang uk] [--beam 4] [--threads 4] [--engine file|live]".into());
+        return Err("usage: movo --record <dir> [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.5] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }
@@ -85,23 +76,6 @@ struct FileMode<'a> {
 impl records::Recognize for FileMode<'_> {
     fn text(&self, piece: &[f32]) -> Option<String> {
         Some(engine::file::recognize(self.m, piece, &self.langs, self.beam))
-    }
-}
-
-/// The live pipeline fed each piece as fast as it takes it.
-struct LiveMode<'a> {
-    m: &'a Models,
-    langs: Vec<&'a str>,
-    beam: usize,
-}
-
-impl records::Recognize for LiveMode<'_> {
-    fn text(&self, piece: &[f32]) -> Option<String> {
-        let mut p = Pipeline::new(self.m, 16000, &self.langs, Options { beam: self.beam, wall_clock: false }).ok()?;
-        for block in piece.chunks(320) {
-            p.push(block, None);
-        }
-        Some(p.finish(None))
     }
 }
 
@@ -143,10 +117,9 @@ pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };
     let langs: Vec<&str> = a.lang.split(',').map(str::trim).filter(|l| !l.is_empty()).collect();
-    let (file, live) = (FileMode { m: &m, langs: langs.clone(), beam: a.beam }, LiveMode { m: &m, langs, beam: a.beam });
-    let r: &dyn records::Recognize = if a.live { &live } else { &file };
+    let r = FileMode { m: &m, langs, beam: a.beam };
     let t1 = Instant::now();
-    records::run(&mut rec, r, voices.as_ref().map(|v| v as &dyn records::Speakers), &o)?;
+    records::run(&mut rec, &r, voices.as_ref().map(|v| v as &dyn records::Speakers), &o)?;
     println!("pass: {:.2} s for {audio_s:.1} s audio", t1.elapsed().as_secs_f64());
     println!("{}", a.dir.join("record.md").display());
     Ok(())
