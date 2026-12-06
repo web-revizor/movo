@@ -473,10 +473,10 @@ fn record_asked(c: &mut Controller<Live>, ev: Event) {
             }
         }
         Event::RecordRename(key, speaker, name) => {
-            if let Some(mut r) = records_ui::find(&root, &key) {
-                if let Err(e) = records::rename(&mut r, &speaker, &name) {
-                    c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
-                }
+            if let Some(mut r) = records_ui::find(&root, &key)
+                && let Err(e) = records::rename(&mut r, &speaker, &name)
+            {
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
             }
             refresh_records(c);
         }

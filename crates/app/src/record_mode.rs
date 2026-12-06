@@ -156,7 +156,7 @@ impl Blocks {
             return vec![];
         }
         self.left -= want as u64;
-        b.chunks_exact(2).map(|x| f32::from(i16::from_le_bytes([x[0], x[1]])) / 32768.0).collect()
+        b.as_chunks::<2>().0.iter().map(|x| f32::from(i16::from_le_bytes(*x)) / 32768.0).collect()
     }
 }
 
