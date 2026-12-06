@@ -50,6 +50,8 @@ enum Event {
     RecordCopy(String),
     RecordSave(String),
     RecordDelete(String),
+    /// (record key, speaker key, name)
+    RecordRename(String, String, String),
 }
 
 /// The tray menu's lines, by the id their choice reports.
@@ -58,6 +60,8 @@ const NEW_BUTTON: usize = 1;
 const QUIT: usize = 2;
 const UPDATE: usize = 3;
 const RECORD: usize = 4;
+/// a click on «Запис готовий»: not a menu line
+const OPEN_RECORD: usize = 5;
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -376,7 +380,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         })
     };
     let (open, copy, save, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordSave, &tx), ask(Event::RecordDelete, &tx));
-    let toggle = tx.clone();
+    let (toggle, rename) = (tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -406,6 +410,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_copy: copy,
             record_save: save,
             record_delete: delete,
+            record_rename: Box::new(move |key, speaker, name| {
+                let _ = rename.send(Event::RecordRename(key, speaker, name));
+            }),
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
@@ -442,11 +449,21 @@ fn record_asked(c: &mut Controller<Live>, ev: Event) {
         }
         Event::RecordCopy(key) => {
             if let Some(r) = records_ui::find(&root, &key) {
-                let (title, lines, _) = records::text(&r);
-                if let Err(e) = input::paste::put(&[input::paste::text_item(&records::to_text(&title, &lines))], false) {
-                    c.parts.tray.notice(tr("Не вдалося скопіювати"), &e);
+                let r = input::paste::put(&[input::paste::text_item(&records::render(&r, true))], false);
+                if let Err(e) = &r {
+                    c.parts.tray.notice(tr("Не вдалося скопіювати"), e);
+                }
+                let ok = r.is_ok();
+                pill::on_ui(move || settings_window::record_copied(ok));
+            }
+        }
+        Event::RecordRename(key, speaker, name) => {
+            if let Some(mut r) = records_ui::find(&root, &key) {
+                if let Err(e) = records::rename(&mut r, &speaker, &name) {
+                    c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
                 }
             }
+            refresh_records(c);
         }
         Event::RecordSave(key) => {
             let plain = c.parts.s.records_format == "txt";
@@ -454,8 +471,9 @@ fn record_asked(c: &mut Controller<Live>, ev: Event) {
                 let Some(r) = records_ui::find(&root, &key) else { return };
                 let Some(path) = settings_window::save_dialog(&records_ui::file_name(&r, plain), plain) else { return };
                 let as_text = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"));
-                if let Err(e) = records::export(&r, &path, as_text) {
-                    win::error_box(&trf("Не вдалося зберегти: {}", &[&e]));
+                match records::export(&r, &path, as_text) {
+                    Ok(()) => settings_window::record_saved(),
+                    Err(e) => win::error_box(&trf("Не вдалося зберегти: {}", &[&e])),
                 }
             });
         }
@@ -524,6 +542,9 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut ready: Option<updates::Ready> = None;
     // set while listening for a new button: stops it
     let mut learning: Option<Arc<AtomicBool>> = None;
+    let mut page_at = Instant::now();
+    // the record the last «Запис готовий» was about
+    let mut done: Option<String> = None;
     for ev in rx {
         match ev {
             Event::Input(i, t) => {
@@ -535,6 +556,13 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::Done(o) => c.done(o),
             Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
             Event::Menu(RECORD) => record_menu(c),
+            Event::Menu(OPEN_RECORD) => {
+                if let Some(key) = done.clone() {
+                    open_settings(c, rv, cmd, &tx, false);
+                    pill::on_ui(settings_window::show_records);
+                    let _ = tx.send(Event::RecordOpen(key));
+                }
+            }
             Event::RecordStop => {
                 if c.parts.records.phase() == Phase::Recording {
                     record_menu(c);
@@ -544,9 +572,17 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if let (Some(p), Some(now)) = (c.parts.pill.as_ref().filter(|_| c.parts.s.overlay), c.parts.records.conversation()) {
                     p.conversation(now);
                 }
+                // the list's row and an open page follow the draft, rewritten on disk as often
+                if page_at.elapsed() >= records::DRAFT_EVERY {
+                    page_at = Instant::now();
+                    refresh_records(c);
+                }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(_) | Event::RecordDelete(_)) => record_asked(c, ev),
-            Event::RecordDone(dir, r) => record_done(c, &dir, r),
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(_) | Event::RecordDelete(_) | Event::RecordRename(..)) => record_asked(c, ev),
+            Event::RecordDone(dir, r) => {
+                done = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+                record_done(c, &dir, r);
+            }
             Event::Menu(UPDATE) => {
                 // never in the middle of a recording; the line stays for later
                 if let Some(r) = &ready
@@ -671,7 +707,7 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: Result<String, String>) 
     }
     refresh_records(c);
     match r {
-        Ok(title) => c.parts.tray.notice(tr("Запис готовий"), &title),
+        Ok(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
         Err(e) => c.parts.tray.notice(tr("Запис не вдався"), &e),
     }
 }

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use records::{Record, State, Who};
-use settings_window::{RecordView, Row, RowState, TextLine};
+use settings_window::{RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
 /// The record's key: its folder name.
@@ -47,19 +47,34 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
             State::Done => String::new(),
         },
         busy: r.unfinished(),
+        speakers: {
+            let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
+            heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
+            heard.dedup();
+            heard
+                .into_iter()
+                .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
+                .collect()
+        },
         lines: lines
             .iter()
             .map(|l| TextLine {
                 time: records::clock(l.start),
-                who: records::who(l.who),
-                color: match l.who {
-                    Who::Me => 0,
-                    Who::Speaker(n) => n as i32,
-                    Who::Them => -1,
-                },
+                who: records::speaker_name(&r.meta, l.who),
+                color: color(l.who),
+                speaker: records::speaker_key(l.who),
                 text: l.text.clone(),
             })
             .collect(),
+    }
+}
+
+/// 0 the user, n speaker n, -1 the other side heard as one voice.
+fn color(w: Who) -> i32 {
+    match w {
+        Who::Me => 0,
+        Who::Speaker(n) => n as i32,
+        Who::Them => -1,
     }
 }
 
@@ -123,6 +138,27 @@ mod tests {
         let busy = page(&record(&d, State::Processing, None), records::today());
         assert!(busy.busy && !busy.note.is_empty(), "a record in work: no Видалити, a note above the draft");
         assert!(page(&record(&d, State::Failed, None), records::today()).note.contains("аудіо"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn page_lists_the_speakers_with_the_names_given() {
+        let d = root("names");
+        let mut r = record(&d, State::Done, None);
+        let lines = vec![
+            records::Line { start: 1.0, who: Who::Speaker(2), text: "a".into() },
+            records::Line { start: 2.0, who: Who::Me, text: "b".into() },
+            records::Line { start: 3.0, who: Who::Speaker(1), text: "c".into() },
+            records::Line { start: 4.0, who: Who::Speaker(2), text: "d".into() },
+        ];
+        std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
+        records::rename(&mut r, "speaker:2", "Олена").unwrap();
+        let p = page(&r, records::today());
+        let chips: Vec<_> = p.speakers.iter().map(|s| (s.key.as_str(), s.name.as_str(), s.color)).collect();
+        assert_eq!(chips, [("me", "Я", 0), ("speaker:1", "Мовець 1", 1), ("speaker:2", "Олена", 2)], "each once, in a fixed order");
+        let who: Vec<_> = p.lines.iter().map(|l| (l.who.as_str(), l.speaker.as_str())).collect();
+        assert_eq!(who[0], ("Олена", "speaker:2"));
+        assert_eq!(who[1], ("Я", "me"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -318,3 +318,18 @@ msgstr "Could not copy"
 
 msgid "Чистовий текст готується; поки показано чернетку."
 msgstr "The final text is being prepared; the draft is shown for now."
+
+msgid "{} почав дзвінок"
+msgstr "{} started a call"
+
+msgid "Записати розмову?"
+msgstr "Record the conversation?"
+
+msgid "Не зараз"
+msgstr "Not now"
+
+msgid "Записати"
+msgstr "Record"
+
+msgid "Не вдалося перейменувати"
+msgstr "Could not rename"

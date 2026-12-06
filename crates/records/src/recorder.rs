@@ -39,7 +39,7 @@ pub struct Recorder {
 }
 
 const TICK: Duration = Duration::from_millis(100);
-const DRAFT_EVERY: Duration = Duration::from_secs(5);
+pub const DRAFT_EVERY: Duration = Duration::from_secs(5);
 
 /// One stream until stop: packets to the track, silence by the clock while none come or after the device is gone.
 fn run_stream(s: Stream, wav: PathBuf, clock: Clock, sh: Arc<Shared>, me: bool) -> Result<(String, f64), String> {

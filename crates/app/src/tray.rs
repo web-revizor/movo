@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_NONE, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIN_BALLOONUSERCLICK, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -55,6 +55,8 @@ struct Look {
     tip: String,
     /// title and text of a notice waiting to be shown
     notice: Option<(String, String)>,
+    /// what a click on the last notice chooses
+    click: Option<usize>,
 }
 
 struct State {
@@ -78,7 +80,7 @@ pub struct Tray {
 impl Tray {
     /// `items` is asked for the menu each time it opens; `choice` gets the chosen line's id (on the tray thread).
     pub fn start(icon: Icon, tip: &str, items: Items, choice: Choice) -> Result<Tray, String> {
-        let look = Arc::new(Mutex::new(Look { icon, tip: tip.into(), notice: None }));
+        let look = Arc::new(Mutex::new(Look { icon, tip: tip.into(), notice: None, click: None }));
         let l = look.clone();
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -101,8 +103,14 @@ impl Tray {
 
     /// A pop-up notice next to the icon (Windows may hold it back, e.g. in focus assist); any thread.
     pub fn notice(&self, title: &str, text: &str) {
+        self.notice_click(title, text, None);
+    }
+
+    /// A notice whose click reports `click` like a menu line.
+    pub fn notice_click(&self, title: &str, text: &str, click: Option<usize>) {
         if let Ok(mut g) = self.look.lock() {
             g.notice = Some((title.into(), text.into()));
+            g.click = click;
         }
         // SAFETY: as in set().
         let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), NOTICE, WPARAM(0), LPARAM(0)) };
@@ -276,6 +284,13 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
             menu(hwnd);
             LRESULT(0)
         }
+        CALLBACK if lp.0 as u32 == NIN_BALLOONUSERCLICK => {
+            let click = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.look.lock().ok().and_then(|mut l| l.click.take())));
+            if let Some(i) = click {
+                choose(i);
+            }
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = wp.0 & 0xFFFF;
             if id >= 1 {
@@ -364,6 +379,21 @@ mod tests {
         assert!(until(|| *chosen.lock().unwrap() == [1]), "menu line 2 chosen: {:?}", chosen.lock().unwrap());
         drop(t);
         assert!(!shown(h), "icon removed");
+    }
+
+    #[test]
+    fn click_on_a_notice_chooses_what_it_was_shown_with() {
+        let chosen = Arc::new(Mutex::new(vec![]));
+        let c = chosen.clone();
+        let t = Tray::start(Icon::Idle, "test tip", Box::new(Vec::new), Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
+        let h = t.hwnd();
+        // set as notice_click does, without showing a notice on the user's screen
+        t.look.lock().unwrap().click = Some(7);
+        unsafe { PostMessageW(Some(h), CALLBACK, WPARAM(0), LPARAM(NIN_BALLOONUSERCLICK as isize)) }.unwrap();
+        assert!(until(|| *chosen.lock().unwrap() == [7]), "{:?}", chosen.lock().unwrap());
+        unsafe { PostMessageW(Some(h), CALLBACK, WPARAM(0), LPARAM(NIN_BALLOONUSERCLICK as isize)) }.unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(*chosen.lock().unwrap(), [7], "a notice without a click (or clicked once already) chooses nothing");
     }
 
     #[test]

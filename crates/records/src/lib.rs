@@ -11,7 +11,7 @@ mod wav;
 pub use folder::{Meta, Record, State, create, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, clock, title, to_markdown, to_text, who};
 pub use pass::{PassOptions, Recognize, Speakers, lines, run};
-pub use recorder::{Clock, Recorder, Stream};
+pub use recorder::{Clock, DRAFT_EVERY, Recorder, Stream};
 pub use track::{Draft, Track};
 pub use view::{delete, export, parse_draft, parse_markdown, rename, render, speaker_key, speaker_name, summary, text, when};
 pub use wav::{WavWriter, read, repair_header};

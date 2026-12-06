@@ -181,3 +181,9 @@ msgstr "Text (.txt)"
 
 msgid "Формат файлу"
 msgstr "File format"
+
+msgid "Скопійовано"
+msgstr "Copied"
+
+msgid "Збережено у файл"
+msgstr "Saved to file"
