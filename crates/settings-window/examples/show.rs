@@ -22,7 +22,7 @@ fn sample() -> Form {
         trigger: "mouse:x2".into(),
         trigger_label: texts::tr("Бокова кнопка миші X2 (Вперед)").into(),
         esc_cancels: true,
-        langs: vec![cap(uk).into(), cap(en).into(), cap(&texts::trf("{} й {}", &[&uk, &en])).into()],
+        langs: vec![cap(uk), cap(en), cap(&texts::trf("{} й {}", &[&uk, &en]))],
         lang: 0,
         trailing_space: true,
         paragraphs: false,
