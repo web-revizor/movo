@@ -9,6 +9,7 @@ mod autostart;
 mod calls;
 mod control;
 mod live;
+mod offers;
 mod recognizer;
 mod record_mode;
 mod recording;
