@@ -25,11 +25,23 @@ CASES = [  # (sample, --wav options)
     ("samples/tg-2026-12-03.wav", {"gain": "on"}),
     ("samples/tg-crop-12-32-48k.wav", {"gain": "off"}),  # microphone rate: goes through the resampler
     ("samples/tg-2026-12-03.wav", {"gain": "on", "paragraphs": "on"}),  # a long text gets a paragraph break
+    # two languages, Ukrainian the main one; the first sentence has an English name early ("Клод") and came out as
+    # English gibberish: it must stay Ukrainian (checked by its first word's script too, not only by WER). Fed in real
+    # time with the estimated clock, as from the microphone and the same on every run.
+    ("samples/tg-2026-12-03.wav", {"gain": "on", "lang": "uk,en", "realtime": None, "clock": "estimated"}),
 ]
 
 
+def main_language_kept(opts: dict, text: str) -> bool:
+    """With "uk" first among several languages, the text starts in Cyrillic."""
+    if not opts.get("lang", "").startswith("uk,"):
+        return True
+    first = next((w for w in text.split() if any(c.isalpha() for c in w)), "")
+    return any("Ѐ" <= c <= "ӿ" for c in first)
+
+
 def key(wav: str, opts: dict) -> str:
-    return wav + "".join(f" --{k} {v}" for k, v in opts.items())
+    return wav + "".join(f" --{k}" if v is None else f" --{k} {v}" for k, v in opts.items())
 
 
 def main():
@@ -51,6 +63,9 @@ def main():
         elif k not in expected:
             failed.append(k)
             print(f"FAIL {k}: no expected text (run with --update)")
+        elif not main_language_kept(opts, text):
+            failed.append(k)
+            print(f"FAIL {k}: does not start in the main language\n  {text}")
         elif opts.get("paragraphs") == "on" and "\n" not in text:
             failed.append(k)
             print(f"FAIL {k}: no line or paragraph break in\n  {text}")

@@ -46,7 +46,7 @@ def run(wav: Path, opts: dict, exe: Path = EXE) -> tuple[str, str]:
     if model := model_from_settings():
         args += ["--model", model]
     for k, v in opts.items():
-        args += [f"--{k}", v]
+        args += [f"--{k}"] if v is None else [f"--{k}", v]  # None: a switch without a value
     cmd = ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", "2048", "-TimeSec", "120", "--", *args]
     out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
     lines = out.stdout.splitlines()
