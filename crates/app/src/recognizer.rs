@@ -34,13 +34,13 @@ pub struct Recognizer {
 impl Recognizer {
     /// Loads the model (blocks until done); fails if it cannot be read or does not know one of `langs`.
     pub fn start(model: &Path, threads: usize, langs: &[&str], on_text: OnText, on_done: OnDone) -> Result<Recognizer, String> {
-        let bytes = std::fs::read(model).map_err(|e| format!("Не вдалося прочитати модель {}: {e}", model.display()))?;
-        let m = Models::load(&bytes, threads).map_err(|e| format!("Модель {} не підходить: {e}", model.display()))?;
+        let bytes = std::fs::read(model).map_err(|e| texts::trf("Не вдалося прочитати модель {}: {}", &[&model.display(), &e]))?;
+        let m = Models::load(&bytes, threads).map_err(|e| texts::trf("Модель {} не підходить: {}", &[&model.display(), &e]))?;
         drop(bytes);
         let known = m.langs();
         let model_langs = known.clone();
         if let Some(l) = langs.iter().find(|l| !known.iter().any(|k| k == *l)) {
-            return Err(format!("Модель не знає мови «{l}»; є: {}", known.join(", ")));
+            return Err(texts::trf("Модель не знає мови «{}»; є: {}", &[&l, &known.join(", ")]));
         }
         let (jobs, rx) = channel::<Job>();
         std::thread::Builder::new()
@@ -67,7 +67,7 @@ impl Recognizer {
 
 fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) -> Outcome {
     if job.rate == 0 {
-        return Outcome::Failed("Мікрофон не дав звуку".into());
+        return Outcome::Failed(texts::tr("Мікрофон не дав звуку").into());
     }
     let langs: Vec<&str> = job.langs.iter().map(String::as_str).collect();
     let mut p = match Pipeline::new(m, job.rate, &langs, Options { beam: job.beam, wall_clock: true }) {

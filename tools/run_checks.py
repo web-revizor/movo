@@ -47,6 +47,8 @@ FULL = [
     ("pill icons at 100-200 % scale", guarded(1024, 120, *py(ROOT / "tools" / "check_icons.py"))),
     ("settings window (show --check)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
                                                "--check", SNAPSHOTS)),
+    ("settings window in English (show --check --lang en)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+                                                                  "--check", SNAPSHOTS, "--lang", "en")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
     ("portable build", low(*py(ROOT / "tools" / "make_portable.py"))),

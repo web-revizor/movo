@@ -2,6 +2,7 @@
 //! effects (microphone, recognition, paste, what the user sees) go through `Parts`, so the rules are checked with fakes.
 
 use input::{Action, Input, Step};
+use texts::{tr, trf};
 
 /// How a recording's recognition ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,8 +54,13 @@ pub struct Controller<P: Parts> {
     phase: Phase,
 }
 
-pub const NOTHING_HEARD: &str = "Нічого не почуто";
-pub const MIC_LOST: &str = "Мікрофон перестав працювати";
+pub fn nothing_heard() -> String {
+    tr("Нічого не почуто").into()
+}
+
+pub fn mic_lost() -> String {
+    tr("Мікрофон перестав працювати").into()
+}
 
 impl<P: Parts> Controller<P> {
     pub fn new(parts: P, rules: Rules) -> Controller<P> {
@@ -118,12 +124,12 @@ impl<P: Parts> Controller<P> {
                     Outcome::Text(t) => {
                         let t = t.trim();
                         if spoken < self.rules.min_seconds || t.is_empty() {
-                            Show::Failure(NOTHING_HEARD.into())
+                            Show::Failure(nothing_heard())
                         } else {
                             let text = if self.rules.trailing_space { format!("{t} ") } else { t.to_string() };
                             match self.parts.paste(&text) {
                                 Ok(()) => Show::Success,
-                                Err(e) => Show::Failure(format!("Не вдалося вставити текст: {e}")),
+                                Err(e) => Show::Failure(trf("Не вдалося вставити текст: {}", &[&e])),
                             }
                         }
                     }
@@ -138,9 +144,9 @@ impl<P: Parts> Controller<P> {
 
 fn failure(o: &Outcome) -> String {
     match o {
-        Outcome::Lost(_) => MIC_LOST.into(),
+        Outcome::Lost(_) => mic_lost(),
         Outcome::Failed(e) => e.clone(),
-        Outcome::Text(_) | Outcome::Cancelled => NOTHING_HEARD.into(),
+        Outcome::Text(_) | Outcome::Cancelled => nothing_heard(),
     }
 }
 
@@ -222,7 +228,7 @@ mod tests {
         c.input(Input::Press, 0.0);
         c.input(Input::Release, 0.5);
         c.done(Outcome::Text("  ".into()));
-        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(NOTHING_HEARD.into())));
+        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(nothing_heard())));
         let mut c = Controller::new(Fake::default(), Rules { click_seconds: 0.1, min_seconds: 0.3, trailing_space: false });
         c.input(Input::Press, 0.0);
         c.input(Input::Release, 0.2);
@@ -235,7 +241,7 @@ mod tests {
         let mut c = ctl();
         c.input(Input::Press, 0.0);
         c.done(Outcome::Lost("device gone".into()));
-        assert_eq!(c.parts.log, ["start", "Recording", "stop cancel", &format!("{:?}", Show::Failure(MIC_LOST.into()))]);
+        assert_eq!(c.parts.log, ["start", "Recording", "stop cancel", &format!("{:?}", Show::Failure(mic_lost()))]);
         c.input(Input::Release, 2.0); // the held trigger let go: nothing
         assert_eq!(c.parts.log.len(), 4);
         c.input(Input::Press, 3.0);

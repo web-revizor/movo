@@ -18,6 +18,7 @@ mod win;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    texts::set(texts::windows());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exe = match std::env::current_exe() {
         Ok(e) => e,
@@ -41,7 +42,7 @@ fn main() -> ExitCode {
             };
         }
         None => live::run(&exe, &path),
-        Some(o) => Err(format!("Невідомий параметр {o}")),
+        Some(o) => Err(texts::trf("Невідомий параметр {}", &[&o])),
     };
     match r {
         Ok(()) => ExitCode::SUCCESS,

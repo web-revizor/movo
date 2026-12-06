@@ -2120,6 +2120,7 @@ dependencies = [
 name = "input"
 version = "0.1.0"
 dependencies = [
+ "texts",
  "windows",
 ]
 
@@ -3208,6 +3209,7 @@ dependencies = [
  "raw-window-handle",
  "slint",
  "slint-build",
+ "texts",
  "windows",
 ]
 
@@ -3832,6 +3834,7 @@ version = "0.1.0"
 dependencies = [
  "slint",
  "slint-build",
+ "texts",
 ]
 
 [[package]]
@@ -4299,6 +4302,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f18aa187839b2bdb1ad2fa35ead8c4c2976b64e4363c386d45ac0f7ee85c9233"
 
 [[package]]
+name = "texts"
+version = "0.1.0"
+dependencies = [
+ "windows",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4424,6 +4434,7 @@ dependencies = [
  "pill",
  "serde_json",
  "settings-window",
+ "texts",
  "windows",
 ]
 

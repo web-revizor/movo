@@ -4,6 +4,7 @@
 //! cargo run --release -p settings-window --example show -- --check <folder>
 //!   goes through every section, learning and Зберегти by itself, reports PASS / FAIL lines and saves each state as
 //!   <name>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
+//! --lang en   the window in English (pictures named <name>-en)
 #![windows_subsystem = "console"]
 
 use std::cell::RefCell;
@@ -11,7 +12,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use settings_window::{Form, Hooks};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 
 fn sample() -> Form {
@@ -36,12 +37,17 @@ fn sample() -> Form {
         autostart: true,
         screen_w: 1920.0,
         screen_h: 1040.0,
+        ui_lang: 0,
     }
 }
 
 fn main() {
     let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
     let quiet = check.is_some();
+    let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
+    texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
+    let title = |en: bool| if en { "Dictation settings" } else { "Налаштування диктування" };
+    let suffix = if english { "-en" } else { "" };
     // the check never takes the focus from whoever uses the computer: off screen, not activated
     slint::BackendSelector::new()
         .renderer_name("software".into())
@@ -90,7 +96,7 @@ fn main() {
             let mut b = w.to_le_bytes().to_vec();
             b.extend(h.to_le_bytes());
             b.extend(px);
-            let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
+            let _ = std::fs::write(dir.join(format!("{name}{suffix}.rgba")), b);
         }
     };
     let fails = Rc::new(RefCell::new(Vec::<String>::new()));
@@ -158,9 +164,17 @@ fn main() {
             }
             11 => {
                 ok(w(|ui| ui.get_learning()) == Some(true), "opened for a new button: learning starts by itself");
-                settings_window::close();
+                ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(english).into())), "the window's texts are in the chosen language");
+                // the language changed while the window is open
+                texts::set(if english { texts::Lang::Uk } else { texts::Lang::En });
+                settings_window::language_changed(vec!["L".into()], vec!["D".into()]);
             }
             12 => {
+                ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(!english).into())), "a new language shows at once in the open window");
+                ok(w(|ui| ui.get_langs().row_count() == 1 && ui.get_devices().row_data(0).is_some_and(|d| d == "D")) == Some(true), "and its lists are made again");
+                settings_window::close();
+            }
+            13 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

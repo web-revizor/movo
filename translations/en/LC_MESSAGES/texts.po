@@ -1,0 +1,168 @@
+# English for the program's texts outside the settings window (tray, messages, the pill, button names).
+# msgid: the Ukrainian text as written in the code; {} marks a value put in by the program.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+# tray
+msgid "Налаштування…"
+msgstr "Settings…"
+
+msgid "Змінити кнопку…"
+msgstr "Change button…"
+
+msgid "Вийти"
+msgstr "Quit"
+
+msgid "Диктування: утримуй {}"
+msgstr "Dictation: hold {}"
+
+msgid "Диктування"
+msgstr "Dictation"
+
+msgid "Диктування: запис"
+msgstr "Dictation: recording"
+
+msgid "Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти."
+msgstr "Dictation is already running (icon in the tray). Close it first: right click → Quit."
+
+# messages
+msgid "Нічого не почуто"
+msgstr "Nothing heard"
+
+msgid "Мікрофон перестав працювати"
+msgstr "The microphone stopped working"
+
+msgid "Мікрофон не відкрився: {}"
+msgstr "Microphone did not open: {}"
+
+msgid "Мікрофон не дав звуку"
+msgstr "The microphone gave no sound"
+
+msgid "Не вдалося вставити текст: {}"
+msgstr "Could not paste the text: {}"
+
+msgid "Кнопка «{}»: {}"
+msgstr "Button “{}”: {}"
+
+msgid "Не вдалося зберегти налаштування: {}"
+msgstr "Could not save the settings: {}"
+
+msgid "Невідомий параметр {}"
+msgstr "Unknown option {}"
+
+msgid "Не вдалося прочитати модель {}: {}"
+msgstr "Could not read the model {}: {}"
+
+msgid "Модель {} не підходить: {}"
+msgstr "The model {} does not fit: {}"
+
+msgid "Модель не знає мови «{}»; є: {}"
+msgstr "The model does not know the language “{}”; it has: {}"
+
+msgid "Не вдалося прочитати налаштування ({}); взято типові."
+msgstr "Could not read the settings ({}); using the defaults."
+
+msgid "Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч."
+msgstr "The settings file is damaged; using the defaults, the old file is kept next to it."
+
+msgid "Налаштування «{}»: значення {} не підходить, взято типове."
+msgstr "Setting “{}”: the value {} does not fit, using the default."
+
+msgid "Налаштування: {}"
+msgstr "Settings: {}"
+
+# learning a new button
+msgid "Натисніть кнопку миші чи клавішу, якою хочете диктувати."
+msgstr "Press the mouse button or key you want to dictate with."
+
+msgid "Натисніть ще раз, щоб підтвердити."
+msgstr "Press it again to confirm."
+
+msgid "{} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)"
+msgstr "{} buttons at once — take one (Ctrl, Alt, Shift or Win may go with it)"
+
+msgid "{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win"
+msgstr "{} is needed for typing — take another one or add Ctrl, Alt or Win"
+
+# settings lists
+msgid "Як у Windows"
+msgstr "As in Windows"
+
+msgid "українська"
+msgstr "Ukrainian"
+
+msgid "англійська"
+msgstr "English"
+
+msgid "російська"
+msgstr "Russian"
+
+msgid "польська"
+msgstr "Polish"
+
+msgid "німецька"
+msgstr "German"
+
+msgid "{} й {}"
+msgstr "{} and {}"
+
+# button names
+msgid "Середня кнопка миші"
+msgstr "Middle mouse button"
+
+msgid "Бокова кнопка миші X1 (Назад)"
+msgstr "Side mouse button X1 (Back)"
+
+msgid "Бокова кнопка миші X2 (Вперед)"
+msgstr "Side mouse button X2 (Forward)"
+
+msgid "Вимкнути звук"
+msgstr "Mute"
+
+msgid "Тихіше"
+msgstr "Volume down"
+
+msgid "Гучніше"
+msgstr "Volume up"
+
+msgid "Наступний трек"
+msgstr "Next track"
+
+msgid "Попередній трек"
+msgstr "Previous track"
+
+msgid "Відтворення / пауза"
+msgstr "Play / pause"
+
+msgid "Назад у браузері"
+msgstr "Browser back"
+
+msgid "Вперед у браузері"
+msgstr "Browser forward"
+
+msgid "Пробіл"
+msgstr "Space"
+
+msgid "клавіша 0x{}"
+msgstr "key 0x{}"
+
+# the pill
+msgid "Слухаю…"
+msgstr "Listening…"
+
+msgid "Так виглядатиме текст, який ви диктуєте,"
+msgstr "This is how the text you dictate will look"
+
+msgid "поки ви говорите"
+msgstr "while you speak"
+
+msgid "Розпізнаю…"
+msgstr "Recognizing…"
+
+msgid "Готово"
+msgstr "Done"
+
+msgid "Скасовано"
+msgstr "Cancelled"

@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+texts = { path = "../texts" }
 engine = { path = "../engine" }
 input = { path = "../input" }
 audio = { path = "../audio" }

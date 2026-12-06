@@ -42,13 +42,22 @@ pub const SPIN_S: f64 = 0.9;
 pub const BARS: usize = 16;
 pub const LEVEL_DB: (f32, f32) = (-58.0, -18.0);
 
-pub const LISTENING: &str = "Слухаю…";
-/// What the pill shows while the settings window previews it.
-pub const PREVIEW_SURE: &str = "Так виглядатиме текст, який ви диктуєте,";
-pub const PREVIEW_DRAFT: &str = "поки ви говорите";
-pub const PROCESSING: &str = "Розпізнаю…";
-pub const DONE: &str = "Готово";
-pub const CANCELLED: &str = "Скасовано";
+pub fn listening() -> &'static str {
+    texts::tr("Слухаю…")
+}
+/// What the pill shows while the settings window previews it: (sure, draft).
+pub fn preview_text() -> (&'static str, &'static str) {
+    (texts::tr("Так виглядатиме текст, який ви диктуєте,"), texts::tr("поки ви говорите"))
+}
+pub fn processing() -> &'static str {
+    texts::tr("Розпізнаю…")
+}
+pub fn done() -> &'static str {
+    texts::tr("Готово")
+}
+pub fn cancelled() -> &'static str {
+    texts::tr("Скасовано")
+}
 
 /// How strongly the tint covers the acrylic for a background `transparency` (0 opaque, 0.5 the palette's `usual`,
 /// 1 the bare blur): linear on each half.
@@ -243,11 +252,11 @@ impl Scene {
     }
 
     pub fn recording(&mut self, now: f64) {
-        self.enter(Mode::Recording, LISTENING, RED, now);
+        self.enter(Mode::Recording, listening(), RED, now);
     }
 
     pub fn processing(&mut self, now: f64) {
-        self.enter(Mode::Processing, PROCESSING, AMBER, now);
+        self.enter(Mode::Processing, processing(), AMBER, now);
     }
 
     /// A result shown for a moment, then the pill slides away.
@@ -520,7 +529,7 @@ mod tests {
         let f = frame(&mut s, 1.0);
         assert_eq!((f.alpha, f.dy), (1.0, 0.0));
         assert!(f.buttons);
-        assert_eq!(f.state_text, LISTENING);
+        assert_eq!(f.state_text, listening());
         s.from_top = true;
         s.hide(2.0);
         assert!(frame(&mut s, 2.0 + SLIDE_S / 2.0).dy < 0.0, "a pill at the top slides up");
@@ -534,7 +543,7 @@ mod tests {
         s.processing(2.0);
         let f = frame(&mut s, 2.1);
         assert!(matches!(f.mark, Mark::Spinner { .. }) && !f.buttons);
-        s.flash(Flash::Success, DONE, 3.0);
+        s.flash(Flash::Success, done(), 3.0);
         assert!(matches!(frame(&mut s, 3.0 + MARK_S).mark, Mark::Sign { .. }));
         assert!(frame(&mut s, 3.0 + SUCCESS_HOLD_S - 0.01).alpha == 1.0, "held");
         frame(&mut s, 3.0 + SUCCESS_HOLD_S); // starts leaving
@@ -556,13 +565,13 @@ mod tests {
     #[test]
     fn recording_while_leaving_comes_back() {
         let mut s = scene();
-        s.flash(Flash::Success, DONE, 0.0);
+        s.flash(Flash::Success, done(), 0.0);
         frame(&mut s, 0.5);
         frame(&mut s, SUCCESS_HOLD_S + 0.05); // leaving
         assert!(s.is_away());
         s.recording(SUCCESS_HOLD_S + 0.1);
         let f = frame(&mut s, SUCCESS_HOLD_S + 0.1 + SLIDE_S + 0.01);
-        assert!(f.visible && f.alpha == 1.0 && f.state_text == LISTENING);
+        assert!(f.visible && f.alpha == 1.0 && f.state_text == listening());
         assert!(f.words.is_empty() && f.timer == "0:00");
     }
 
@@ -606,7 +615,7 @@ mod tests {
         let mut s = scene();
         s.recording(0.0);
         s.text("старий текст", "", 0.0);
-        s.flash(Flash::Success, DONE, 1.0);
+        s.flash(Flash::Success, done(), 1.0);
         frame(&mut s, 1.0 + SUCCESS_HOLD_S);
         frame(&mut s, 1.0 + SUCCESS_HOLD_S + SLIDE_S + 0.01);
         assert_eq!(s.mode, Mode::Hidden);
@@ -619,7 +628,7 @@ mod tests {
         let mut s = scene();
         s.recording(0.0);
         s.text("", "може", 0.0);
-        s.flash(Flash::Success, DONE, 1.0);
+        s.flash(Flash::Success, done(), 1.0);
         assert_eq!(frame(&mut s, 1.0 + WORD_FADE_S).words[0].paint.rgb, DARK.text);
     }
 

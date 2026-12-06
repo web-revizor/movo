@@ -2,20 +2,23 @@
 
 use input::Trigger;
 use settings_window::Form;
+use texts::{tr, trf};
 
-use crate::settings::{MARGIN_MAX, POSITIONS, SIZE_MAX, SIZE_MIN, Settings, THEMES};
+use crate::settings::{MARGIN_MAX, POSITIONS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
 const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
-pub const DEFAULT_DEVICE: &str = "Як у Windows";
+pub fn default_device() -> String {
+    tr("Як у Windows").into()
+}
 
 fn lang_name(code: &str) -> String {
     match code {
-        "uk" => "українська".into(),
-        "en" => "англійська".into(),
-        "ru" => "російська".into(),
-        "pl" => "польська".into(),
-        "de" => "німецька".into(),
+        "uk" => tr("українська").into(),
+        "en" => tr("англійська").into(),
+        "ru" => tr("російська").into(),
+        "pl" => tr("польська").into(),
+        "de" => tr("німецька").into(),
         other => other.into(),
     }
 }
@@ -26,7 +29,7 @@ fn langs_label(codes: &[String]) -> String {
     let s = match names.as_slice() {
         [] => String::new(),
         [one] => one.clone(),
-        [rest @ .., last] => format!("{} й {last}", rest.join(", ")),
+        [rest @ .., last] => trf("{} й {}", &[&rest.join(", "), last]),
     };
     let mut c = s.chars();
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
@@ -74,7 +77,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         lang,
         trailing_space: s.trailing_space,
         auto_gain: s.auto_gain,
-        devices: devs.iter().map(|d| d.clone().unwrap_or_else(|| DEFAULT_DEVICE.into())).collect(),
+        devices: devs.iter().map(|d| d.clone().unwrap_or_else(default_device)).collect(),
         device,
         mic_only: s.mic_only_recording,
         beep: s.beep,
@@ -84,6 +87,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         size: s.overlay_size,
         margin: s.overlay_margin,
         transparency: s.overlay_transparency,
+        ui_lang: UI_LANGUAGES.iter().position(|l| *l == s.ui_language).unwrap_or(0),
         autostart,
         // the caller fills in the screen the pill shows on
         screen_w: 0.0,
@@ -125,6 +129,9 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.overlay_size = f.size.clamp(SIZE_MIN, SIZE_MAX);
     s.overlay_margin = f.margin.min(MARGIN_MAX);
     s.overlay_transparency = f.transparency.min(100);
+    if let Some(l) = UI_LANGUAGES.get(f.ui_lang) {
+        s.ui_language = l.to_string();
+    }
 }
 
 #[cfg(test)]
@@ -168,7 +175,7 @@ mod tests {
         assert_eq!(langs_label(&ch[6]), "Англійська, російська й українська");
         let (f, _) = form(&settings(|s| s.lang = "uk".into()), &model(), &[], false);
         assert_eq!(f.langs[f.lang], "Українська");
-        assert_eq!(f.devices, vec![DEFAULT_DEVICE.to_string()]);
+        assert_eq!(f.devices, vec![default_device()]);
     }
 
     #[test]
@@ -219,10 +226,12 @@ mod tests {
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin), (130, 200));
         f.transparency = 70;
+        f.ui_lang = 2;
         f.size = 500;
         f.margin = 5000;
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, 70));
+        assert_eq!(back.ui_language, "en");
     }
 
     #[test]

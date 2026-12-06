@@ -1,0 +1,108 @@
+# English for the settings window (crates/settings-window/ui/settings.slint).
+# msgid: the Ukrainian text as written in the window; {} marks a value put in by the window.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: en\n"
+
+msgid "Налаштування диктування"
+msgstr "Dictation settings"
+
+msgid "Кнопка"
+msgstr "Button"
+
+msgid "Текст"
+msgstr "Text"
+
+msgid "Мікрофон"
+msgstr "Microphone"
+
+msgid "Пігулка"
+msgstr "Pill"
+
+msgid "Система"
+msgstr "System"
+
+msgid "Кнопка диктування"
+msgstr "Dictation button"
+
+msgid "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите."
+msgstr "Press to start and again to paste the text. Or hold it while you speak."
+
+msgid "Натисніть…"
+msgstr "Press…"
+
+msgid "Не обрано"
+msgstr "Not chosen"
+
+msgid "Змінити…"
+msgstr "Change…"
+
+msgid "Скасувати"
+msgstr "Cancel"
+
+msgid "Esc скасовує запис"
+msgstr "Esc cancels the recording"
+
+msgid "Нічого не вставляється"
+msgstr "Nothing is pasted"
+
+msgid "Мова диктування"
+msgstr "Dictation language"
+
+msgid "Пробіл після тексту"
+msgstr "Space after the text"
+
+msgid "Підсилювати тихий голос"
+msgstr "Boost a quiet voice"
+
+msgid "Вмикати мікрофон лише під час запису"
+msgstr "Turn the microphone on only while recording"
+
+msgid "Перше слово може трохи обрізатися"
+msgstr "The first word may be cut a little"
+
+msgid "Звук на початку й у кінці запису"
+msgstr "Sound at the start and end of a recording"
+
+msgid "Показувати пігулку під час запису"
+msgstr "Show the pill while recording"
+
+msgid "Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані."
+msgstr "Drag the pill where it won't be in the way. While this section is open, it shows on the screen."
+
+msgid "Тема"
+msgstr "Theme"
+
+msgid "Як у Windows"
+msgstr "As in Windows"
+
+msgid "Світла"
+msgstr "Light"
+
+msgid "Темна"
+msgstr "Dark"
+
+msgid "Розмір"
+msgstr "Size"
+
+msgid "Прозорість фону"
+msgstr "Background transparency"
+
+msgid "{} пкс"
+msgstr "{} px"
+
+msgid "Мова програми"
+msgstr "App language"
+
+msgid "Запускати разом із Windows"
+msgstr "Start with Windows"
+
+msgid "Збережено"
+msgstr "Saved"
+
+msgid "Закрити"
+msgstr "Close"
+
+msgid "Зберегти"
+msgstr "Save"

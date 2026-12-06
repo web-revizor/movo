@@ -20,6 +20,7 @@ use crate::tray::{Icon, Item, Tray};
 use crate::win;
 use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
+use texts::{tr, trf};
 use settings_window::{Form, Hooks};
 
 enum Event {
@@ -40,7 +41,6 @@ fn now() -> f64 {
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
 }
 
-const MENU: [&str; 3] = ["Налаштування…", "Змінити кнопку…", "Вийти"];
 
 struct Live {
     s: Settings,
@@ -60,8 +60,8 @@ struct Live {
 
 fn tip(s: &Settings) -> String {
     match Trigger::parse(&s.trigger) {
-        Ok(t) => format!("Диктування: утримуй {}", t.describe()),
-        Err(_) => "Диктування".into(),
+        Ok(t) => trf("Диктування: утримуй {}", &[&t.describe()]),
+        Err(_) => tr("Диктування").into(),
     }
 }
 
@@ -71,7 +71,7 @@ impl Parts for Live {
             && self.mic.is_open()
             && device::default_id().is_some_and(|d| self.opened.lock().ok().and_then(|o| o.clone()).is_some_and(|o| o != d));
         let opened = if self.feed.lost() || default_moved { self.mic.reopen(true) } else { self.mic.sync(true) };
-        opened.map_err(|e| format!("Мікрофон не відкрився: {e}"))?;
+        opened.map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
         let (rate, audio) = self.feed.begin();
         self.cancel = Arc::new(AtomicBool::new(false));
         self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs().iter().map(|l| l.to_string()).collect(), beam: self.s.beam, gain: self.s.auto_gain });
@@ -82,7 +82,7 @@ impl Parts for Live {
         if self.s.beep {
             beep(START_HZ);
         }
-        self.tray.set(Icon::Recording, "Диктування: запис");
+        self.tray.set(Icon::Recording, tr("Диктування: запис"));
         Ok(())
     }
 
@@ -126,7 +126,7 @@ impl Parts for Live {
 
 /// Watches the trigger; its signals become events.
 fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
-    let t = Trigger::parse(&s.trigger).map_err(|e| format!("Кнопка «{}»: {e}", s.trigger))?;
+    let t = Trigger::parse(&s.trigger).map_err(|e| trf("Кнопка «{}»: {}", &[&s.trigger, &e]))?;
     let (l, rx) = input::listen(t, s.esc_cancels)?;
     let tx = tx.clone();
     std::thread::Builder::new()
@@ -149,10 +149,11 @@ fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
 
 pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     if !win::single_instance(settings_path) {
-        return Err("Диктування вже запущене (значок у треї). Спершу закрий його: правий клік → Вийти.".into());
+        return Err(tr("Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти.").into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let (mut s, bad) = Settings::load(settings_path);
+    texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
         win::warning_box(&bad.join("\n"));
     }
@@ -254,7 +255,7 @@ fn control(
         s.mic_only_recording,
     );
 
-    let items = Box::new(|| MENU.iter().map(|l| Item { label: l.to_string(), checked: false }).collect());
+    let items = Box::new(|| [tr("Налаштування…"), tr("Змінити кнопку…"), tr("Вийти")].iter().map(|l| Item { label: l.to_string(), checked: false }).collect());
     let menu_tx = Mutex::new(tx.clone());
     let tray = Tray::start(
         Icon::Idle,
@@ -275,7 +276,7 @@ fn control(
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
-        c.parts.show(Show::Failure(format!("Мікрофон не відкрився: {e}")));
+        c.parts.show(Show::Failure(trf("Мікрофон не відкрився: {}", &[&e])));
     }
     if first {
         open_settings(&c, &run_value, &cmd, &tx, true);
@@ -327,9 +328,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
 fn learn_text(line: &LearnLine) -> Option<String> {
     match line {
         LearnLine::Event(_) | LearnLine::Step(LearnEvent::Done(_) | LearnEvent::Candidate { .. }) => None,
-        LearnLine::Step(LearnEvent::TooMany(n)) => Some(format!("{n} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)")),
+        LearnLine::Step(LearnEvent::TooMany(n)) => Some(trf("{} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)", &[n])),
         LearnLine::Step(LearnEvent::Typing(p)) => {
-            Some(format!("{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win", input::trigger::part_label(*p)))
+            Some(trf("{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win", &[&input::trigger::part_label(*p)]))
         }
     }
 }
@@ -338,6 +339,7 @@ fn learn_text(line: &LearnLine) -> Option<String> {
 fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
     let old = std::mem::replace(&mut c.parts.s, new);
     let s = c.parts.s.clone();
+    texts::set(texts::from_setting(&s.ui_language));
     c.rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
     if !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
         c.parts.listener = None; // the old hooks go first
@@ -440,7 +442,13 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                         win::error_box(&e);
                     }
                 }
+                let relabel = new.ui_language != c.parts.s.ui_language;
                 apply_live(c, new, &tx);
+                if relabel {
+                    // the window's own texts follow by themselves; the lists the program made are made again
+                    let (f, _) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
+                    pill::on_ui(move || settings_window::language_changed(f.langs, f.devices));
+                }
             }
         }
     }
@@ -451,7 +459,7 @@ fn save_one(path: &Path, change: impl FnOnce(&mut Settings)) {
     let (mut s, _) = Settings::load(path);
     change(&mut s);
     if let Err(e) = s.save(path) {
-        win::error_box(&format!("Не вдалося зберегти налаштування: {e}"));
+        win::error_box(&trf("Не вдалося зберегти налаштування: {}", &[&e]));
     }
 }
 

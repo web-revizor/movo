@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_app import PMC, icon_shown, until, windows_of  # noqa: E402
+from check_app import PMC, icon_shown, until, windows_of, windows_title  # noqa: E402
 from check_wav import EXPECTED, MAX_WER, key  # noqa: E402
 from compare_wav import ROOT, wer, words  # noqa: E402
 
@@ -42,7 +42,6 @@ k.OpenProcess.restype = wt.HANDLE
 psapi.EnumProcessModules.argtypes = [wt.HANDLE, ctypes.c_void_p, wt.DWORD, ctypes.POINTER(wt.DWORD)]
 psapi.GetModuleFileNameExW.argtypes = [wt.HANDLE, wt.HMODULE, wt.LPWSTR, wt.DWORD]
 SAMPLE = ("samples/tg-crop-12-32.wav", {"gain": "off"})
-SETTINGS_TITLE = "Налаштування диктування"
 WINDOWS_DIR = Path(os.environ.get("SystemRoot", r"C:\Windows")).resolve()
 fails: list[str] = []
 facts: dict[str, str] = {}
@@ -126,8 +125,8 @@ def steps(zip_path: Path, tmp: Path, started: list):
     if not tray:
         return
     check(until(lambda: icon_shown(tray[0]), 5), "icon in the notification area")
-    check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE), 20)),
-          "no settings yet: the settings window opens by itself")
+    check(bool(until(lambda: windows_of(pid, "Window Class", windows_title()), 20)),
+          "no settings yet: the settings window opens by itself, in the Windows language")
     time.sleep(1.0)
     check(not windows_of(pid, "#32770"), "no error message box")
     mods = modules(pid)

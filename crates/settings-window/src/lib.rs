@@ -37,6 +37,8 @@ pub struct Form {
     /// the work area of the screen the pill shows on, logical pixels (0: a usual 1920 × 1040)
     pub screen_w: f32,
     pub screen_h: f32,
+    /// the program's language: 0 as Windows, 1 Ukrainian, 2 English
+    pub ui_lang: usize,
 }
 
 /// What the window asks of the program.
@@ -76,14 +78,15 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         }
         return Ok(());
     }
-    let ui = SettingsWindow::new().map_err(|e| format!("Налаштування: {e}"))?;
+    let ui = SettingsWindow::new().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
+    select_language();
     fill(&ui, &form);
     ui.on_learn(|| {
         with(|o| {
             o.ui.set_learning(true);
             o.ui.set_learn_key("".into());
             o.ui.set_presses(0);
-            o.ui.set_learn_text("Натисніть кнопку миші чи клавішу, якою хочете диктувати.".into());
+            o.ui.set_learn_text(texts::tr("Натисніть кнопку миші чи клавішу, якою хочете диктувати.").into());
             (o.hooks.learn)();
         });
     });
@@ -140,12 +143,29 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         close();
         slint::CloseRequestResponse::HideWindow
     });
-    ui.show().map_err(|e| format!("Налаштування: {e}"))?;
+    ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
     Ok(())
+}
+
+/// The window's own texts in the program's language (`texts::current`).
+fn select_language() {
+    // the window's texts are bundled into it: there is always a language to select
+    let _ = slint::select_bundled_translation(texts::slint_code(texts::current()));
+}
+
+/// The program's language changed: the window's texts follow, `langs` and `devices` are the lists in it.
+pub fn language_changed(langs: Vec<String>, devices: Vec<String>) {
+    select_language();
+    with(|o| {
+        o.ui.set_langs(strings(&langs));
+        o.ui.set_devices(strings(&devices));
+        o.form.langs = langs;
+        o.form.devices = devices;
+    });
 }
 
 /// Whether the window is open.
@@ -167,7 +187,7 @@ pub fn learn_press(label: &str, presses: usize) {
     with(|o| {
         o.ui.set_learn_key(label.into());
         o.ui.set_presses(presses as i32);
-        o.ui.set_learn_text("Натисніть ще раз, щоб підтвердити.".into());
+        o.ui.set_learn_text(texts::tr("Натисніть ще раз, щоб підтвердити.").into());
         o.ui.set_key_down(true);
     });
     slint::Timer::single_shot(std::time::Duration::from_millis(140), || {
@@ -230,6 +250,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_margin(f.margin as i32);
     ui.set_transparency(f.transparency as i32);
     ui.set_autostart(f.autostart);
+    ui.set_ui_lang(f.ui_lang as i32);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
     ui.set_screen_h(sh);
@@ -256,6 +277,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         margin: ui.get_margin().max(0) as usize,
         transparency: ui.get_transparency().max(0) as usize,
         autostart: ui.get_autostart(),
+        ui_lang: ui.get_ui_lang().max(0) as usize,
         screen_w: f.screen_w,
         screen_h: f.screen_h,
     }

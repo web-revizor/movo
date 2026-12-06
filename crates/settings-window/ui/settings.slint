@@ -227,7 +227,7 @@ component Stage inherits Rectangle {
     Text {
         x: (root.px + root.pw / 2) * root.k * 1px + 5px;
         y: root.top ? 2px : parent.height - self.preferred-height - 2px;
-        text: root.margin + " пкс";
+        text: @tr("{} пкс", root.margin);
         font-size: 11px;
         font-weight: 600;
         color: #ffffff;
@@ -291,7 +291,7 @@ component Stage inherits Rectangle {
 }
 
 export component SettingsWindow inherits Window {
-    title: "Налаштування диктування";
+    title: @tr("Налаштування диктування");
     icon: @image-url("icon.png");
     // one size, everything in view: the window is not resized
     width: 760px;
@@ -322,6 +322,8 @@ export component SettingsWindow inherits Window {
     // of the pill's glass background, %
     in-out property <int> transparency;
     in-out property <bool> autostart;
+    // the program's language: 0 as Windows, 1 Ukrainian, 2 English
+    in-out property <int> ui-lang;
     // the work area of the screen the pill shows on, logical pixels
     in property <float> screen-w: 1920;
     in property <float> screen-h: 1040;
@@ -361,31 +363,31 @@ export component SettingsWindow inherits Window {
             spacing: 2px;
             alignment: start;
             NavItem {
-                text: "Кнопка";
+                text: @tr("Кнопка");
                 icon: "M 9 3 h 6 a 3 3 0 0 1 3 3 v 9 a 6 6 0 0 1 -12 0 v -9 a 3 3 0 0 1 3 -3 z M 12 7 v 4";
                 selected: root.page == 0;
                 clicked => { root.page = 0; }
             }
             NavItem {
-                text: "Текст";
+                text: @tr("Текст");
                 icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
                 selected: root.page == 1;
                 clicked => { root.page = 1; }
             }
             NavItem {
-                text: "Мікрофон";
+                text: @tr("Мікрофон");
                 icon: "M 12 3 a 3 3 0 0 1 3 3 v 5 a 3 3 0 0 1 -6 0 v -5 a 3 3 0 0 1 3 -3 z M 5 11 a 7 7 0 0 0 14 0 M 12 18 v 3";
                 selected: root.page == 2;
                 clicked => { root.page = 2; }
             }
             NavItem {
-                text: "Пігулка";
+                text: @tr("Пігулка");
                 icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
                 selected: root.page == 3;
                 clicked => { root.page = 3; }
             }
             NavItem {
-                text: "Система";
+                text: @tr("Система");
                 icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
                 selected: root.page == 4;
                 clicked => { root.page = 4; }
@@ -402,8 +404,8 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 0;
                         Card {
                             Row {
-                                title: "Кнопка диктування";
-                                note: "Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.";
+                                title: @tr("Кнопка диктування");
+                                note: @tr("Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.");
                                 // each press of the same button while listening lights a dot
                                 HorizontalLayout {
                                     spacing: 5px;
@@ -422,12 +424,12 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
                                 Keycap {
-                                    text: root.learning ? (root.learn-key == "" ? "Натисніть…" : root.learn-key) : root.trigger-label == "" ? "Не обрано" : root.trigger-label;
+                                    text: root.learning ? (root.learn-key == "" ? @tr("Натисніть…") : root.learn-key) : root.trigger-label == "" ? @tr("Не обрано") : root.trigger-label;
                                     listening: root.learning;
                                     down: root.key-down;
                                 }
                                 Button {
-                                    text: "Змінити…";
+                                    text: @tr("Змінити…");
                                     enabled: !root.learning;
                                     clicked => { root.learn(); }
                                 }
@@ -452,15 +454,15 @@ export component SettingsWindow inherits Window {
                                         color: Palette.foreground.with-alpha(0.8);
                                     }
                                     Button {
-                                        text: "Скасувати";
+                                        text: @tr("Скасувати");
                                         clicked => { root.learn-cancel(); }
                                     }
                                 }
                             }
                             Line { }
                             Row {
-                                title: "Esc скасовує запис";
-                                note: "Нічого не вставляється";
+                                title: @tr("Esc скасовує запис");
+                                note: @tr("Нічого не вставляється");
                                 Switch {
                                     checked <=> root.esc-cancels;
                                     toggled => { root.changed = true; }
@@ -474,7 +476,7 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 1;
                         Card {
                             Row {
-                                title: "Мова";
+                                title: @tr("Мова диктування");
                                 ComboBox {
                                     width: 230px;
                                     model: root.langs;
@@ -484,7 +486,7 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Пробіл після тексту";
+                                title: @tr("Пробіл після тексту");
                                 Switch {
                                     checked <=> root.trailing-space;
                                     toggled => { root.changed = true; }
@@ -492,7 +494,7 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Підсилювати тихий голос";
+                                title: @tr("Підсилювати тихий голос");
                                 Switch {
                                     checked <=> root.auto-gain;
                                     toggled => { root.changed = true; }
@@ -506,7 +508,7 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 2;
                         Card {
                             Row {
-                                title: "Мікрофон";
+                                title: @tr("Мікрофон");
                                 ComboBox {
                                     width: 230px;
                                     model: root.devices;
@@ -516,8 +518,8 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Вмикати мікрофон лише під час запису";
-                                note: "Перше слово може трохи обрізатися";
+                                title: @tr("Вмикати мікрофон лише під час запису");
+                                note: @tr("Перше слово може трохи обрізатися");
                                 Switch {
                                     checked <=> root.mic-only;
                                     toggled => { root.changed = true; }
@@ -525,7 +527,7 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Звук на початку й у кінці запису";
+                                title: @tr("Звук на початку й у кінці запису");
                                 Switch {
                                     checked <=> root.beep;
                                     toggled => { root.changed = true; }
@@ -539,7 +541,7 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 3;
                         Card {
                             Row {
-                                title: "Показувати пігулку під час запису";
+                                title: @tr("Показувати пігулку під час запису");
                                 Switch {
                                     checked <=> root.overlay;
                                     toggled => { root.changed = true; }
@@ -564,20 +566,20 @@ export component SettingsWindow inherits Window {
                                 alignment: start;
                                 spacing: 6px;
                                 Text {
-                                    text: "Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані.";
+                                    text: @tr("Перетягніть пігулку туди, де вона не заважатиме. Поки відкрито цей розділ, вона показується на екрані.");
                                     wrap: word-wrap;
                                     color: Palette.foreground.with-alpha(0.75);
                                     font-size: 12px;
                                 }
                                 Rectangle { height: 6px; }
                                 Text {
-                                    text: "Тема";
+                                    text: @tr("Тема");
                                     color: Palette.foreground;
                                     opacity: root.overlay ? 1 : 0.45;
                                 }
                                 ComboBox {
                                     enabled: root.overlay;
-                                    model: ["Як у Windows", "Світла", "Темна"];
+                                    model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
                                     current-index <=> root.theme;
                                     selected => { root.changed = true; }
                                 }
@@ -585,7 +587,7 @@ export component SettingsWindow inherits Window {
                         }
                         Card {
                             Row {
-                                title: "Розмір";
+                                title: @tr("Розмір");
                                 enabled: root.overlay;
                                 Slider {
                                     width: 200px;
@@ -606,7 +608,7 @@ export component SettingsWindow inherits Window {
                             }
                             Line { }
                             Row {
-                                title: "Прозорість фону";
+                                title: @tr("Прозорість фону");
                                 enabled: root.overlay;
                                 Slider {
                                     width: 200px;
@@ -633,7 +635,18 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 4;
                         Card {
                             Row {
-                                title: "Запускати разом із Windows";
+                                title: @tr("Мова програми");
+                                ComboBox {
+                                    width: 230px;
+                                    // the languages by their own names
+                                    model: [@tr("Як у Windows"), "Українська", "English"];
+                                    current-index <=> root.ui-lang;
+                                    selected => { root.changed = true; }
+                                }
+                            }
+                            Line { }
+                            Row {
+                                title: @tr("Запускати разом із Windows");
                                 Switch {
                                     checked <=> root.autostart;
                                     toggled => { root.changed = true; }
@@ -648,7 +661,7 @@ export component SettingsWindow inherits Window {
                 spacing: 8px;
                 alignment: end;
                 Text {
-                    text: "Збережено";
+                    text: @tr("Збережено");
                     vertical-alignment: center;
                     color: Palette.foreground.with-alpha(0.7);
                     opacity: root.saved ? 1 : 0;
@@ -656,11 +669,11 @@ export component SettingsWindow inherits Window {
                 }
                 Rectangle { width: 4px; }
                 Button {
-                    text: root.changed ? "Скасувати" : "Закрити";
+                    text: root.changed ? @tr("Скасувати") : @tr("Закрити");
                     clicked => { root.cancel(); }
                 }
                 Button {
-                    text: "Зберегти";
+                    text: @tr("Зберегти");
                     primary: true;
                     enabled: root.changed && !root.learning;
                     clicked => { root.save(); }

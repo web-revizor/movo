@@ -5,6 +5,7 @@
 //! the trigger's modifiers are held, and ends when the main part goes up. The main part's own events are swallowed
 //! (the button / key does nothing else); modifiers always pass through.
 
+use texts::{tr, trf};
 use std::fmt;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -186,9 +187,9 @@ fn part_code(p: Part) -> String {
 pub fn part_label(p: Part) -> String {
     match p {
         Part::Mod(m) => m.label().into(),
-        Part::Mouse(Button::Middle) => "Середня кнопка миші".into(),
-        Part::Mouse(Button::X1) => "Бокова кнопка миші X1 (Назад)".into(),
-        Part::Mouse(Button::X2) => "Бокова кнопка миші X2 (Вперед)".into(),
+        Part::Mouse(Button::Middle) => tr("Середня кнопка миші").into(),
+        Part::Mouse(Button::X1) => tr("Бокова кнопка миші X1 (Назад)").into(),
+        Part::Mouse(Button::X2) => tr("Бокова кнопка миші X2 (Вперед)").into(),
         Part::Key(vk) => key_label(vk),
     }
 }
@@ -197,14 +198,14 @@ fn key_label(vk: u32) -> String {
     match vk {
         0x70..=0x87 => format!("F{}", vk - 0x6F),
         0x30..=0x39 | 0x41..=0x5A => char::from_u32(vk).map_or_else(String::new, String::from),
-        0xAD => "Вимкнути звук".into(),
-        0xAE => "Тихіше".into(),
-        0xAF => "Гучніше".into(),
-        0xB0 => "Наступний трек".into(),
-        0xB1 => "Попередній трек".into(),
-        0xB3 => "Відтворення / пауза".into(),
-        0xA6 => "Назад у браузері".into(),
-        0xA7 => "Вперед у браузері".into(),
+        0xAD => tr("Вимкнути звук").into(),
+        0xAE => tr("Тихіше").into(),
+        0xAF => tr("Гучніше").into(),
+        0xB0 => tr("Наступний трек").into(),
+        0xB1 => tr("Попередній трек").into(),
+        0xB3 => tr("Відтворення / пауза").into(),
+        0xA6 => tr("Назад у браузері").into(),
+        0xA7 => tr("Вперед у браузері").into(),
         0x13 => "Pause".into(),
         0x91 => "Scroll Lock".into(),
         0x2C => "Print Screen".into(),
@@ -214,12 +215,12 @@ fn key_label(vk: u32) -> String {
         0x23 => "End".into(),
         0x21 => "Page Up".into(),
         0x22 => "Page Down".into(),
-        0x20 => "Пробіл".into(),
+        0x20 => tr("Пробіл").into(),
         0x0D => "Enter".into(),
         0x1B => "Esc".into(),
         0x09 => "Tab".into(),
         0x08 => "Backspace".into(),
-        _ => format!("клавіша 0x{vk:02X}"),
+        _ => trf("клавіша 0x{}", &[&format!("{vk:02X}")]),
     }
 }
 

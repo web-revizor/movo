@@ -8,6 +8,8 @@ use serde_json::{Map, Value, json};
 pub const FILE: &str = "tinyasr-ptt.json";
 pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
+/// The program's language: as Windows, Ukrainian, English.
+pub const UI_LANGUAGES: [&str; 3] = ["auto", "uk", "en"];
 /// The pill's size range, %.
 pub const SIZE_MIN: usize = 70;
 pub const SIZE_MAX: usize = 160;
@@ -40,6 +42,8 @@ pub struct Settings {
     pub overlay_margin: usize,
     /// Of the pill's glass background, % (50 = usual).
     pub overlay_transparency: usize,
+    /// one of `UI_LANGUAGES`
+    pub ui_language: String,
     pub mic_only_recording: bool,
     pub esc_cancels: bool,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
@@ -68,6 +72,7 @@ impl Default for Settings {
             overlay_size: 100,
             overlay_margin: 140,
             overlay_transparency: 50,
+            ui_language: "auto".into(),
             mic_only_recording: false,
             esc_cancels: true,
             doc: Map::new(),
@@ -95,7 +100,7 @@ impl Settings {
         match std::fs::read_to_string(path) {
             Ok(text) => Settings::parse(&text),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Settings::default(), vec![]),
-            Err(e) => (Settings { broken: true, ..Settings::default() }, vec![format!("Не вдалося прочитати налаштування ({e}); взято типові.")]),
+            Err(e) => (Settings { broken: true, ..Settings::default() }, vec![texts::trf("Не вдалося прочитати налаштування ({}); взято типові.", &[&e])]),
         }
     }
 
@@ -104,7 +109,7 @@ impl Settings {
             Ok(Value::Object(m)) => m,
             _ => {
                 let s = Settings { broken: true, ..Settings::default() };
-                return (s, vec!["Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч.".into()]);
+                return (s, vec![texts::tr("Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч.").into()]);
             }
         };
         let mut bad = vec![];
@@ -141,6 +146,7 @@ impl Settings {
             overlay_size: r.get("overlay_size", d.overlay_size, |v| int_in(v, SIZE_MIN as u64, SIZE_MAX as u64)),
             overlay_margin: r.get("overlay_margin", d.overlay_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
             overlay_transparency: r.get("overlay_transparency", d.overlay_transparency, |v| int_in(v, 0, 100)),
+            ui_language: r.get("ui_language", d.ui_language, |v| one_of(v, &UI_LANGUAGES)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
             doc: Map::new(),
@@ -170,6 +176,7 @@ impl Settings {
             ("overlay_size", json!(self.overlay_size)),
             ("overlay_margin", json!(self.overlay_margin)),
             ("overlay_transparency", json!(self.overlay_transparency)),
+            ("ui_language", json!(self.ui_language)),
             ("mic_only_recording", json!(self.mic_only_recording)),
             ("esc_cancels", json!(self.esc_cancels)),
         ];
@@ -219,7 +226,7 @@ impl Reader<'_> {
     fn get<T>(&mut self, key: &str, default: T, ok: impl FnOnce(&Value) -> Option<T>) -> T {
         let Some(v) = self.doc.get(key) else { return default };
         ok(v).unwrap_or_else(|| {
-            self.bad.push(format!("Налаштування «{key}»: значення {v} не підходить, взято типове."));
+            self.bad.push(texts::trf("Налаштування «{}»: значення {} не підходить, взято типове.", &[&key, &v]));
             default
         })
     }
@@ -337,6 +344,8 @@ mod tests {
         assert_eq!((s.overlay_size, s.overlay_margin), (100, 140), "out of range: defaults");
         assert_eq!(Settings::parse(r#"{"overlay_transparency": 80}"#).0.overlay_transparency, 80);
         assert_eq!(Settings::parse(r#"{"overlay_transparency": 101}"#).0.overlay_transparency, 50);
+        assert_eq!(Settings::parse(r#"{"ui_language": "en"}"#).0.ui_language, "en");
+        assert_eq!(Settings::parse(r#"{"ui_language": "fr"}"#).0.ui_language, "auto");
         assert_eq!(bad.len(), 2, "{bad:?}");
         let out = Settings::default().to_json();
         assert!(out.contains("\"overlay_size\": 100") && out.contains("\"overlay_margin\": 140"), "{out}");

@@ -310,7 +310,8 @@ impl PillHandle {
                 if !p.preview || p.scene.is_away() {
                     p.preview = true;
                     p.scene.recording(t);
-                    p.scene.text(scene::PREVIEW_SURE, scene::PREVIEW_DRAFT, t);
+                    let (sure, draft) = scene::preview_text();
+                    p.scene.text(sure, draft, t);
                 } else if changed && p.shown {
                     p.layout();
                 }
@@ -334,7 +335,7 @@ impl PillHandle {
     }
 
     pub fn success(&self) {
-        Self::with(|p, t| p.scene.flash(Flash::Success, scene::DONE, t));
+        Self::with(|p, t| p.scene.flash(Flash::Success, scene::done(), t));
     }
 
     pub fn failure(&self, message: &str) {
@@ -343,7 +344,7 @@ impl PillHandle {
     }
 
     pub fn cancelled(&self) {
-        Self::with(|p, t| p.scene.flash(Flash::Cancelled, scene::CANCELLED, t));
+        Self::with(|p, t| p.scene.flash(Flash::Cancelled, scene::cancelled(), t));
     }
 
     /// Draw without the glass (a plain background) from the next time it appears.
