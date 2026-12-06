@@ -1,7 +1,8 @@
 //! Live check of the pill window, without the user's mouse or focus: runs it through recording (text, level),
 //! processing, success and a failure, and reports as PASS / FAIL lines: window styles, left out of capture, placed and
 //! sized for the screen with the cursor, clicks through outside the buttons, posted clicks reach stop and cancel, the
-//! foreground window never changes, hidden after each result. The pill shows for about 7 s at its usual place.
+//! focus never comes to the pill, hidden after each result. Places are checked against the screen the cursor was on
+//! when the pill was shown, so the mouse may be in use meanwhile. The pill shows for about 7 s at its usual place.
 //!
 //! cargo run --release -p pill --example probe [--snapshots <folder>]
 //!   --snapshots: draws without the glass (solid background) and saves the pill at each state as
@@ -97,27 +98,38 @@ fn click(h: HWND, scale: f32, x: f32) {
     }
 }
 
-/// The pill window's rectangle, its screen's work area and scale (1.0 = 96 dpi), physical pixels.
-fn geometry(h: HWND) -> (RECT, RECT, f32) {
-    let mut wr = RECT::default();
+/// The work area and scale (1.0 = 96 dpi) of the screen with the cursor, physical pixels. Taken when the pill is
+/// shown, as the pill takes it: the person at the PC may move the mouse to another screen afterwards.
+fn cursor_screen() -> (RECT, f32) {
     let mut cur = POINT::default();
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
     let (mut dx, mut dy) = (96, 96);
-    // SAFETY: plain queries on our own window and the screen.
+    // SAFETY: plain queries on the screen.
     unsafe {
-        let _ = GetWindowRect(h, &mut wr);
         let _ = GetCursorPos(&mut cur);
         let mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
         let _ = GetMonitorInfoW(mon, &mut mi);
         let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
     }
-    (wr, mi.rcWork, dx as f32 / 96.0)
+    (mi.rcWork, dx as f32 / 96.0)
 }
 
-/// Whether the pill stands where `look` puts it, at its size (±2 px).
-fn placed_as(h: HWND, look: &pill::Look) -> (bool, String) {
-    let (wr, work, scale) = geometry(h);
-    let (x, y, w, hh) = pill::place(work, scale, look);
+/// Whether the foreground window belongs to this process (the pill took the focus). Another program coming to the
+/// front is the person at the PC working, not the pill.
+fn focus_is_ours() -> bool {
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    let mut pid = 0u32;
+    // SAFETY: plain queries.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    pid == unsafe { GetCurrentProcessId() }
+}
+
+/// Whether the pill stands where `look` puts it on `screen`, at its size (±2 px).
+fn placed_as(h: HWND, screen: (RECT, f32), look: &pill::Look) -> (bool, String) {
+    let mut wr = RECT::default();
+    // SAFETY: plain query on our own window.
+    let _ = unsafe { GetWindowRect(h, &mut wr) };
+    let (x, y, w, hh) = pill::place(screen.0, screen.1, look);
     let good = (wr.left, wr.top) == (x, y) && (wr.right - wr.left - w).abs() <= 2 && (wr.bottom - wr.top - hh).abs() <= 2;
     (good, format!("want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top))
 }
@@ -145,8 +157,7 @@ fn main() {
             let _ = std::fs::write(dir.join(format!("{name}.rgba")), b);
         }
     };
-    // SAFETY: plain query.
-    let fg = unsafe { GetForegroundWindow() };
+    let shown_on = Rc::new(Cell::new(cursor_screen()));
     let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
     let words = "Спочатку вони додали просто перемикач у самій програмі щоб можна було обрати ліміт токенів і ще трохи слів щоб текст перейшов на четвертий рядок і прокрутився вгору".split(' ').collect::<Vec<_>>();
     let step = Rc::new(Cell::new(0usize));
@@ -159,12 +170,14 @@ fn main() {
         let t = i as f64 / 10.0;
         let mut pr = pr.borrow_mut();
         let h = pill_hwnd();
-        // SAFETY: plain query.
-        if unsafe { GetForegroundWindow() } != fg && i > 0 && !pr.fails.iter().any(|f| f.starts_with("foreground")) {
-            pr.check(false, "foreground window unchanged");
+        if focus_is_ours() && !pr.fails.iter().any(|f| f.starts_with("focus")) {
+            pr.check(false, "focus never comes to the pill");
         }
         match i {
-            3 => p.recording(),
+            3 => {
+                shown_on.set(cursor_screen());
+                p.recording();
+            }
             4..=30 => {
                 lv.set(0.02 + 0.05 * ((t * 7.0).sin().abs() as f32));
                 let n = ((i - 4) * words.len() / 26).min(words.len());
@@ -202,25 +215,18 @@ fn main() {
                 if i == 20 {
                     let mut wr = RECT::default();
                     let mut a = 0u32;
-                    let mut cur = POINT::default();
-                    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-                    let (mut dx, mut dy) = (96, 96);
-                    // SAFETY: plain queries on our own window and the screen.
+                    // SAFETY: plain queries on our own window.
                     let ex = unsafe {
                         let _ = GetWindowRect(h, &mut wr);
                         let _ = GetWindowDisplayAffinity(h, &mut a);
-                        let _ = GetCursorPos(&mut cur);
-                        let mon = MonitorFromPoint(cur, MONITOR_DEFAULTTONEAREST);
-                        let _ = GetMonitorInfoW(mon, &mut mi);
-                        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
                         GetWindowLongPtrW(h, GWL_EXSTYLE) as u32
                     };
-                    let scale = dx as f32 / 96.0;
+                    let (work, scale) = shown_on.get();
                     pr.check(visible(h), "shown while recording");
                     pr.check(a == 0x11, &format!("left out of screen capture (affinity {a})"));
                     let want = WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0 | WS_EX_TOPMOST.0;
                     pr.check(ex & want == want, &format!("no-activate, tool, layered, topmost styles ({ex:#x})"));
-                    let (px, py, ..) = pill::place(mi.rcWork, scale, &look);
+                    let (px, py, ..) = pill::place(work, scale, &look);
                     pr.check((wr.left, wr.top) == (px, py), &format!("placed at {px},{py} on the cursor's screen (is {},{})", wr.left, wr.top));
                     let (w, hh) = (wr.right - wr.left, wr.bottom - wr.top);
                     pr.check((w - (480.0 * scale * size) as i32).abs() <= 2 && (hh - (137.0 * scale * size) as i32).abs() <= 2, &format!("sized 480×137 logical × {size} at {scale} ({w}×{hh})"));
@@ -246,29 +252,34 @@ fn main() {
             60 => pr.check(visible(h), "failure shown without a recording"),
             68 => pr.check(!visible(h), "hidden after failure (0.8 s + slide)"),
             // the settings window's preview: no recording, sample text, clicks go through everywhere
-            69 => p.preview(Some(pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() })),
+            69 => {
+                shown_on.set(cursor_screen());
+                p.preview(Some(pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() }));
+            }
             75 => {
                 pr.check(visible(h), "preview shows the pill without a recording");
-                let (good, how) = placed_as(h, &pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() });
+                let (good, how) = placed_as(h, shown_on.get(), &pill::Look { position: "top-right".into(), size: 1.3, margin: 60.0, ..look.clone() });
                 pr.check(good, &format!("preview at its look's place and size ({how})"));
                 // SAFETY: plain query on our own window.
                 let ex = unsafe { GetWindowLongPtrW(h, GWL_EXSTYLE) } as u32;
                 pr.check(ex & WS_EX_TRANSPARENT.0 != 0, "clicks pass through the whole preview");
                 // saved meanwhile: comes back when the preview ends
                 p.configure(pill::Look { margin: 200.0, ..look.clone() });
+                shown_on.set(cursor_screen());
                 p.preview(Some(pill::Look { position: "bottom-left".into(), size: 0.8, margin: 300.0, ..look.clone() }));
             }
             78 => {
-                let (good, how) = placed_as(h, &pill::Look { position: "bottom-left".into(), size: 0.8, margin: 300.0, ..look.clone() });
+                let (good, how) = placed_as(h, shown_on.get(), &pill::Look { position: "bottom-left".into(), size: 0.8, margin: 300.0, ..look.clone() });
                 pr.check(good, &format!("preview moves and resizes at once ({how})"));
                 p.preview(None);
             }
             86 => {
                 pr.check(!visible(h), "hidden when the preview ends");
+                shown_on.set(cursor_screen());
                 p.recording();
             }
             90 => {
-                let (good, how) = placed_as(h, &pill::Look { margin: 200.0, ..look.clone() });
+                let (good, how) = placed_as(h, shown_on.get(), &pill::Look { margin: 200.0, ..look.clone() });
                 pr.check(visible(h) && good, &format!("the next recording shows at the saved place ({how})"));
                 p.cancelled();
             }
@@ -277,8 +288,8 @@ fn main() {
                 let mut pr = probe.borrow_mut();
                 pr.check(stops.get() == 1, &format!("stop button click reached ({})", stops.get()));
                 pr.check(cancels.get() == 1, &format!("cancel button click reached ({})", cancels.get()));
-                if !pr.fails.iter().any(|f| f.starts_with("foreground")) {
-                    println!("PASS foreground window unchanged");
+                if !pr.fails.iter().any(|f| f.starts_with("focus")) {
+                    println!("PASS focus never comes to the pill");
                 }
                 println!("{}", if pr.fails.is_empty() { "all passed".to_string() } else { format!("FAILED: {:?}", pr.fails) });
                 std::process::exit(if pr.fails.is_empty() { 0 } else { 1 });
