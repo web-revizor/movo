@@ -1,7 +1,7 @@
 // The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Switch, ComboBox, Button, Palette, Slider, ScrollView } from "std-widgets.slint";
+import { Switch, ComboBox, Button, Palette, Slider, ScrollView, LineEdit } from "std-widgets.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed
 export struct RecordRow {
@@ -12,12 +12,21 @@ export struct RecordRow {
     state: int,
 }
 
-// one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice
+// one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
+// key of its RecordSpeaker
 export struct RecordLine {
     time: string,
     who: string,
     color: int,
     text: string,
+    speaker: string,
+}
+
+// someone heard in a record; `key` stays when the name changes
+export struct RecordSpeaker {
+    key: string,
+    name: string,
+    color: int,
 }
 
 global Voices {
@@ -105,7 +114,7 @@ component TranscriptLine inherits HorizontalLayout {
         vertical-alignment: top;
     }
     Text {
-        width: 88px;
+        width: 104px;
         text: root.line.who;
         font-weight: 600;
         color: Voices.of(root.line.color);
@@ -118,6 +127,87 @@ component TranscriptLine inherits HorizontalLayout {
         color: Palette.foreground;
         wrap: word-wrap;
         vertical-alignment: top;
+    }
+}
+
+// a speaker's name above a record's text; clicked, it becomes a field to rename them
+component SpeakerChip inherits Rectangle {
+    in property <RecordSpeaker> speaker;
+    in property <bool> editing;
+    callback start();
+    // Enter or the field left: keep the typed name; Esc: drop it
+    callback commit();
+    callback cancel();
+    callback typed(string);
+    property <length> label-width: min(200px, name.preferred-width) + 40px;
+    width: root.editing ? 190px : root.label-width;
+    height: root.editing ? 32px : 26px;
+    border-radius: root.editing ? 4px : 13px;
+    background: root.editing ? transparent : Voices.of(root.speaker.color).with-alpha(ta.has-hover ? 0.24 : 0.14);
+    border-width: root.editing ? 0 : 1px;
+    border-color: Voices.of(root.speaker.color).with-alpha(0.45);
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate width, height, background { duration: 150ms; easing: ease-out; }
+    animate opacity { duration: 180ms; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+        opacity: root.editing ? 0 : 1;
+        animate opacity { duration: 120ms; }
+        name := Text {
+            text: root.speaker.name;
+            font-weight: 600;
+            color: Voices.of(root.speaker.color);
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        // a pencil: the name can be changed
+        VerticalLayout {
+            alignment: center;
+            Path {
+                width: 12px;
+                height: 12px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M 4 20 h 4 l 11 -11 l -4 -4 l -11 11 z M 13 7 l 4 4";
+                stroke: Voices.of(root.speaker.color);
+                stroke-width: 1.6px;
+                fill: transparent;
+                opacity: ta.has-hover ? 1 : 0.6;
+                animate opacity { duration: 120ms; }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: !root.editing;
+        mouse-cursor: pointer;
+        clicked => { root.start(); }
+    }
+    if root.editing: field := LineEdit {
+        width: parent.width;
+        height: parent.height;
+        init => {
+            self.text = root.speaker.name;
+            root.typed(self.text);
+            self.focus();
+            self.select-all();
+        }
+        edited(t) => { root.typed(t); }
+        accepted => { root.commit(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.cancel();
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                root.commit();
+            }
+        }
     }
 }
 
@@ -416,6 +506,31 @@ export component SettingsWindow inherits Window {
     // a record still recording or processing: no Видалити
     in property <bool> record-busy;
     in property <[RecordLine]> record-lines;
+    in property <[RecordSpeaker]> record-speakers;
+    // the speaker being renamed (its key; "" none) and the name typed so far
+    in-out property <string> record-editing;
+    in-out property <string> record-edit-text;
+    // after Копіювати / Зберегти як…: 1 copied, 2 saved to a file; shown for a moment
+    in-out property <int> record-done-kind;
+    in-out property <bool> record-done;
+    // the text's scroll position, and whether it is at the end (a growing text keeps following it then)
+    in-out property <length> record-scroll;
+    out property <bool> record-at-bottom: lines.content-y <= lines.visible-height - lines.content-height + 2px;
+    // the record's speaker `key` gets `name` (as typed; "" back to the usual one)
+    callback record-rename(string, string);
+    public function record-finish-rename(keep: bool) {
+        if root.record-editing == "" {
+            return;
+        }
+        let key = root.record-editing;
+        root.record-editing = "";
+        if keep {
+            root.record-rename(key, root.record-edit-text);
+        }
+    }
+    public function record-follow() {
+        root.record-scroll = min(0px, lines.visible-height - lines.content-height);
+    }
     in-out property <bool> confirm-delete;
     in-out property <bool> records-offer;
     in-out property <bool> records-speakers;
@@ -655,6 +770,7 @@ export component SettingsWindow inherits Window {
                                 back := TouchArea {
                                     mouse-cursor: pointer;
                                     clicked => {
+                                        root.record-finish-rename(true);
                                         root.record-open = false;
                                         root.confirm-delete = false;
                                     }
@@ -678,6 +794,13 @@ export component SettingsWindow inherits Window {
                                     font-size: 12px;
                                     color: Palette.foreground.with-alpha(0.65);
                                 }
+                            }
+                            Text {
+                                text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
+                                vertical-alignment: center;
+                                color: Palette.foreground.with-alpha(0.7);
+                                opacity: root.record-done ? 1 : 0;
+                                animate opacity { duration: 250ms; }
                             }
                             Button {
                                 text: @tr("Копіювати");
@@ -707,6 +830,45 @@ export component SettingsWindow inherits Window {
                                 clicked => { root.confirm-delete = false; }
                             }
                         }
+                        // who speaks; a chip is clicked to rename them
+                        Rectangle {
+                            height: root.record-speakers.length > 0 ? 32px : 0;
+                            clip: true;
+                            animate height { duration: 180ms; easing: ease-out; }
+                            HorizontalLayout {
+                                y: 0;
+                                height: 32px;
+                                padding-left: 4px;
+                                spacing: 6px;
+                                alignment: start;
+                                for s in root.record-speakers: VerticalLayout {
+                                    alignment: center;
+                                    SpeakerChip {
+                                        speaker: s;
+                                        editing: root.record-editing == s.key;
+                                        start => {
+                                            root.record-finish-rename(true);
+                                            root.record-editing = s.key;
+                                        }
+                                        typed(t) => {
+                                            if root.record-editing == s.key {
+                                                root.record-edit-text = t;
+                                            }
+                                        }
+                                        commit => {
+                                            if root.record-editing == s.key {
+                                                root.record-finish-rename(true);
+                                            }
+                                        }
+                                        cancel => {
+                                            if root.record-editing == s.key {
+                                                root.record-finish-rename(false);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Card {
                             vertical-stretch: 1;
                             if root.record-note != "": HorizontalLayout {
@@ -721,8 +883,9 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                             if root.record-note != "": Line { }
-                            ScrollView {
+                            lines := ScrollView {
                                 vertical-stretch: 1;
+                                content-y <=> root.record-scroll;
                                 VerticalLayout {
                                     alignment: start;
                                     padding-top: 6px;

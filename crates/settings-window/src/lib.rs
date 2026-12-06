@@ -3,9 +3,10 @@
 //! UI thread (Slint's).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
@@ -67,13 +68,24 @@ pub struct Row {
     pub state: RowState,
 }
 
-/// One line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice.
+/// One line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
+/// key of its `Speaker`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLine {
     pub time: String,
     pub who: String,
     pub color: i32,
     pub text: String,
+    pub speaker: String,
+}
+
+/// Someone heard in a record, shown as a chip that renames them; `key` is stable («me», «them», «speaker:1» …),
+/// `name` the one shown now, `color` as in `TextLine`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Speaker {
+    pub key: String,
+    pub name: String,
+    pub color: i32,
 }
 
 /// A record's page.
@@ -87,6 +99,7 @@ pub struct RecordView {
     pub note: String,
     /// still recording or processing: it cannot be deleted
     pub busy: bool,
+    pub speakers: Vec<Speaker>,
     pub lines: Vec<TextLine>,
 }
 
@@ -116,6 +129,9 @@ pub struct Hooks {
     pub record_save: Box<dyn Fn(String)>,
     /// confirmed by a second click
     pub record_delete: Box<dyn Fn(String)>,
+    /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
+    /// with `record_page`; the window shows a non-empty name at once
+    pub record_rename: Box<dyn Fn(String, String, String)>,
 }
 
 struct Open {
@@ -125,12 +141,16 @@ struct Open {
     previewing: bool,
     /// the record whose page is open
     record: Option<String>,
+    // kept and changed in place, so a refresh of the open record keeps what is on screen (scroll, a name being typed)
+    speakers: Rc<VecModel<RecordSpeaker>>,
+    lines: Rc<VecModel<RecordLine>>,
 }
 
 thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
     static PREVIEW_DUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static ICON_TIMER: slint::Timer = slint::Timer::default();
+    static DONE_TIMER: slint::Timer = slint::Timer::default();
 }
 
 /// Slint gives the window only its small icon (the title bar); the taskbar shows the big one, so it gets the exe's own
@@ -235,6 +255,32 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         with(|o| o.ui.set_confirm_delete(false));
         delete();
     });
+    ui.on_record_rename(|speaker, name| {
+        with(|o| {
+            let Some(record) = o.record.clone().filter(|_| o.ui.get_record_open()) else { return };
+            let name = name.trim().to_string();
+            let Some(i) = o.speakers.iter().position(|s| s.key == speaker) else { return };
+            let mut s = o.speakers.row_data(i).unwrap_or_default();
+            if s.name == name {
+                return;
+            }
+            // the usual name is the program's to give back
+            if !name.is_empty() {
+                s.name = name.as_str().into();
+                o.speakers.set_row_data(i, s);
+                for j in 0..o.lines.row_count() {
+                    if let Some(mut l) = o.lines.row_data(j).filter(|l| l.speaker == speaker) {
+                        l.who = name.as_str().into();
+                        o.lines.set_row_data(j, l);
+                    }
+                }
+            }
+            (o.hooks.record_rename)(record, speaker.into(), name);
+        });
+    });
+    let (speakers, lines) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
+    ui.set_record_speakers(ModelRc::from(speakers.clone()));
+    ui.set_record_lines(ModelRc::from(lines.clone()));
     ui.on_cancel(close);
     ui.window().on_close_requested(|| {
         close();
@@ -242,7 +288,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     taskbar_icon(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
@@ -333,32 +379,109 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
     });
 }
 
-/// Opens (or refreshes) a record's page; `None`: back to the list.
+/// Opens (or refreshes) a record's page; `None`: back to the list. Refreshing the open record keeps the scroll
+/// position (or keeps following the end of the text when it was there), a name being typed and the delete question.
 pub fn record_page(view: Option<RecordView>) {
-    with(|o| match view {
+    let follow = with(|o| match view {
         Some(v) => {
-            if o.record.as_deref() != Some(v.key.as_str()) {
+            let same = o.record.as_deref() == Some(v.key.as_str()) && o.ui.get_record_open();
+            let follow = same && o.ui.get_record_at_bottom();
+            if !same {
                 o.ui.set_confirm_delete(false);
+                o.ui.set_record_editing("".into());
+                o.ui.set_record_done(false);
+                o.ui.set_record_scroll(0.0);
             }
             o.ui.set_record_title(v.title.as_str().into());
             o.ui.set_record_meta(v.meta.as_str().into());
             o.ui.set_record_note(v.note.as_str().into());
             o.ui.set_record_busy(v.busy);
-            let lines: Vec<RecordLine> = v
-                .lines
-                .iter()
-                .map(|l| RecordLine { time: l.time.as_str().into(), who: l.who.as_str().into(), color: l.color, text: l.text.as_str().into() })
-                .collect();
-            o.ui.set_record_lines(ModelRc::new(VecModel::from(lines)));
+            let speakers = v.speakers.iter().map(|s| RecordSpeaker { key: s.key.as_str().into(), name: s.name.as_str().into(), color: s.color });
+            update(&o.speakers, speakers.collect(), same);
+            let lines = v.lines.iter().map(|l| RecordLine {
+                time: l.time.as_str().into(),
+                who: l.who.as_str().into(),
+                color: l.color,
+                text: l.text.as_str().into(),
+                speaker: l.speaker.as_str().into(),
+            });
+            update(&o.lines, lines.collect(), same);
+            if same && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
+                o.ui.set_record_editing("".into());
+            }
             o.record = Some(v.key);
             o.ui.set_record_open(true);
+            follow
         }
         None => {
             o.ui.set_record_open(false);
             o.ui.set_confirm_delete(false);
+            o.ui.set_record_editing("".into());
+            o.ui.set_record_done(false);
             o.record = None;
+            false
         }
     });
+    if follow == Some(true) {
+        // once the new lines are laid out
+        slint::Timer::single_shot(std::time::Duration::ZERO, || {
+            with(|o| o.ui.invoke_record_follow());
+        });
+    }
+}
+
+/// A model made equal to `rows`; `keep`: rows that did not change stay as they are (in place, nothing redrawn).
+fn update<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>, keep: bool) {
+    if !keep {
+        model.set_vec(rows);
+        return;
+    }
+    let mut rows = rows.into_iter();
+    for i in 0..model.row_count() {
+        match rows.next() {
+            Some(r) => {
+                if model.row_data(i).as_ref() != Some(&r) {
+                    model.set_row_data(i, r);
+                }
+            }
+            None => {
+                while model.row_count() > i {
+                    model.remove(model.row_count() - 1);
+                }
+                return;
+            }
+        }
+    }
+    model.extend(rows);
+}
+
+/// After Копіювати: `ok` shows «Скопійовано» for a moment (a failure is the program's to report).
+pub fn record_copied(ok: bool) {
+    if ok {
+        record_done(1);
+    }
+}
+
+/// After Зберегти як…: «Збережено у файл» for a moment.
+pub fn record_saved() {
+    record_done(2);
+}
+
+fn record_done(kind: i32) {
+    with(|o| {
+        o.ui.set_record_done_kind(kind);
+        o.ui.set_record_done(true);
+    });
+    DONE_TIMER.with(|t| {
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(1600), || {
+            with(|o| o.ui.set_record_done(false));
+        })
+    });
+}
+
+/// Brings the open window to the Записи section (a click on «Запис готовий»).
+pub fn show_records() {
+    with(|o| o.ui.set_page(0));
 }
 
 /// The record whose page is open now.

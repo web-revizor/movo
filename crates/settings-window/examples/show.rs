@@ -20,6 +20,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use settings_window::{Form, Hooks};
+use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 
@@ -102,17 +103,18 @@ fn sample() -> Form {
 }
 
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
-    let (r1, r2, r3, r4, r5) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
+    let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         record_toggle: Box::new(move || r1.borrow_mut().push("toggle".into())),
         record_open: Box::new(move |k| {
             r2.borrow_mut().push(format!("open {k}"));
             // the program answers later, never inside the call
-            slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view())));
+            slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view(4))));
         }),
         record_copy: Box::new(move |k| r3.borrow_mut().push(format!("copy {k}"))),
         record_save: Box::new(move |k| r4.borrow_mut().push(format!("save {k}"))),
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
+        record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         ..quiet_hooks()
     }
 }
@@ -128,6 +130,7 @@ fn quiet_hooks() -> Hooks {
         record_copy: Box::new(|_| {}),
         record_save: Box::new(|_| {}),
         record_delete: Box::new(|_| {}),
+        record_rename: Box::new(|_, _, _| {}),
     }
 }
 
@@ -147,21 +150,58 @@ fn show_records() {
     );
 }
 
-fn record_view() -> settings_window::RecordView {
-    let line = |time: &str, who: &str, color, text: &str| settings_window::TextLine { time: time.into(), who: who.into(), color, text: text.into() };
+/// The open record with its first `n` lines (a record still recording grows).
+fn record_view(n: usize) -> settings_window::RecordView {
+    use settings_window::{Speaker, TextLine};
+    let who = |key: &str| match key {
+        "me" => ("Я", 0),
+        "speaker:1" => ("Мовець 1", 1),
+        _ => ("Мовець 2", 2),
+    };
+    let said = [
+        ("me", "Добрий день, усі на зв'язку? Тоді почнімо з релізу."),
+        ("speaker:1", "Так, чути добре. Збірку вчора закінчили, інсталятор перевірили на двох машинах."),
+        ("me", "Чудово. Що лишилося до четверга?"),
+        ("speaker:2", "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе."),
+    ];
+    let lines = (0..n)
+        .map(|i| {
+            let (key, text) = said[i % said.len()];
+            let (name, color) = who(key);
+            let s = 4 + i * 7;
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: name.into(), color, text: text.into(), speaker: key.into() }
+        })
+        .collect();
+    let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
     settings_window::RecordView {
         key: OPENED.into(),
         title: "Teams".into(),
         meta: "Вчора, 16:30 · 32 хв".into(),
         note: String::new(),
         busy: false,
-        lines: vec![
-            line("00:00:04", "Я", 0, "Добрий день, усі на зв'язку? Тоді почнімо з релізу."),
-            line("00:00:11", "Мовець 1", 1, "Так, чути добре. Збірку вчора закінчили, інсталятор перевірили на двох машинах."),
-            line("00:00:24", "Я", 0, "Чудово. Що лишилося до четверга?"),
-            line("00:00:29", "Мовець 2", 2, "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе."),
-        ],
+        speakers: speakers.into(),
+        lines,
     }
+}
+
+fn key(k: Key) -> String {
+    slint::SharedString::from(k).into()
+}
+
+/// What renaming asked of the program.
+fn renames(asked: &RefCell<Vec<String>>) -> Vec<String> {
+    asked.borrow().iter().filter(|a| a.starts_with("rename")).cloned().collect()
+}
+
+/// Keys typed into the window's focused field, as a person would.
+fn keys(texts: &[&str]) {
+    use slint::platform::WindowEvent;
+    settings_window::with_window(|ui| {
+        for t in texts {
+            ui.window().dispatch_event(WindowEvent::KeyPressed { text: (*t).into() });
+            ui.window().dispatch_event(WindowEvent::KeyReleased { text: (*t).into() });
+        }
+    });
 }
 
 fn main() {
@@ -339,24 +379,105 @@ fn main() {
                 ok(*asked.borrow() == ["toggle".to_string(), format!("open {OPENED}")], "the button and a row reach the program, the row by its key");
                 ok(w(|ui| ui.get_record_open() && ui.get_record_lines().row_count() == 4) == Some(true), "the record's page opens with its lines");
                 ok(settings_window::shown_record().as_deref() == Some(OPENED), "the program knows which record is open");
-                w(|ui| {
-                    ui.invoke_record_copy();
-                    ui.invoke_record_save();
-                    ui.set_confirm_delete(true);
-                });
+                ok(
+                    w(|ui| ui.get_record_speakers().iter().map(|s| (s.key.to_string(), s.name.to_string(), s.color)).collect::<Vec<_>>())
+                        == Some(vec![("me".into(), "Я".into(), 0), ("speaker:1".into(), "Мовець 1".into(), 1), ("speaker:2".into(), "Мовець 2".into(), 2)]),
+                    "a chip for each speaker, in their colours",
+                );
+                // a chip clicked
+                w(|ui| ui.set_record_editing("speaker:1".into()));
             }
             15 => {
+                shot("record-rename");
+                ok(w(|ui| ui.get_record_edit_text() == "Мовець 1") == Some(true), "the chip turns into a field with the current name");
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.get_record_editing().is_empty()) == Some(true) && renames(&asked).is_empty(), "Esc leaves the name as it was, nothing asked");
+                w(|ui| ui.set_record_editing("speaker:1".into()));
+            }
+            16 => {
+                // the whole name is selected: typing replaces it
+                keys(&[" ", " ", "О", "л", "е", "н", "а", " ", &key(Key::Return)]);
+                ok(renames(&asked) == [format!("rename {OPENED} speaker:1 [Олена]")], "Enter gives the record, the speaker and the trimmed name to the program");
+                ok(
+                    w(|ui| ui.get_record_speakers().row_data(1).is_some_and(|s| s.name == "Олена") && ui.get_record_lines().row_data(1).is_some_and(|l| l.who == "Олена")) == Some(true),
+                    "the new name shows at once on the chip and in the text",
+                );
+                ok(w(|ui| ui.get_record_lines().row_data(3).is_some_and(|l| l.who == "Мовець 2")) == Some(true), "other speakers' lines keep their names");
+                w(|ui| ui.set_record_editing("speaker:2".into()));
+            }
+            17 => {
+                keys(&[&key(Key::Backspace), &key(Key::Return)]);
+                ok(renames(&asked).get(1) == Some(&format!("rename {OPENED} speaker:2 []")), "an emptied name asks for the usual one back");
+                ok(w(|ui| ui.get_record_speakers().row_data(2).is_some_and(|s| s.name == "Мовець 2")) == Some(true), "until the program answers, the chip keeps its name");
+                w(|ui| ui.set_record_editing("me".into()));
+            }
+            18 => {
+                keys(&[&key(Key::Return)]);
+                ok(renames(&asked).len() == 2 && w(|ui| ui.get_record_editing().is_empty()) == Some(true), "Enter on an unchanged name closes the field, nothing asked");
+                w(|ui| ui.set_record_editing("me".into()));
+            }
+            19 => {
+                keys(&["Б", "о", "г", "д", "а", "н"]);
+                // what the field leaving its focus or another chip clicked does
+                w(|ui| ui.invoke_record_finish_rename(true));
+                ok(renames(&asked).get(2) == Some(&format!("rename {OPENED} me [Богдан]")), "leaving a field keeps what was typed");
+                // a record still recording: the program refreshes its page with more lines
+                settings_window::record_page(Some(record_view(30)));
+                w(|ui| {
+                    ui.invoke_record_copy();
+                    ui.set_confirm_delete(true);
+                });
+                settings_window::record_copied(true);
+            }
+            20 => {
+                shot("record-copied");
+                ok(w(|ui| ui.get_record_done() && ui.get_record_done_kind() == 1) == Some(true), "Скопійовано shows after Копіювати");
+                ok(w(|ui| ui.get_record_lines().row_count() == 30 && ui.get_record_at_bottom() && ui.get_record_scroll() < 0.0) == Some(true), "the whole text was in view: a refresh follows its end");
+                w(|ui| {
+                    ui.set_record_scroll(-120.0);
+                    ui.set_record_editing("speaker:2".into());
+                });
+            }
+            21 => {
+                keys(&["Т", "а"]);
+                settings_window::record_page(Some(record_view(34)));
+            }
+            22 => {
+                ok(w(|ui| ui.get_confirm_delete()) == Some(true), "a refresh keeps the delete question");
+                ok(w(|ui| ui.get_record_scroll() == -120.0) == Some(true), "a refresh keeps the place in the text");
+                ok(w(|ui| ui.get_record_editing() == "speaker:2" && ui.get_record_edit_text() == "Та") == Some(true), "a refresh keeps a name being typed");
+                keys(&[&key(Key::Escape)]);
+                w(|ui| ui.invoke_record_follow());
+            }
+            23 => {
+                ok(renames(&asked).len() == 3, "Esc after a refresh asks nothing");
+                ok(w(|ui| ui.get_record_at_bottom()) == Some(true), "scrolled to the end");
+                settings_window::record_page(Some(record_view(40)));
+            }
+            24 => {
+                ok(w(|ui| ui.get_record_lines().row_count() == 40 && ui.get_record_at_bottom() && ui.get_record_scroll() < -120.0) == Some(true), "at the end, new lines come into view");
+            }
+            25 => {
+                ok(w(|ui| !ui.get_record_done()) == Some(true), "Скопійовано fades after a moment");
+                settings_window::record_copied(false);
+                ok(w(|ui| !ui.get_record_done()) == Some(true), "a failed copy shows nothing");
+                w(|ui| ui.invoke_record_save());
+                settings_window::record_saved();
+            }
+            26 => {
+                ok(w(|ui| ui.get_record_done() && ui.get_record_done_kind() == 2) == Some(true), "Збережено у файл shows after Зберегти як…");
                 shot("record-delete");
                 w(|ui| ui.invoke_record_delete());
-                ok(asked.borrow()[2..] == [format!("copy {OPENED}"), format!("save {OPENED}"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
+                let acts: Vec<String> = asked.borrow()[2..].iter().filter(|a| !a.starts_with("rename")).cloned().collect();
+                ok(acts == [format!("copy {OPENED}"), format!("save {OPENED}"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
                 ok(w(|ui| !ui.get_confirm_delete()) == Some(true), "the delete question closes after the answer");
                 settings_window::record_page(None);
             }
-            16 => {
+            27 => {
                 ok(w(|ui| !ui.get_record_open()) == Some(true) && settings_window::shown_record().is_none(), "back to the list");
                 settings_window::close();
             }
-            17 => {
+            28 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
