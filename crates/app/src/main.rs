@@ -41,9 +41,8 @@ fn main() -> ExitCode {
     let r = match args.first().map(String::as_str) {
         Some("--wav") => {
             win::attach_parent_console();
-            let (s, _) = settings::Settings::load(&path);
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-            return match wav_mode::run(&args, &s, &dir) {
+            return match settings::Settings::load(&path).and_then(|(s, _)| wav_mode::run(&args, &s, &dir)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");

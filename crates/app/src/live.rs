@@ -161,7 +161,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
         return Err(tr("Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти.").into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
-    let (mut s, bad) = Settings::load(settings_path);
+    let (mut s, bad) = Settings::load(settings_path)?;
     texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
         win::warning_box(&bad.join("\n"));
@@ -502,9 +502,11 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
 
 /// Changes one setting in the file as it is now (a hand edit made meanwhile is kept).
 fn save_one(path: &Path, change: impl FnOnce(&mut Settings)) {
-    let (mut s, _) = Settings::load(path);
-    change(&mut s);
-    if let Err(e) = s.save(path) {
+    let saved = Settings::load(path).and_then(|(mut s, _)| {
+        change(&mut s);
+        s.save(path)
+    });
+    if let Err(e) = saved {
         win::error_box(&trf("Не вдалося зберегти налаштування: {}", &[&e]));
     }
 }

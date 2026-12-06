@@ -128,11 +128,22 @@ pub fn dir_for(exe_dir: &Path) -> PathBuf {
 
 impl Settings {
     /// Reads `path`; a missing file gives the defaults. Returns the problems found, one line each, in the user's words.
-    pub fn load(path: &Path) -> (Settings, Vec<String>) {
-        match std::fs::read_to_string(path) {
-            Ok(text) => Settings::parse(&text),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Settings::default(), vec![]),
-            Err(e) => (Settings { broken: true, ..Settings::default() }, vec![texts::trf("Не вдалося прочитати налаштування ({}); взято типові.", &[&e])]),
+    /// A file that is there but cannot be read (another program holds it) is waited for a few seconds; after that it
+    /// is an error, never the defaults, which a save would then write over the user's settings.
+    pub fn load(path: &Path) -> Result<(Settings, Vec<String>), String> {
+        const TRIES: u32 = 30;
+        let mut tries = 0;
+        loop {
+            match std::fs::read(path) {
+                // not UTF-8: not JSON either, so a broken file
+                Ok(bytes) => return Ok(Settings::parse(&String::from_utf8(bytes).unwrap_or_default())),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((Settings::default(), vec![])),
+                Err(_) if tries < TRIES => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                Err(e) => return Err(texts::trf("Не вдалося прочитати налаштування {}: {}", &[&path.display(), &e])),
+            }
         }
     }
 
@@ -222,11 +233,14 @@ impl Settings {
         serde_json::to_string_pretty(&Value::Object(m)).expect("a JSON map always serializes") + "\n"
     }
 
-    /// Writes the file through a temporary one (a crash never leaves half a file); a broken old file is kept aside as
-    /// `<name>.broken` first.
+    /// Writes the file through a temporary one (a crash never leaves half a file); a broken old file is kept aside
+    /// first as `<name>.broken`, or `<name>.broken-2`, `-3`… when that is taken (an earlier one is never replaced).
     pub fn save(&mut self, path: &Path) -> Result<(), String> {
         if self.broken && path.exists() {
-            let aside = path.with_extension("json.broken");
+            let aside = (1..)
+                .map(|n| path.with_extension(if n == 1 { "json.broken".to_string() } else { format!("json.broken-{n}") }))
+                .find(|p| !p.exists())
+                .expect("an unbounded range always has a free name");
             move_over(path, &aside).map_err(|e| format!("{}: {e}", aside.display()))?;
         }
         self.broken = false;
@@ -384,15 +398,73 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(FILE);
         std::fs::write(&path, "{ not json").unwrap();
-        let (mut s, bad) = Settings::load(&path);
+        let (mut s, bad) = Settings::load(&path).unwrap();
         assert_eq!(bad.len(), 1);
         assert_eq!(s.beam, 4);
         s.beep = true;
         s.save(&path).unwrap();
         assert_eq!(std::fs::read_to_string(path.with_extension("json.broken")).unwrap(), "{ not json");
-        let (again, bad) = Settings::load(&path);
+        let (again, bad) = Settings::load(&path).unwrap();
         assert!(bad.is_empty() && again.beep);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_broken_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("movo-test-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        for text in ["{ first", "{ second", "{ third"] {
+            std::fs::write(&path, text).unwrap();
+            let (mut s, _) = Settings::load(&path).unwrap();
+            s.save(&path).unwrap();
+        }
+        let kept: Vec<_> = ["json.broken", "json.broken-2", "json.broken-3"]
+            .iter()
+            .map(|e| std::fs::read_to_string(path.with_extension(e)).unwrap_or_default())
+            .collect();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(kept, ["{ first", "{ second", "{ third"]);
+    }
+
+    /// Another program holding the file without sharing (a sync client, a scan at logon).
+    fn hold(path: &Path) -> std::fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).share_mode(0).open(path).unwrap()
+    }
+
+    #[test]
+    fn a_file_held_for_a_moment_is_waited_for() {
+        let dir = std::env::temp_dir().join(format!("movo-test-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        std::fs::write(&path, r#"{"lang": "en,uk", "beep": true}"#).unwrap();
+        let lock = hold(&path);
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            drop(lock);
+        });
+        let r = Settings::load(&path);
+        release.join().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let (s, bad) = r.unwrap();
+        assert!(bad.is_empty() && s.beep && s.lang == "en,uk", "the user's settings, not the defaults");
+    }
+
+    #[test]
+    fn a_file_held_for_long_is_an_error_not_the_defaults() {
+        let dir = std::env::temp_dir().join(format!("movo-test-held-long-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        let text = r#"{"lang": "en,uk"}"#;
+        std::fs::write(&path, text).unwrap();
+        let lock = hold(&path);
+        let r = Settings::load(&path);
+        drop(lock);
+        let after = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(r.is_err(), "{r:?}");
+        assert_eq!(after, text, "the file is left as it was");
     }
 
     /// Where the installed copy keeps its settings: %LocalAppData% may be encrypted, and there a plain rename fails.
@@ -406,7 +478,7 @@ mod tests {
         let first = s.save(&path);
         s.beep = !s.beep;
         let second = s.save(&path);
-        let (again, _) = Settings::load(&path);
+        let (again, _) = Settings::load(&path).unwrap();
         let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         std::fs::remove_dir_all(&dir).unwrap();
         first.unwrap();
@@ -417,7 +489,7 @@ mod tests {
 
     #[test]
     fn missing_file_gives_defaults() {
-        let (s, bad) = Settings::load(Path::new("Z:/surely/not/here/movo.json"));
+        let (s, bad) = Settings::load(Path::new("Z:/surely/not/here/movo.json")).unwrap();
         assert!(bad.is_empty());
         assert_eq!(s, Settings::default());
     }

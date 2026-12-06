@@ -64,8 +64,8 @@ msgstr "The model {} does not fit: {}"
 msgid "Модель не знає мови «{}»; є: {}"
 msgstr "The model does not know the language “{}”; it has: {}"
 
-msgid "Не вдалося прочитати налаштування ({}); взято типові."
-msgstr "Could not read the settings ({}); using the defaults."
+msgid "Не вдалося прочитати налаштування {}: {}"
+msgstr "Could not read the settings {}: {}"
 
 msgid "Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч."
 msgstr "The settings file is damaged; using the defaults, the old file is kept next to it."

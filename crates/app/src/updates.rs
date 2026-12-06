@@ -7,8 +7,8 @@ use std::time::Duration;
 use velopack::sources::{FileSource, GithubSource, HttpSource};
 use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
 
-/// Where releases are published (a GitHub repository URL); empty until the repository is public.
-pub const RELEASES_REPO: &str = "";
+/// Where releases are published (a GitHub repository URL; its releases must be public to be found).
+pub const RELEASES_REPO: &str = "https://github.com/web-revizor/movo";
 /// For checks: a folder or an http(s) address with releases, used instead of `RELEASES_REPO`, looked at at once.
 pub const SOURCE_ENV: &str = "MOVO_UPDATES";
 
