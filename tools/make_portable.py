@@ -4,7 +4,8 @@ movo.exe (icon in the tray; the first start opens the settings window listening 
 python -X utf8 tools/make_portable.py [--out dist]
 
 Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
-CPU; cargo runs every time and is a no-op when nothing changed), the model the settings name (default
+CPU; cargo runs every time and is a no-op when nothing changed; the home folder, cargo registry and checkout paths
+in it are mapped to neutral names, and the build stops if the user name is still inside), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
 not there), the licenses of tinyasr, earshot and every Rust crate the exe links (their license files from
 the cargo registry, THIRD-PARTY.txt lists each crate with its license). No settings file: the first start makes one
@@ -47,10 +48,35 @@ def version() -> str:
     return re.search(r'^version = "([^"]+)"', text, re.M).group(1)
 
 
+def private_paths() -> list[str]:
+    """Folders of this PC whose names (the user name among them) must not end up in a published file."""
+    cargo_home = Path(os.environ.get("CARGO_HOME", Path.home() / ".cargo"))
+    return [str(Path.home()), str(cargo_home), str(ROOT)]
+
+
 def build_exe() -> Path:
-    env = {**os.environ, "RUSTFLAGS": "", "CARGO_TARGET_DIR": str(TARGET)}  # RUSTFLAGS beats .cargo's native
+    # the source paths rustc writes into the exe (panic places, file!()) name the cargo registry under the user's
+    # home and this checkout: mapped to neutral names; the last matching mapping wins, so the most specific goes last
+    home, cargo_home, root = private_paths()
+    remap = [f"--remap-path-prefix={home}=~", f"--remap-path-prefix={cargo_home}=cargo", f"--remap-path-prefix={root}=movo"]
+    # the encoded form keeps paths with spaces whole; it beats .cargo's native target-cpu
+    env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(remap), "CARGO_TARGET_DIR": str(TARGET)}
+    env.pop("RUSTFLAGS", None)
+    # C code in crates (aws-lc under velopack's https client) writes __FILE__ too: MSVC trims these prefixes off it
+    trim = " ".join(f"/d1trimfile:{p}\\" for p in (cargo_home, root))
+    env["CFLAGS"] = env["CXXFLAGS"] = trim
     run([cargo(), "build", "--release", "--locked", "-p", "movo"], env=env, cwd=ROOT)
-    return TARGET / "release" / "movo.exe"
+    exe = TARGET / "release" / "movo.exe"
+    check_no_private_paths(exe)
+    return exe
+
+
+def check_no_private_paths(f: Path) -> None:
+    data = f.read_bytes()
+    found = [p for p in private_paths() + [Path.home().name] for enc in ("utf-8", "utf-16-le")
+             if p.encode(enc) in data or p.replace("\\", "/").encode(enc) in data]
+    if found:
+        sys.exit(f"{f} still holds private paths or the user name: {sorted(set(found))}")
 
 
 def model_file() -> Path:

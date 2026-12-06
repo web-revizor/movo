@@ -86,6 +86,23 @@ You need Rust (MSVC toolchain, via rustup), Git and Windows 10 or 11.
 
 Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshots, packaging); they are Python 3.12 scripts, some need `pip install -r requirements.txt`.
 
+## Speed and memory
+
+Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores), 32 GB RAM, Windows 11; recognition on 4 threads (the default), a 46 s voice message in Ukrainian.
+
+| | one language | two languages (uk, en) |
+|---|---|---|
+| text ready after you release | 0.27 s | 0.46 s |
+| the whole recording recognized at once | 15 s (3× faster than speech) | 21 s (2.2×) |
+| memory while recognizing | 96 MB | 102 MB |
+
+| | |
+|---|---|
+| memory while idle | 76 MB (55 MB private) |
+| movo.exe | 19 MB |
+| installed (program and model) | 59 MB |
+| Setup.exe download | 52 MB |
+
 ## Notes
 
 - No GPU: tinyasr has CPU code only, and the wait after release is already a fraction of a second.
