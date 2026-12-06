@@ -6,7 +6,8 @@ Needs the portable folder (tools/make_portable.py). Packs it twice with tools/ma
 (movo-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
   Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
   menu shortcut runs does, windows open off screen and inactive through
-  MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); a settings file an earlier version kept
+  MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); its first start makes the settings folder
+  and file with no message box; a settings file an earlier version kept
   above the program's folder is taken over into the user's settings folder (MOVO_SETTINGS_DIR, a temporary one in
   place of %AppData%\\Movo), and those settings are kept through what follows;
   started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 4) quits it,
@@ -88,6 +89,14 @@ def steps(feed: Path, root: Path, env: dict):
     check(exe.is_file() and (root / "Update.exe").is_file(), "Setup.exe installs into the chosen folder")
     check(version_of(root) == "2.0.0", f"version 2.0.0 installed ({version_of(root)!r})")
     check((root / EXE).is_file(), "the stub a shortcut starts sits above the program's folder")
+    settings = Path(env["MOVO_SETTINGS_DIR"]) / "movo.json"
+    # a fresh install: no settings anywhere, the settings folder not there yet
+    subprocess.Popen([str(root / EXE)], env=env)
+    started = until(lambda: pids(exe), 30)
+    check(bool(started) and bool(until(settings.is_file, 10)), "first start makes the settings folder and file")
+    check(not windows_of(started[0], "#32770") if started else False, "no message box at the first start")
+    quit_app(exe)
+    settings.unlink(missing_ok=True)
     # settings an earlier version kept above the program's folder
     old = root / "movo.json"
     old.write_text(json.dumps({"trigger": "key:135", "overlay_size": 130, "my_note": 1}), encoding="utf-8")
@@ -98,7 +107,6 @@ def steps(feed: Path, root: Path, env: dict):
         return
     tray = tray_of(started[0])
     check(bool(tray) and until(lambda: icon_shown(tray), 5), "its tray icon shows")
-    settings = Path(env["MOVO_SETTINGS_DIR"]) / "movo.json"
     check(bool(until(settings.is_file, 10)) and not (root / "current" / "movo.json").exists(),
           "settings in the user's own folder, not in the program's")
     quit_app(exe)

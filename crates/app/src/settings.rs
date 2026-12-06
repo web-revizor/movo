@@ -289,6 +289,10 @@ impl Settings {
         let text = self.to_json();
         // own temporary name: two copies of the program saving at once never share one
         let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
+        // the first save of an installed copy makes its settings folder
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
         std::fs::write(&tmp, &text).map_err(|e| format!("{}: {e}", tmp.display()))?;
         // another process (a second copy, a scanner, a sync client) may hold the target for a moment
         let mut last = None;
@@ -566,6 +570,17 @@ mod tests {
         std::fs::write(root.join(".portable"), b"").unwrap();
         assert_eq!(place(&current, Some(user.clone())), root);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_first_save_makes_the_settings_folder() {
+        let base = std::env::temp_dir().join(format!("movo-test-first-save-{}", std::process::id()));
+        let path = base.join("AppData/Movo").join(FILE);
+        let r = Settings::default().save(&path);
+        let made = path.is_file();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(r, Ok(()));
+        assert!(made);
     }
 
     #[test]
