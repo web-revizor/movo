@@ -12,8 +12,8 @@ OUT = Path(__file__).resolve().parent.parent / "crates" / "app" / "icons"
 ICONS = {"idle": "#2b8cf0", "recording": "#e5484d"}
 SIZES = [16, 20, 24, 32, 48, 64, 256]
 SS = 16
-HEIGHT, DOT, DOT_GAP, BAR, BAR_GAP = 58, 22, 9, 7, 5  # in 1/100 of the icon
-WAVES = [0.26, 0.5, 0.66, 0.4]  # bar heights, share of the capsule height
+HEIGHT, DOT, DOT_GAP, BAR, BAR_GAP = 74, 28, 8, 9, 5  # in 1/100 of the icon
+WAVES = [0.30, 0.56, 0.72, 0.44]  # bar heights, share of the capsule height
 
 
 def draw(color: str, size: int) -> Image.Image:

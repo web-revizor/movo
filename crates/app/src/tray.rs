@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_LARGE_ICON, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -140,7 +140,8 @@ fn run(state: State, ready: mpsc::Sender<Result<isize, String>>) {
             return;
         }
     };
-    let icons = [load_icon(IDLE_ICO), load_icon(RECORDING_ICO)];
+    let (cx, cy) = small_icon_size();
+    let icons = [load_icon(IDLE_ICO, cx, cy), load_icon(RECORDING_ICO, cx, cy)];
     // SAFETY: a static name.
     let taskbar_created = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
     STATE.with(|s| *s.borrow_mut() = Some(State { icons, taskbar_created, ..state }));
@@ -166,10 +167,13 @@ fn run(state: State, ready: mpsc::Sender<Result<isize, String>>) {
     });
 }
 
-/// The icon image of the .ico file closest to the small-icon size.
-fn load_icon(ico: &[u8]) -> HICON {
+fn small_icon_size() -> (i32, i32) {
     // SAFETY: plain queries.
-    let (cx, cy) = unsafe { (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)) };
+    unsafe { (GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)) }
+}
+
+/// The icon image of the .ico file closest to `cx` x `cy`.
+fn load_icon(ico: &[u8], cx: i32, cy: i32) -> HICON {
     let count = u16::from_le_bytes([ico[4], ico[5]]) as usize;
     let mut best: Option<(i32, &[u8])> = None;
     for i in 0..count {
@@ -208,7 +212,10 @@ fn show_notice(hwnd: HWND) {
     let Some((title, text)) = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.look.lock().ok().and_then(|mut l| l.notice.take()))) else { return };
     let mut d = data(hwnd);
     d.uFlags = NIF_INFO;
-    d.dwInfoFlags = NIIF_USER;
+    // the notice shows the large icon (the small one would be squeezed)
+    let big = load_icon(IDLE_ICO, 64, 64);
+    d.hBalloonIcon = big;
+    d.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
     for (dst, c) in d.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
         *dst = c;
     }
@@ -217,6 +224,8 @@ fn show_notice(hwnd: HWND) {
     }
     // SAFETY: a filled NOTIFYICONDATAW for our window.
     let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+    // SAFETY: the icon we made above; the shell has copied it.
+    let _ = unsafe { DestroyIcon(big) };
 }
 
 fn notify(hwnd: HWND, op: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) -> bool {
