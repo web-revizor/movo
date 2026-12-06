@@ -9,6 +9,8 @@ publish.workspace = true
 velopack = "=1.2.161"
 texts = { path = "../texts" }
 engine = { path = "../engine" }
+diarize = { path = "../diarize" }
+records = { path = "../records" }
 input = { path = "../input" }
 audio = { path = "../audio" }
 pill = { path = "../pill" }

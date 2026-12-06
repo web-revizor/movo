@@ -70,20 +70,38 @@ pub(crate) fn lines_by(
     let theirs: Vec<(usize, usize, Who, String)> =
         units.into_iter().map(|(a, b, w)| (a, b, w, text(them, (a, b)))).filter(|u| !u.3.is_empty()).collect();
 
+    // «Я»: each speech run is split where the other side starts or stops speaking, so an echo of their words that
+    // runs straight into the user's own reply is judged apart from it
+    const MIN_PART: usize = 16000 * 3 / 10;
     let mut out: Vec<Line> = vec![];
     for (a, b) in runs(me) {
-        let t = text(me, (a, b));
-        if t.is_empty() {
-            continue;
+        let mut edges: Vec<usize> = theirs
+            .iter()
+            .flat_map(|u| [u.0, u.1])
+            .filter(|&e| e >= a + MIN_PART && e + MIN_PART <= b)
+            .collect();
+        edges.sort_unstable();
+        edges.dedup();
+        let bounds: Vec<usize> = std::iter::once(a).chain(edges).chain(std::iter::once(b)).collect();
+        let mut kept: Option<(usize, Vec<String>)> = None;
+        for part in bounds.windows(2) {
+            let (pa, pb) = (part[0], part[1]);
+            let t = text(me, (pa, pb));
+            if t.is_empty() {
+                continue;
+            }
+            let mine = words(&t);
+            let heard: Vec<String> =
+                theirs.iter().filter(|u| u.0 < pb && pa < u.1).flat_map(|u| words(&u.3)).collect();
+            let found = mine.iter().filter(|w| heard.contains(w)).count();
+            if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
+                continue; // the microphone heard the speakers
+            }
+            kept.get_or_insert_with(|| (pa, vec![])).1.push(t);
         }
-        let mine = words(&t);
-        let heard: Vec<String> =
-            theirs.iter().filter(|u| u.0 < b && a < u.1).flat_map(|u| words(&u.3)).collect();
-        let found = mine.iter().filter(|w| heard.contains(w)).count();
-        if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
-            continue; // the microphone heard the speakers
+        if let Some((start, texts)) = kept {
+            out.push(Line { start: start as f64 / 16000.0, who: Who::Me, text: texts.join(" ") });
         }
-        out.push(Line { start: a as f64 / 16000.0, who: Who::Me, text: t });
     }
     out.extend(theirs.into_iter().map(|(a, _, who, text)| Line { start: a as f64 / 16000.0, who, text }));
     out.sort_by(|x, y| x.start.total_cmp(&y.start));
@@ -289,6 +307,17 @@ mod tests {
         // the first «Я» piece repeats every word (echo); the second only half of them (a real reply)
         assert_eq!(who(&l), vec![Who::Them, Who::Them, Who::Me], "{l:?}");
         assert_eq!(l[2].text, "добрий день як справи");
+    }
+
+    #[test]
+    fn echo_glued_to_own_speech_is_dropped() {
+        // the microphone hears the speakers (10-12 s) and the user goes on talking right after: one speech run
+        let them = audio(30.0, &[(10.0, 12.0, 10)]);
+        let me = audio(30.0, &[(10.05, 12.0, 11), (12.0, 14.0, 3)]);
+        let l = lines_by(&me, &them, &Fake, None, nonzero).unwrap();
+        assert_eq!(who(&l), vec![Who::Them, Who::Me], "{l:?}");
+        assert_eq!(l[1].text, "Почнімо");
+        assert!((l[1].start - 12.0).abs() < 0.01, "{}", l[1].start);
     }
 
     fn temp_root(name: &str) -> std::path::PathBuf {

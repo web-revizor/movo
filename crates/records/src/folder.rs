@@ -56,20 +56,7 @@ pub fn create(root: &Path, started: SystemTime) -> Result<Record, String> {
         let dir = root.join(if n == 1 { base.clone() } else { format!("{base}-{n}") });
         match std::fs::create_dir(&dir) {
             Ok(()) => {
-                let meta = Meta {
-                    version: 1,
-                    started: format!(
-                        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-                        utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond
-                    ),
-                    app: None,
-                    source: String::new(),
-                    duration_s: 0.0,
-                    state: State::Recording,
-                    speakers: 0,
-                    audio: false,
-                };
-                let r = Record { dir, meta };
+                let r = Record { dir, meta: Meta::new(&utc) };
                 r.save_meta()?;
                 return Ok(r);
             }
@@ -93,6 +80,21 @@ fn times(t: SystemTime) -> Result<(SYSTEMTIME, SYSTEMTIME), String> {
         SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).map_err(|e| e.to_string())?;
     }
     Ok((utc, local))
+}
+
+/// The record in `dir`; a folder without meta.json (audio copied in by hand) gets one, started `started`.
+pub fn open(dir: &Path, started: SystemTime) -> Result<Record, String> {
+    if let Ok(text) = std::fs::read_to_string(dir.join("meta.json")) {
+        let meta = Meta::from_json(&text).ok_or(format!("{}: unreadable meta.json", dir.display()))?;
+        return Ok(Record { dir: dir.to_path_buf(), meta });
+    }
+    if !dir.is_dir() {
+        return Err(format!("{}: no such folder", dir.display()));
+    }
+    let (utc, _) = times(started)?;
+    let r = Record { dir: dir.to_path_buf(), meta: Meta::new(&utc) };
+    r.save_meta()?;
+    Ok(r)
 }
 
 /// Every record under `root`, newest first; folders without a readable meta.json are skipped.
@@ -127,6 +129,22 @@ impl State {
 }
 
 impl Meta {
+    fn new(utc: &SYSTEMTIME) -> Meta {
+        Meta {
+            version: 1,
+            started: format!(
+                "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+                utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond
+            ),
+            app: None,
+            source: String::new(),
+            duration_s: 0.0,
+            state: State::Recording,
+            speakers: 0,
+            audio: false,
+        }
+    }
+
     fn to_json(&self) -> String {
         let v = serde_json::json!({
             "version": self.version,
@@ -251,6 +269,20 @@ mod tests {
         assert_eq!(l.iter().map(|x| x.dir.clone()).collect::<Vec<_>>(), vec![new.dir, old.dir]);
         assert!(l[0].unfinished());
         assert!(list(&r.join("missing")).is_empty());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn open_reads_meta_or_writes_one() {
+        let r = temp("open");
+        let a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        assert_eq!(open(&a.dir, SystemTime::now()).unwrap(), a);
+        let bare = r.join("by-hand");
+        std::fs::create_dir_all(&bare).unwrap();
+        let b = open(&bare, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        assert_eq!((b.meta.started.as_str(), b.meta.state), ("2026-12-06T12:05:00Z", State::Recording));
+        assert!(bare.join("meta.json").is_file());
+        assert!(open(&r.join("missing"), SystemTime::now()).is_err());
         let _ = std::fs::remove_dir_all(&r);
     }
 

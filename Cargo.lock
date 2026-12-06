@@ -2798,9 +2798,11 @@ name = "movo"
 version = "1.0.0"
 dependencies = [
  "audio",
+ "diarize",
  "engine",
  "input 0.1.0",
  "pill",
+ "records",
  "serde_json",
  "settings-window",
  "texts",

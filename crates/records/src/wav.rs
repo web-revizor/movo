@@ -3,7 +3,6 @@
 use std::path::Path;
 
 const RATE: u32 = 16000;
-const HEADER: u64 = 44;
 
 pub struct WavWriter {
     f: std::io::BufWriter<std::fs::File>,
@@ -27,12 +26,14 @@ fn header(data_bytes: u32) -> [u8; 44] {
     h
 }
 
-fn sizes(f: &mut std::fs::File, data_bytes: u64) -> std::io::Result<()> {
+/// Writes the RIFF size and the size of the data chunk whose id starts at `data_at`.
+fn sizes(f: &mut std::fs::File, data_at: u64, data_bytes: u64) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
+    let riff = u32::try_from(data_at + 8 + data_bytes - 8).unwrap_or(u32::MAX);
     let d = u32::try_from(data_bytes).unwrap_or(u32::MAX - 36);
     f.seek(SeekFrom::Start(4))?;
-    f.write_all(&(36 + d).to_le_bytes())?;
-    f.seek(SeekFrom::Start(40))?;
+    f.write_all(&riff.to_le_bytes())?;
+    f.seek(SeekFrom::Start(data_at + 4))?;
     f.write_all(&d.to_le_bytes())?;
     f.seek(SeekFrom::End(0))?;
     Ok(())
@@ -59,7 +60,7 @@ impl WavWriter {
     /// Writes the sizes into the header and flushes.
     pub fn finish(self) -> Result<(), String> {
         let mut f = self.f.into_inner().map_err(|e| e.to_string())?;
-        sizes(&mut f, self.samples * 2).map_err(|e| e.to_string())?;
+        sizes(&mut f, 36, self.samples * 2).map_err(|e| e.to_string())?;
         f.sync_all().map_err(|e| e.to_string())
     }
 }
@@ -70,17 +71,31 @@ pub fn repair_header(p: &Path) -> Result<u64, String> {
     use std::io::Read;
     let err = |e: std::io::Error| format!("{}: {e}", p.display());
     let mut f = std::fs::OpenOptions::new().read(true).write(true).open(p).map_err(err)?;
-    let mut h = [0u8; 44];
-    f.read_exact(&mut h).map_err(|_| format!("{}: shorter than a WAV header", p.display()))?;
-    if &h[0..4] != b"RIFF" || &h[8..12] != b"WAVE" || &h[36..40] != b"data" {
-        return Err(format!("{}: not a recording WAV", p.display()));
+    let mut head = vec![0u8; 64 * 1024];
+    let n = f.read(&mut head).map_err(err)?;
+    head.truncate(n);
+    if n < 12 || &head[0..4] != b"RIFF" || &head[8..12] != b"WAVE" {
+        return Err(format!("{}: not a WAV file", p.display()));
     }
-    let mut data = f.metadata().map_err(err)?.len() - HEADER;
+    // the data chunk: the first chunk named "data" (its stored size may be 0 or stale, so it ends the walk)
+    let mut at = 12usize;
+    let data_at = loop {
+        if at + 8 > head.len() {
+            return Err(format!("{}: no data chunk", p.display()));
+        }
+        if &head[at..at + 4] == b"data" {
+            break at as u64;
+        }
+        let size = u32::from_le_bytes(head[at + 4..at + 8].try_into().unwrap_or_default()) as usize;
+        at += 8 + size + (size & 1);
+    };
+    let len = f.metadata().map_err(err)?.len();
+    let mut data = len - (data_at + 8);
     if data % 2 == 1 {
         data -= 1;
-        f.set_len(HEADER + data).map_err(err)?;
+        f.set_len(data_at + 8 + data).map_err(err)?;
     }
-    sizes(&mut f, data).map_err(err)?;
+    sizes(&mut f, data_at, data).map_err(err)?;
     f.sync_all().map_err(err)?;
     Ok(data / 2)
 }
@@ -147,6 +162,23 @@ mod tests {
         std::fs::OpenOptions::new().append(true).open(&p).unwrap().write_all(&[7]).unwrap();
         assert_eq!(repair_header(&p).unwrap(), 16000);
         assert_eq!(std::fs::metadata(&p).unwrap().len(), 44 + 32000);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn repair_finds_data_after_other_chunks() {
+        // as ffmpeg writes it: a LIST chunk between fmt and data, data size left 0 by a crash
+        let p = temp("list");
+        let mut b = header(0)[..36].to_vec();
+        b.extend_from_slice(b"LIST");
+        b.extend_from_slice(&6u32.to_le_bytes());
+        b.extend_from_slice(b"INFOab");
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend(std::iter::repeat_n(0x11u8, 3201));
+        std::fs::write(&p, &b).unwrap();
+        assert_eq!(repair_header(&p).unwrap(), 1600);
+        assert_eq!(read(&p).unwrap().len(), 1600);
         let _ = std::fs::remove_file(&p);
     }
 

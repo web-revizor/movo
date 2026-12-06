@@ -9,6 +9,7 @@ mod autostart;
 mod control;
 mod live;
 mod recognizer;
+mod record_mode;
 mod settings;
 mod settings_form;
 mod tray;
@@ -47,6 +48,17 @@ fn main() -> ExitCode {
             win::attach_parent_console();
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
             return match settings::Settings::load(&path).and_then(|(s, _)| wav_mode::run(&args, &s, &dir)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+        Some("--record") => {
+            win::attach_parent_console();
+            let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+            return match settings::Settings::load(&path).and_then(|(s, _)| record_mode::run(&args, &s, &dir)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");
