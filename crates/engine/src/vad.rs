@@ -73,10 +73,10 @@ pub fn cut(audio: &[f32], range: (usize, usize), max_s: f32) -> Vec<(usize, usiz
     for (i, &e) in energy.iter().enumerate().chain([(energy.len(), &f32::INFINITY)]) {
         if e <= quiet && i >= edge && i < energy.len() - edge {
             run_start.get_or_insert(i);
-        } else if let Some(s) = run_start.take() {
-            if i - s > best_len {
-                (best, best_len) = ((s + i) / 2, i - s);
-            }
+        } else if let Some(s) = run_start.take()
+            && i - s > best_len
+        {
+            (best, best_len) = ((s + i) / 2, i - s);
         }
     }
     let at = a + best * F;

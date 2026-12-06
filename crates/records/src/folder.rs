@@ -1,0 +1,265 @@
+//! The record folder: `meta.json`, listing, atomic writes.
+
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
+use windows::core::HSTRING;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum State {
+    Recording,
+    Processing,
+    Done,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meta {
+    pub version: u32,
+    /// UTC, ISO 8601: "2026-12-06T12:05:00Z".
+    pub started: String,
+    pub app: Option<String>,
+    /// "process" | "endpoint"
+    pub source: String,
+    pub duration_s: f64,
+    pub state: State,
+    pub speakers: u32,
+    pub audio: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    pub dir: PathBuf,
+    pub meta: Meta,
+}
+
+/// `MOVO_RECORDS_DIR`, else `%APPDATA%\Movo\records`.
+pub fn root() -> PathBuf {
+    if let Some(d) = std::env::var_os("MOVO_RECORDS_DIR").filter(|d| !d.is_empty()) {
+        return PathBuf::from(d);
+    }
+    let app_data = std::env::var_os("APPDATA").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    app_data.join("Movo").join("records")
+}
+
+/// A new folder named by the local start time `YYYY-MM-DD_HH-MM-SS` (`-2`, `-3`… when taken), with its meta.json.
+pub fn create(root: &Path, started: SystemTime) -> Result<Record, String> {
+    std::fs::create_dir_all(root).map_err(|e| format!("{}: {e}", root.display()))?;
+    let (utc, local) = times(started)?;
+    let base = format!(
+        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute, local.wSecond
+    );
+    for n in 1..1000 {
+        let dir = root.join(if n == 1 { base.clone() } else { format!("{base}-{n}") });
+        match std::fs::create_dir(&dir) {
+            Ok(()) => {
+                let meta = Meta {
+                    version: 1,
+                    started: format!(
+                        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+                        utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute, utc.wSecond
+                    ),
+                    app: None,
+                    source: String::new(),
+                    duration_s: 0.0,
+                    state: State::Recording,
+                    speakers: 0,
+                    audio: false,
+                };
+                let r = Record { dir, meta };
+                r.save_meta()?;
+                return Ok(r);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("{}: {e}", dir.display())),
+        }
+    }
+    Err(format!("{}: no free folder name for {base}", root.display()))
+}
+
+/// (UTC, local) calendar time of `t`.
+fn times(t: SystemTime) -> Result<(SYSTEMTIME, SYSTEMTIME), String> {
+    const UNIX_TO_FILETIME: u64 = 11_644_473_600; // seconds from 1601-01-01 to 1970-01-01
+    let secs = t.duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs();
+    let ticks = (secs + UNIX_TO_FILETIME) * 10_000_000;
+    let ft = FILETIME { dwLowDateTime: ticks as u32, dwHighDateTime: (ticks >> 32) as u32 };
+    let (mut utc, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
+    // SAFETY: plain conversions between stack values.
+    unsafe {
+        FileTimeToSystemTime(&ft, &mut utc).map_err(|e| e.to_string())?;
+        SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).map_err(|e| e.to_string())?;
+    }
+    Ok((utc, local))
+}
+
+/// Every record under `root`, newest first; folders without a readable meta.json are skipped.
+pub fn list(root: &Path) -> Vec<Record> {
+    let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
+    let mut out: Vec<Record> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let dir = e.path();
+            let text = std::fs::read_to_string(dir.join("meta.json")).ok()?;
+            Some(Record { meta: Meta::from_json(&text)?, dir })
+        })
+        .collect();
+    out.sort_by(|a, b| (&b.meta.started, &b.dir).cmp(&(&a.meta.started, &a.dir)));
+    out
+}
+
+impl State {
+    fn name(self) -> &'static str {
+        match self {
+            State::Recording => "recording",
+            State::Processing => "processing",
+            State::Done => "done",
+            State::Failed => "failed",
+        }
+    }
+
+    fn from_name(s: &str) -> Option<State> {
+        [State::Recording, State::Processing, State::Done, State::Failed].into_iter().find(|v| v.name() == s)
+    }
+}
+
+impl Meta {
+    fn to_json(&self) -> String {
+        let v = serde_json::json!({
+            "version": self.version,
+            "started": self.started,
+            "app": self.app,
+            "source": self.source,
+            "duration_s": self.duration_s,
+            "state": self.state.name(),
+            "speakers": self.speakers,
+            "audio": self.audio,
+        });
+        serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
+    }
+
+    fn from_json(text: &str) -> Option<Meta> {
+        let v: serde_json::Value = serde_json::from_str(text).ok()?;
+        Some(Meta {
+            version: v["version"].as_u64()? as u32,
+            started: v["started"].as_str()?.to_string(),
+            app: v["app"].as_str().map(str::to_string),
+            source: v["source"].as_str().unwrap_or_default().to_string(),
+            duration_s: v["duration_s"].as_f64().unwrap_or(0.0),
+            state: State::from_name(v["state"].as_str()?)?,
+            speakers: v["speakers"].as_u64().unwrap_or(0) as u32,
+            audio: v["audio"].as_bool().unwrap_or(false),
+        })
+    }
+}
+
+impl Record {
+    pub fn save_meta(&self) -> Result<(), String> {
+        write_atomic(&self.dir.join("meta.json"), self.meta.to_json().as_bytes())
+    }
+
+    /// Recording or processing: stopped before its text was written (a crash, a power cut).
+    pub fn unfinished(&self) -> bool {
+        matches!(self.meta.state, State::Recording | State::Processing)
+    }
+}
+
+/// Writes `bytes` to a temporary file beside `path`, then renames it over `path`.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let name = path.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
+    let tmp = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
+    let res = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        move_over(&tmp, path)
+    })();
+    if res.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    res.map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Renames `from` over `to`; where Windows refuses with ERROR_NOT_SAME_DEVICE (encrypted folders), moves by copying,
+/// written through to the disk.
+fn move_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    const ERROR_NOT_SAME_DEVICE: i32 = 17;
+    match std::fs::rename(from, to) {
+        Err(e) if e.raw_os_error() == Some(ERROR_NOT_SAME_DEVICE) => {
+            let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH;
+            // SAFETY: both paths are valid wide strings for the call's duration.
+            unsafe { MoveFileExW(&HSTRING::from(from), &HSTRING::from(to), flags) }.map_err(std::io::Error::from)
+        }
+        r => r,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("movo-records-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    const T: u64 = 1_796_558_700; // 2026-12-06T12:05:00Z
+
+    #[test]
+    fn create_names_by_start_time_and_avoids_clash() {
+        let r = temp("create");
+        let t = UNIX_EPOCH + Duration::from_secs(T);
+        let a = create(&r, t).unwrap();
+        let b = create(&r, t).unwrap();
+        let name = a.dir.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(name.len(), "2026-12-06_14-05-00".len(), "{name}");
+        assert!(name.starts_with("2026-12-0") && name.ends_with("-05-00"), "{name}");
+        assert_eq!(b.dir.file_name().unwrap().to_string_lossy(), format!("{name}-2"));
+        assert_eq!(a.meta.started, "2026-12-06T12:05:00Z");
+        assert_eq!(a.meta.state, State::Recording);
+        assert!(a.dir.join("meta.json").is_file());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn meta_round_trips() {
+        let r = temp("meta");
+        let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true };
+        a.save_meta().unwrap();
+        let back = list(&r);
+        assert_eq!(back, vec![a.clone()]);
+        assert!(!back[0].unfinished());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn list_is_newest_first() {
+        let r = temp("list");
+        let old = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        let new = create(&r, UNIX_EPOCH + Duration::from_secs(T + 3600)).unwrap();
+        std::fs::create_dir_all(r.join("not-a-record")).unwrap();
+        let l = list(&r);
+        assert_eq!(l.iter().map(|x| x.dir.clone()).collect::<Vec<_>>(), vec![new.dir, old.dir]);
+        assert!(l[0].unfinished());
+        assert!(list(&r.join("missing")).is_empty());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn root_follows_the_override() {
+        // SAFETY: tests that read MOVO_RECORDS_DIR run in this one test only.
+        unsafe { std::env::set_var("MOVO_RECORDS_DIR", "C:/x/records") };
+        assert_eq!(root(), PathBuf::from("C:/x/records"));
+        unsafe { std::env::remove_var("MOVO_RECORDS_DIR") };
+        assert!(root().ends_with("Movo\\records") || root().ends_with("Movo/records"), "{}", root().display());
+    }
+}
