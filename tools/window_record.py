@@ -5,8 +5,8 @@ python -X utf8 tools/window_record.py --out DIR [--lang uk|en] [--scale 2] [--ex
 Build first: cargo build --release -p settings-window --example show (tools/build-low.ps1 on a PC in use).
 Runs the example's --record mode (a scripted pointer inside the window, neutral values) at --scale times the size,
 and writes into DIR:
-  NNNN.png    one per frame (30 fps): the window's picture set into its frame and title bar, taken from
-              docs/screenshots/<lang>/button.png (made by tools/window_shots.py) and enlarged to the same scale;
+  NNNN.png    one per frame (30 fps): the window's picture set into its frame and title bar, grabbed off screen
+              by tools/window_shots.py into a temporary folder at the start and enlarged to the same scale;
   cursor.json the pointer per frame in window logical pixels: [{"x", "y", "down"}, ...];
   meta.json   frames, fps, scale, image size, and where the window's client area sits in each image.
 DIR is emptied of earlier NNNN.png first. Raw frames go to a temporary folder and are deleted as they are converted.
@@ -18,8 +18,10 @@ import argparse
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -41,10 +43,17 @@ def main():
     a = p.parse_args()
     if not a.exe.exists():
         raise SystemExit(f"missing {a.exe}: cargo build --release -p settings-window --example show")
-    shot = ROOT / "docs" / "screenshots" / a.lang / "button.png"
-    k = a.scale
-    template = Image.open(shot).convert("RGB")
-    template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
+    frames = Path(tempfile.mkdtemp(prefix="movo-frame-"))
+    try:
+        # the window's frame and title bar, off screen, as tools/window_shots.py grabs them
+        subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tools" / "window_shots.py"), "--lang", a.lang,
+                        "--out", str(frames), "--pages", "button", "--exe", str(a.exe)], check=True, stdout=subprocess.DEVNULL)
+        shot = frames / a.lang / "button.png"
+        k = a.scale
+        template = Image.open(shot).convert("RGB")
+        template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
+    finally:
+        shutil.rmtree(frames, ignore_errors=True)
     for i in range(1, a.tries + 1):
         late = record(a, template, shot)
         if late <= a.max_late:

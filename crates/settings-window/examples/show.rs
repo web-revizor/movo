@@ -9,6 +9,9 @@
 //!   pointer events sent into the window, starting from neutral values (no button chosen yet). Each frame at 30 fps
 //!   is saved as <folder>/NNNN.rgba (same format as --check), and the pointer track as <folder>/cursor.json; then
 //!   <folder>/done is written. tools/window_record.py drives it.
+//! cargo run --release -p settings-window --example show -- --screen <folder>
+//!   for screenshots from the screen (tools/screen_shots.py): the window on screen at 200,150 and active; shows each
+//!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
 //! --lang en   the window in English (pictures named <name>-en)
 #![windows_subsystem = "console"]
 
@@ -19,6 +22,40 @@ use std::time::Duration;
 use settings_window::{Form, Hooks};
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
+
+/// The README states one by one, each held until the screenshot tool says it is taken.
+fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
+    use settings_window::with_window as w;
+    // (name, page, listening for a new button)
+    const STATES: [(&str, i32, bool); 6] =
+        [("button", 0, false), ("text", 1, false), ("microphone", 2, false), ("pill", 3, false), ("system", 4, false), ("button-learning", 0, true)];
+    let at = Rc::new(RefCell::new((0usize, false)));
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let (i, waiting) = *at.borrow();
+        let Some(&(name, page, learning)) = STATES.get(i) else {
+            let _ = slint::quit_event_loop();
+            return;
+        };
+        let file = |ext: &str| dir.join(format!("{name}{suffix}.{ext}"));
+        if !waiting {
+            w(|ui| ui.set_page(page));
+            if learning {
+                w(|ui| ui.invoke_learn());
+                settings_window::learn_press("Миша X1", 1);
+            }
+            // a moment for the window to draw the new state
+            let ready = file("ready");
+            slint::Timer::single_shot(Duration::from_millis(600), move || {
+                let _ = std::fs::write(ready, b"");
+            });
+            *at.borrow_mut() = (i, true);
+        } else if file("done").exists() {
+            *at.borrow_mut() = (i + 1, false);
+        }
+    });
+    slint::run_event_loop_until_quit().unwrap();
+}
 
 fn sample() -> Form {
     let cap = |s: &str| s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect::<String>();
@@ -53,7 +90,9 @@ fn sample() -> Form {
 fn main() {
     let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
     let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
+    let screen: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--screen").nth(1).map(Into::into);
     let quiet = check.is_some() || record.is_some();
+    let on_screen = screen.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
     let title = |en: bool| if en { "Dictation settings" } else { "Налаштування диктування" };
@@ -61,7 +100,16 @@ fn main() {
     // the check never takes the focus from whoever uses the computer: off screen, not activated
     slint::BackendSelector::new()
         .renderer_name("software".into())
-        .with_winit_window_attributes_hook(move |a| if quiet { a.with_active(false).with_position(slint::winit_030::winit::dpi::PhysicalPosition::new(-32000, -32000)) } else { a })
+        .with_winit_window_attributes_hook(move |a| {
+            use slint::winit_030::winit::dpi::PhysicalPosition;
+            if quiet {
+                a.with_active(false).with_position(PhysicalPosition::new(-32000, -32000))
+            } else if on_screen {
+                a.with_position(PhysicalPosition::new(200, 150))
+            } else {
+                a
+            }
+        })
         .select()
         .unwrap();
     let saved: Rc<RefCell<Vec<Form>>> = Rc::default();
@@ -69,7 +117,7 @@ fn main() {
     // what the pill preview was asked: Some(position) or None
     let previews: Rc<RefCell<Vec<Option<usize>>>> = Rc::default();
     let (s2, l2, l3, p2) = (saved.clone(), learns.clone(), learns.clone(), previews.clone());
-    let interactive = check.is_none() && record.is_none();
+    let interactive = check.is_none() && record.is_none() && screen.is_none();
     // the tour starts as on a first run: no button chosen yet
     let form = if record.is_some() { Form { trigger: "".into(), trigger_label: "".into(), ..sample() } } else { sample() };
     settings_window::open(
@@ -101,6 +149,9 @@ fn main() {
     .unwrap();
     if let Some(dir) = record {
         return tour::record(dir);
+    }
+    if let Some(dir) = screen {
+        return screen_states(dir, suffix);
     }
     let Some(dir) = check else {
         slint::run_event_loop_until_quit().unwrap();

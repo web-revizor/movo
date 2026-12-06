@@ -1,6 +1,7 @@
-"""Screenshots of the settings window as a person sees it: with the system title bar and border.
+"""The settings window grabbed off screen with its system title bar and border, for tools/window_record.py (the promo's
+frame around each recorded frame). The READMEs' screenshots come from tools/screen_shots.py instead.
 
-python -X utf8 tools/window_shots.py [--lang uk|en] [--out DIR] [--exe target/release/examples/show.exe] [--pages all]
+python -X utf8 tools/window_shots.py --out DIR [--lang uk|en] [--exe target/release/examples/show.exe] [--pages all]
 
 By default only the states the READMEs show are saved (README_PAGES); --pages all (or a comma-separated list) for
 the others, such as button-learning, microphone and system.
@@ -107,7 +108,7 @@ def grab(h: int) -> Image.Image | None:
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
-    p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
+    p.add_argument("--out", type=Path, required=True)
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
     p.add_argument("--pages", default=",".join(README_PAGES), help="comma-separated states to save, or 'all'")
     a = p.parse_args()

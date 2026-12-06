@@ -10,6 +10,9 @@
 //!   --glass-shot <folder>: lets the pill into screen capture for a moment while recording and saves the screen there,
 //!   glass included, as live-glass.rgba.
 //!   --size <factor>: the pill at that size (1.0 = usual), checked to be drawn and sized so.
+//!   --screen <folder>: for screenshots from the screen (tools/screen_shots.py), no checks: the pill, let into screen
+//!   capture, at recording (with text), processing, success and failure; writes <folder>/<state>.ready at each and
+//!   waits for <folder>/<state>.done (success and failure only for a moment, as they hide by themselves).
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -134,6 +137,56 @@ fn placed_as(h: HWND, screen: (RECT, f32), look: &pill::Look) -> (bool, String) 
     (good, format!("want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top))
 }
 
+const SAMPLE: &str = "Нову версію вже встановлено, налаштування збережено, а зауваження з минулої зустрічі виправлено. Завтра покажу результат команді";
+
+/// The pill's states one by one for screenshots, let into screen capture.
+fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::PathBuf) {
+    // (state, ticks of 100 ms before it is ready); success and failure hide by themselves soon after, so the tool
+    // takes them at once
+    const STATES: [(&str, u32); 4] = [("recording", 25), ("processing", 6), ("success", 1), ("failure", 2)];
+    let words: Vec<&str> = SAMPLE.split(' ').collect();
+    let at = Rc::new(Cell::new((0usize, 0u32)));
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
+        let (i, t) = at.get();
+        let h = pill_hwnd();
+        if !h.is_invalid() {
+            // SAFETY: capture setting of our own window.
+            let _ = unsafe { SetWindowDisplayAffinity(h, WDA_NONE) };
+        }
+        let Some(&(name, ticks)) = STATES.get(i) else {
+            if t > 15 {
+                let _ = slint::quit_event_loop();
+            }
+            at.set((i, t + 1));
+            return;
+        };
+        if t == 0 {
+            match name {
+                "recording" => p.recording(),
+                "processing" => p.processing(),
+                "success" => p.success(),
+                _ => p.failure("Нічого не почуто"),
+            }
+        }
+        if name == "recording" {
+            level.set(0.02 + 0.05 * ((t as f32 * 0.7).sin().abs()));
+            let n = (t as usize * words.len() / 20).min(words.len());
+            p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
+        }
+        let ready = dir.join(format!("{name}.ready"));
+        if t == ticks {
+            let _ = std::fs::write(&ready, b"");
+        }
+        if t >= ticks && dir.join(format!("{name}.done")).exists() {
+            at.set((i + 1, 0));
+        } else {
+            at.set((i, t + 1));
+        }
+    });
+    pill::run(|| {}).unwrap();
+}
+
 fn main() {
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
@@ -144,6 +197,9 @@ fn main() {
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let look = pill::Look { size, ..pill::Look::default() };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--screen").nth(1) {
+        return screen_states(p, level, dir.into());
+    }
     let shots: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--snapshots").nth(1).map(Into::into);
     let glass_shot: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--glass-shot").nth(1).map(Into::into);
     if shots.is_some() {
@@ -159,7 +215,7 @@ fn main() {
     };
     let shown_on = Rc::new(Cell::new(cursor_screen()));
     let probe = Rc::new(RefCell::new(Probe { fails: vec![] }));
-    let words = "Нову версію вже встановлено, налаштування збережено, а зауваження з минулої зустрічі виправлено. Завтра покажу результат команді".split(' ').collect::<Vec<_>>();
+    let words = SAMPLE.split(' ').collect::<Vec<_>>();
     let step = Rc::new(Cell::new(0usize));
     let cpu_mark = Rc::new(Cell::new(0.0f64));
     let timer = slint::Timer::default();
