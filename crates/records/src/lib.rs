@@ -3,9 +3,11 @@
 mod folder;
 mod markdown;
 mod pass;
+mod track;
 mod wav;
 
 pub use folder::{Meta, Record, State, create, list, open, root, write_atomic};
 pub use markdown::{Line, Who, title, to_markdown, to_text};
 pub use pass::{PassOptions, Recognize, Speakers, lines, run};
+pub use track::{Draft, Track};
 pub use wav::{WavWriter, read, repair_header};
