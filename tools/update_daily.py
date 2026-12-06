@@ -3,13 +3,15 @@ window), waits for it to end, copies the exe over, starts it again.
 
 python tools/update_daily.py [--exe target/release/tinyasr-ptt.exe] [--dest dist/tinyasr-ptt-2.0.0-dev]
 
-Touches only the daily copy's exe (settings and models stay); stops nothing else. Fails if the copy does not quit in
+Touches only the daily copy's exe, and adds the paragraph model (models/tinypar.tpar) when it is missing (settings
+and other models stay); stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
 Run it directly, never under guarded-run.ps1: the guard ends its whole process tree, the started copy included.
 """
 import argparse
 import ctypes
 import ctypes.wintypes as wt
+import gzip
 import shutil
 import subprocess
 import sys
@@ -64,6 +66,11 @@ def main():
         print(f"quit the daily copy (pid {pid})")
     time.sleep(0.5)  # the exe file is released a moment after the process ends
     shutil.copy2(args.exe, app)
+    para = args.dest / "models" / "tinypar.tpar"
+    if (args.dest / "models").is_dir() and not para.exists():
+        with gzip.open(ROOT / "vendor" / "tinyasr" / "models" / "tinypar.tpar.gz", "rb") as f, open(para, "wb") as o:
+            shutil.copyfileobj(f, o)
+        print(f"added {para}")
     subprocess.Popen([str(app)], cwd=str(args.dest), creationflags=0x00000008)  # DETACHED_PROCESS
     time.sleep(3)
     running = daily_trays(app)
