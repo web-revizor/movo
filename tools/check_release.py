@@ -6,12 +6,14 @@ Needs the portable folder (tools/make_portable.py). Packs it twice with tools/ma
 (movo-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
   Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
   menu shortcut runs does, windows open off screen and inactive through
-  MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); the settings file appears above
-  the program's folder; a setting written there by hand is kept through what follows;
-  started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 3) quits it,
-  Update.exe applies 2.0.1 and starts it again, the setting is still there;
-  uninstalling removes the folder and the copy's entry in the installed programs, and leaves the user's own
-  start-with-Windows value as it was.
+  MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); a settings file an earlier version kept
+  above the program's folder is taken over into the user's settings folder (MOVO_SETTINGS_DIR, a temporary one in
+  place of %AppData%\\Movo), and those settings are kept through what follows;
+  started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 4) quits it,
+  Update.exe applies 2.0.1 and starts it again, the settings are still there;
+  Setup.exe run again over the install keeps them too;
+  uninstalling removes the folder and the copy's entry in the installed programs, leaves the settings and the user's
+  own start-with-Windows value as they were.
 Everything it made (processes from the folder, the install, the feed) is removed after, also on failure.
 """
 import json
@@ -86,6 +88,9 @@ def steps(feed: Path, root: Path, env: dict):
     check(exe.is_file() and (root / "Update.exe").is_file(), "Setup.exe installs into the chosen folder")
     check(version_of(root) == "2.0.0", f"version 2.0.0 installed ({version_of(root)!r})")
     check((root / EXE).is_file(), "the stub a shortcut starts sits above the program's folder")
+    # settings an earlier version kept above the program's folder
+    old = root / "movo.json"
+    old.write_text(json.dumps({"trigger": "key:135", "overlay_size": 130, "my_note": 1}), encoding="utf-8")
     subprocess.Popen([str(root / EXE)], env=env)
     started = until(lambda: pids(exe), 30)
     check(bool(started), "the stub starts the installed copy")
@@ -93,14 +98,14 @@ def steps(feed: Path, root: Path, env: dict):
         return
     tray = tray_of(started[0])
     check(bool(tray) and until(lambda: icon_shown(tray), 5), "its tray icon shows")
-    settings = root / "movo.json"
+    settings = Path(env["MOVO_SETTINGS_DIR"]) / "movo.json"
     check(bool(until(settings.is_file, 10)) and not (root / "current" / "movo.json").exists(),
-          "settings above the program's folder, not in it")
+          "settings in the user's own folder, not in the program's")
     quit_app(exe)
     check(not pids(exe), "Вийти ends it")
     s = json.loads(settings.read_text(encoding="utf-8"))
-    s.update({"trigger": "key:135", "overlay_size": 130})
-    settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135" and s.get("my_note") == 1,
+          "settings kept above the program by an earlier version are taken over")
 
     release(feed, "2.0.1")
     check(any(f.name.endswith("2.0.1-delta.nupkg") for f in feed.iterdir()), "2.0.1 comes with a delta from 2.0.0")
@@ -130,10 +135,20 @@ def steps(feed: Path, root: Path, env: dict):
     check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135", "settings kept through the update")
     quit_app(exe)
 
+    # Setup run again over the install (a reinstall) replaces the whole install folder
+    s["overlay_size"] = 140
+    settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    subprocess.run([str(feed / f"{ID}-win-Setup.exe"), "--silent", "--installto", str(root)], env=env, timeout=180)
+    check(version_of(root) == "2.0.1", f"Setup run again installs over the copy ({version_of(root)!r})")
+    quit_app(exe)  # a reinstall may start it
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    check(s.get("overlay_size") == 140 and s.get("trigger") == "key:135", "settings kept through a reinstall")
+
     check(uninstall_entry(), "listed in the installed programs")
     subprocess.run([str(root / "Update.exe"), "--silent", "uninstall"], env=env, timeout=120)
     check(bool(until(lambda: not (root / "current").exists(), 30)), "uninstalling removes the program")
     check(not uninstall_entry(), "and its entry in the installed programs")
+    check(settings.is_file(), "the user's settings stay after uninstalling, for a later install")
     check(check_app.run_value() == run_before, "the user's start-with-Windows value stays as it was")
 
 
@@ -142,7 +157,9 @@ def main():
         sys.exit("run tools/make_portable.py first")
     tmp = Path(tempfile.mkdtemp(prefix="tinyasr-release-check-"))
     feed, root = tmp / "feed", tmp / "install"
-    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_SEPARATE": "1", "MOVO_UPDATES": str(feed)}
+    # the user's own settings folder (%AppData%\Movo) is never touched: the copy keeps its settings in the temporary one
+    env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_SEPARATE": "1", "MOVO_UPDATES": str(feed),
+           "MOVO_SETTINGS_DIR": str(tmp / "user-settings")}
     try:
         steps(feed, root, env)
     finally:

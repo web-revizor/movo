@@ -38,6 +38,10 @@ fn main() -> ExitCode {
         }
     };
     let path = live::settings_path(&exe);
+    if let Err(e) = settings::take_over_old(exe.parent().unwrap_or(std::path::Path::new(".")), &path) {
+        win::error_box(&texts::trf("Не вдалося перенести налаштування: {}", &[&e]));
+        return ExitCode::FAILURE;
+    }
     let r = match args.first().map(String::as_str) {
         Some("--wav") => {
             win::attach_parent_console();

@@ -71,7 +71,7 @@ The indicator in each state: recording, recognizing, pasted, nothing heard.
 ![Pasted](docs/screenshots/pill/success.png)
 ![Nothing heard](docs/screenshots/pill/failure.png)
 
-Settings live in `movo.json` next to the program (installed copy: one folder above `current`). The window writes it; you may edit it by hand too.
+Settings live in `movo.json`: for the installed copy in `%AppData%\Movo` (kept through updates, a reinstall and uninstalling), for the portable zip next to the program. The window writes it; you may edit it by hand too.
 
 Windows running as administrator ignore a normal program's input: to dictate into them, start Movo as administrator as well.
 

@@ -489,7 +489,12 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                 }
                 let relabel = new.ui_language != c.parts.s.ui_language;
+                // the first button saved starts dictation, so it gets the notice a start with a button gets
+                let started = c.parts.s.trigger.is_empty() && !new.trigger.is_empty();
                 apply_live(c, new, &tx);
+                if started {
+                    c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
+                }
                 if relabel {
                     // the window's own texts follow by themselves; the lists the program made are made again
                     let (f, _) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));

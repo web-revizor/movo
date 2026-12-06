@@ -105,16 +105,35 @@ impl Default for Settings {
     }
 }
 
-/// Where the settings file lives for the exe at `exe_dir`: next to it; for a copy installed by Setup.exe or unpacked
-/// from its portable zip (the exe in `current`, Update.exe beside that folder), in the folder above, which updates
-/// keep; for a build inside a Cargo `target*` folder (dev runs), in the folder that holds that `target*` folder (the
-/// repository root).
+/// The folder above `current` of a copy installed by Setup.exe or unpacked from its portable zip (the exe in
+/// `current`, Update.exe beside that folder).
+fn install_root(exe_dir: &Path) -> Option<&Path> {
+    let root = exe_dir.parent()?;
+    (exe_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current")) && root.join("Update.exe").is_file()).then_some(root)
+}
+
+/// The settings folder of a copy installed by Setup.exe: `%AppData%\Movo`, which updates, a new Setup run and an
+/// uninstall leave alone (the last two remove the install folder). `MOVO_SETTINGS_DIR` replaces it (checks).
+fn user_dir() -> Option<PathBuf> {
+    std::env::var_os("MOVO_SETTINGS_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Movo")))
+}
+
+/// Where the settings file lives for the exe at `exe_dir`: next to it; for a copy installed by Setup.exe, in the
+/// user's own folder (`user_dir`); for one unpacked from the portable zip (`.portable` beside `current`), in the
+/// folder above `current`, which updates keep and which travels with the copy; for a build inside a Cargo `target*`
+/// folder (dev runs), in the folder that holds that `target*` folder (the repository root).
 pub fn dir_for(exe_dir: &Path) -> PathBuf {
-    if exe_dir.file_name().is_some_and(|n| n.eq_ignore_ascii_case("current"))
-        && let Some(root) = exe_dir.parent()
-        && root.join("Update.exe").is_file()
-    {
-        return root.to_path_buf();
+    place(exe_dir, user_dir())
+}
+
+fn place(exe_dir: &Path, user: Option<PathBuf>) -> PathBuf {
+    if let Some(root) = install_root(exe_dir) {
+        return match user {
+            Some(u) if !root.join(".portable").exists() => u,
+            _ => root.to_path_buf(),
+        };
     }
     let mut p = exe_dir;
     while let Some(parent) = p.parent() {
@@ -124,6 +143,29 @@ pub fn dir_for(exe_dir: &Path) -> PathBuf {
         p = parent;
     }
     exe_dir.to_path_buf()
+}
+
+/// Settings an installed copy kept above `current` before they moved to the user's folder: copied to `to` once,
+/// while `to` does not exist yet, so the first start after the update keeps them. The old file stays (the next Setup
+/// run removes it with the install folder). Returns whether a file was copied.
+pub fn take_over_old(exe_dir: &Path, to: &Path) -> Result<bool, String> {
+    let Some(root) = install_root(exe_dir) else { return Ok(false) };
+    let old = root.join(FILE);
+    if to.exists() || !old.is_file() || to == old {
+        return Ok(false);
+    }
+    let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| err(dir, e))?;
+    }
+    // a whole copy or none: a copy cut short would read as a broken file
+    let tmp = to.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::copy(&old, &tmp).map_err(|e| err(&old, e))?;
+    move_over(&tmp, to).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        err(to, e)
+    })?;
+    Ok(true)
 }
 
 impl Settings {
@@ -502,23 +544,52 @@ mod tests {
     }
 
     #[test]
-    fn installed_copies_keep_settings_above_the_program() {
-        let root = std::env::temp_dir().join(format!("movo-test-installed-{}", std::process::id()));
+    fn installed_copies_keep_settings_outside_the_install_folder() {
+        let base = std::env::temp_dir().join(format!("movo-test-installed-{}", std::process::id()));
+        let (root, user) = (base.join("movo"), base.join("AppData/Movo"));
         let current = root.join("current");
         std::fs::create_dir_all(current.join("models")).unwrap();
         // a folder named current without Update.exe beside it is an ordinary folder
-        assert_eq!(dir_for(&current), current);
+        assert_eq!(place(&current, Some(user.clone())), current);
         std::fs::write(root.join("Update.exe"), b"").unwrap();
-        assert_eq!(dir_for(&current), root, "settings survive updates, which replace current");
-        // the model shipped with the program is found from the settings above it
+        assert_eq!(place(&current, Some(user.clone())), user, "a new Setup run and an uninstall remove the install folder");
+        assert_eq!(place(&current, None), root, "no user folder known: above the program, which updates keep");
+        // the model shipped with the program is found from the settings elsewhere
         std::fs::write(current.join("models/m.tzf"), b"").unwrap();
         let s = Settings { model: "models/m.tzf".into(), ..Settings::default() };
-        assert_eq!(s.model_path(&root, &current), current.join("models/m.tzf"));
+        assert_eq!(s.model_path(&user, &current), current.join("models/m.tzf"));
         // one beside the settings comes first
-        std::fs::create_dir_all(root.join("models")).unwrap();
-        std::fs::write(root.join("models/m.tzf"), b"").unwrap();
-        assert_eq!(s.model_path(&root, &current), root.join("models/m.tzf"));
-        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(user.join("models")).unwrap();
+        std::fs::write(user.join("models/m.tzf"), b"").unwrap();
+        assert_eq!(s.model_path(&user, &current), user.join("models/m.tzf"));
+        // the portable zip keeps them with itself
+        std::fs::write(root.join(".portable"), b"").unwrap();
+        assert_eq!(place(&current, Some(user.clone())), root);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn settings_kept_above_the_program_are_taken_over_once() {
+        let base = std::env::temp_dir().join(format!("movo-test-take-over-{}", std::process::id()));
+        let (root, user) = (base.join("movo"), base.join("AppData/Movo"));
+        let current = root.join("current");
+        std::fs::create_dir_all(&current).unwrap();
+        std::fs::write(root.join("Update.exe"), b"").unwrap();
+        let (old, new) = (root.join(FILE), user.join(FILE));
+        let text = r#"{"trigger": "mouse:x2", "lang": "en,uk", "my_note": 1}"#;
+        std::fs::write(&old, text).unwrap();
+        let first = take_over_old(&current, &new);
+        let copied = std::fs::read_to_string(&new).ok();
+        std::fs::write(&new, r#"{"trigger": "key:135"}"#).unwrap();
+        let second = take_over_old(&current, &new);
+        let kept = std::fs::read_to_string(&new).unwrap();
+        let left: Vec<_> = std::fs::read_dir(&user).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(first, Ok(true));
+        assert_eq!(copied.as_deref(), Some(text), "the whole file, unknown keys included");
+        assert_eq!(second, Ok(false));
+        assert_eq!(kept, r#"{"trigger": "key:135"}"#, "settings made in the new place are never replaced");
+        assert_eq!(left, [FILE], "no temporary file left");
     }
 
     #[test]
