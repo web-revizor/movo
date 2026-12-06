@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_USER, NIM_ADD, NIM_DELETE, NIM_MODIFY, NOTIFYICONDATAW, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
@@ -26,6 +26,8 @@ const UPDATE: u32 = WM_APP + 2;
 pub const CLOSED: usize = usize::MAX;
 /// The `Tray` is dropped: remove the icon and end the thread.
 const REMOVE: u32 = WM_APP + 3;
+/// Show the pending notice.
+const NOTICE: u32 = WM_APP + 4;
 const IDLE_ICO: &[u8] = include_bytes!("../icons/idle.ico");
 const RECORDING_ICO: &[u8] = include_bytes!("../icons/recording.ico");
 
@@ -49,6 +51,8 @@ type Choice = Box<dyn Fn(usize) + Send>;
 struct Look {
     icon: Icon,
     tip: String,
+    /// title and text of a notice waiting to be shown
+    notice: Option<(String, String)>,
 }
 
 struct State {
@@ -72,7 +76,7 @@ pub struct Tray {
 impl Tray {
     /// `items` is asked for the menu each time it opens; `choice` gets the chosen line's id (on the tray thread).
     pub fn start(icon: Icon, tip: &str, items: Items, choice: Choice) -> Result<Tray, String> {
-        let look = Arc::new(Mutex::new(Look { icon, tip: tip.into() }));
+        let look = Arc::new(Mutex::new(Look { icon, tip: tip.into(), notice: None }));
         let l = look.clone();
         let (tx, rx) = mpsc::channel();
         let thread = std::thread::Builder::new()
@@ -91,6 +95,15 @@ impl Tray {
         }
         // SAFETY: posting to our window; fails harmlessly if it is gone.
         let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), UPDATE, WPARAM(0), LPARAM(0)) };
+    }
+
+    /// A pop-up notice next to the icon (Windows may hold it back, e.g. in focus assist); any thread.
+    pub fn notice(&self, title: &str, text: &str) {
+        if let Ok(mut g) = self.look.lock() {
+            g.notice = Some((title.into(), text.into()));
+        }
+        // SAFETY: as in set().
+        let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), NOTICE, WPARAM(0), LPARAM(0)) };
     }
 
     #[cfg(test)]
@@ -191,6 +204,21 @@ fn data(hwnd: HWND) -> NOTIFYICONDATAW {
     d
 }
 
+fn show_notice(hwnd: HWND) {
+    let Some((title, text)) = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.look.lock().ok().and_then(|mut l| l.notice.take()))) else { return };
+    let mut d = data(hwnd);
+    d.uFlags = NIF_INFO;
+    d.dwInfoFlags = NIIF_USER;
+    for (dst, c) in d.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
+        *dst = c;
+    }
+    for (dst, c) in d.szInfo.iter_mut().zip(text.encode_utf16().take(255)) {
+        *dst = c;
+    }
+    // SAFETY: a filled NOTIFYICONDATAW for our window.
+    let _ = unsafe { Shell_NotifyIconW(NIM_MODIFY, &d) };
+}
+
 fn notify(hwnd: HWND, op: windows::Win32::UI::Shell::NOTIFY_ICON_MESSAGE) -> bool {
     let d = data(hwnd);
     // SAFETY: a filled NOTIFYICONDATAW for our window.
@@ -250,6 +278,10 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         }
         UPDATE => {
             notify(hwnd, NIM_MODIFY);
+            LRESULT(0)
+        }
+        NOTICE => {
+            show_notice(hwnd);
             LRESULT(0)
         }
         REMOVE => {
