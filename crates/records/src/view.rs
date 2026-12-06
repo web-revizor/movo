@@ -1,0 +1,259 @@
+//! What the window shows of a record: its text read back from `record.md` (or the draft), the row's date and
+//! summary; and the record actions: delete, export.
+
+use std::path::Path;
+
+use texts::{tr, trf};
+
+use crate::folder::{Meta, Record};
+use crate::markdown::{Line, Who, to_markdown, to_text};
+
+/// A speaker name in either language the program speaks.
+fn who_of(name: &str) -> Who {
+    match name {
+        "Я" | "Me" => Who::Me,
+        _ => ["Мовець ", "Speaker "]
+            .iter()
+            .find_map(|p| name.strip_prefix(p).and_then(|n| n.parse().ok()))
+            .map_or(Who::Them, Who::Speaker),
+    }
+}
+
+fn seconds(clock: &str) -> Option<f64> {
+    let mut it = clock.split(':').map(|p| p.parse::<u64>().ok());
+    let (h, m, s) = (it.next()??, it.next()??, it.next()??);
+    Some((h * 3600 + m * 60 + s) as f64)
+}
+
+/// Title and lines of a `record.md`.
+pub fn parse_markdown(s: &str) -> (String, Vec<Line>) {
+    let mut title = String::new();
+    let mut out = vec![];
+    for l in s.lines() {
+        if let Some(t) = l.strip_prefix("# ").filter(|_| title.is_empty() && out.is_empty()) {
+            title = t.to_string();
+        } else if let Some(rest) = l.strip_prefix('`')
+            && let Some((clock, rest)) = rest.split_once("` **")
+            && let Some((name, text)) = rest.split_once(":** ")
+            && let Some(start) = seconds(clock)
+        {
+            out.push(Line { start, who: who_of(name), text: text.to_string() });
+        }
+    }
+    (title, out)
+}
+
+/// The lines of a `draft.md` («Я», «Вони»), empty ones left out.
+pub fn parse_draft(s: &str) -> Vec<Line> {
+    s.lines()
+        .filter_map(|l| {
+            let (name, text) = l.strip_prefix("**")?.split_once(":**")?;
+            let text = text.trim();
+            (!text.is_empty()).then(|| Line { start: 0.0, who: who_of(name), text: text.to_string() })
+        })
+        .collect()
+}
+
+/// The row's date from the folder name (local start time): «Сьогодні, 11:00», «Вчора, 16:30», «4 грудня»,
+/// «4 грудня 2025». `today`: local (year, month, day).
+pub fn when(folder: &str, today: (i32, u32, u32)) -> String {
+    let num = |r: std::ops::Range<usize>| folder.get(r).and_then(|v| v.parse::<u32>().ok());
+    let (Some(y), Some(m @ 1..=12), Some(d @ 1..=31), Some(h), Some(min)) = (num(0..4), num(5..7), num(8..10), num(11..13), num(14..16)) else {
+        return folder.to_string();
+    };
+    let day = days(y as i32, m, d);
+    let now = days(today.0, today.1, today.2);
+    if day == now {
+        trf("Сьогодні, {}", &[&format!("{h:02}:{min:02}")])
+    } else if day + 1 == now {
+        trf("Вчора, {}", &[&format!("{h:02}:{min:02}")])
+    } else if y as i32 == today.0 {
+        format!("{d} {}", crate::markdown::month(m))
+    } else {
+        format!("{d} {} {y}", crate::markdown::month(m))
+    }
+}
+
+/// Days since 1970-01-01 of a civil date (Howard Hinnant's algorithm).
+fn days(y: i32, m: u32, d: u32) -> i64 {
+    let y = i64::from(y) - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (i64::from(m) + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// «32 хв · 3 учасники · є аудіо».
+pub fn summary(meta: &Meta) -> String {
+    let minutes = (meta.duration_s / 60.0).round().max(1.0) as u64;
+    let mut parts = vec![trf("{} хв", &[&minutes])];
+    if meta.speakers > 0 {
+        let n = meta.speakers + 1;
+        parts.push(match (n % 10, n % 100) {
+            (1, r) if r != 11 => trf("{} учасник", &[&n]),
+            (2..=4, r) if !(12..=14).contains(&r) => trf("{} учасники", &[&n]),
+            _ => trf("{} учасників", &[&n]),
+        });
+    }
+    if meta.audio {
+        parts.push(tr("є аудіо").to_string());
+    }
+    parts.join(" · ")
+}
+
+/// The record's title and lines: `record.md` when written, else the draft (`true`).
+pub fn text(rec: &Record) -> (String, Vec<Line>, bool) {
+    if let Ok(md) = std::fs::read_to_string(rec.dir.join("record.md")) {
+        let (title, lines) = parse_markdown(&md);
+        return (title, lines, false);
+    }
+    let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    let title = crate::markdown::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s);
+    let draft = std::fs::read_to_string(rec.dir.join("draft.md")).map(|d| parse_draft(&d)).unwrap_or_default();
+    (title, draft, true)
+}
+
+/// Deletes a finished record's folder; only a folder directly under `root`.
+pub fn delete(root: &Path, rec: &Record) -> Result<(), String> {
+    if rec.unfinished() {
+        return Err(tr("Запис ще не завершено").into());
+    }
+    let canon = |p: &Path| std::fs::canonicalize(p).map_err(|e| format!("{}: {e}", p.display()));
+    if canon(&rec.dir)?.parent() != Some(canon(root)?.as_path()) {
+        return Err(format!("{}: not a record folder", rec.dir.display()));
+    }
+    std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))
+}
+
+/// Writes the record's text to `path`: Markdown as `record.md` has it, or plain text.
+pub fn export(rec: &Record, path: &Path, plain: bool) -> Result<(), String> {
+    let (title, lines, _) = text(rec);
+    let body = if plain { to_text(&title, &lines) } else { to_markdown(&title, &lines) };
+    std::fs::write(path, body).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::folder::State;
+
+    fn lines() -> Vec<Line> {
+        vec![
+            Line { start: 4.0, who: Who::Me, text: "Добрий день".into() },
+            Line { start: 11.0, who: Who::Speaker(1), text: "Так, чути добре.".into() },
+            Line { start: 3725.0, who: Who::Them, text: "Бувайте".into() },
+        ]
+    }
+
+    fn temp_root(name: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("movo-view-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn markdown_reads_back() {
+        let md = to_markdown("Telegram · 6 грудня 2026, 14:05 · 32 хв", &lines());
+        assert_eq!(parse_markdown(&md), ("Telegram · 6 грудня 2026, 14:05 · 32 хв".to_string(), lines()));
+    }
+
+    #[test]
+    fn markdown_names_in_english_read_back() {
+        let md = "# T\n\n`00:00:04` **Me:** a\n`00:00:11` **Speaker 2:** b\n`00:00:12` **Them:** c\n";
+        let (_, l) = parse_markdown(md);
+        assert_eq!(l.iter().map(|l| l.who).collect::<Vec<_>>(), [Who::Me, Who::Speaker(2), Who::Them]);
+    }
+
+    #[test]
+    fn markdown_keeps_colons_and_stars_in_text() {
+        let md = "# T\n\n`00:01:00` **Я:** час: 10:30, **важливо**\n";
+        assert_eq!(parse_markdown(md).1[0].text, "час: 10:30, **важливо**");
+        assert_eq!(parse_markdown(md).1[0].start, 60.0);
+    }
+
+    #[test]
+    fn draft_reads_both_sides_without_empty() {
+        let d = "# Розмова · 6 грудня 2026, 14:05 · 1 хв (чернетка)\n\n**Я:** привіт\n\n**Вони:** \n";
+        assert_eq!(parse_draft(d), vec![Line { start: 0.0, who: Who::Me, text: "привіт".into() }]);
+    }
+
+    #[test]
+    fn when_says_today_yesterday_date_year() {
+        assert_eq!(when("2026-12-06_11-00-05", (2026, 12, 6)), "Сьогодні, 11:00");
+        assert_eq!(when("2026-12-05_16-30-00", (2026, 12, 6)), "Вчора, 16:30");
+        assert_eq!(when("2026-11-30_09-00-00", (2026, 12, 1)), "Вчора, 09:00");
+        assert_eq!(when("2025-12-31_09-00-00", (2026, 1, 1)), "Вчора, 09:00");
+        assert_eq!(when("2026-12-04_09-00-00", (2026, 12, 6)), "4 грудня");
+        assert_eq!(when("2025-12-04_09-00-00", (2026, 12, 6)), "4 грудня 2025");
+        assert_eq!(when("odd", (2026, 12, 6)), "odd");
+    }
+
+    fn meta(duration_s: f64, speakers: u32, audio: bool) -> Meta {
+        Meta {
+            version: 1,
+            started: "2026-12-06T12:05:00Z".into(),
+            app: None,
+            source: "endpoint".into(),
+            duration_s,
+            state: State::Done,
+            speakers,
+            audio,
+        }
+    }
+
+    #[test]
+    fn summary_counts_people_in_ukrainian_forms() {
+        assert_eq!(summary(&meta(1920.0, 2, false)), "32 хв · 3 учасники");
+        assert_eq!(summary(&meta(60.0, 4, true)), "1 хв · 5 учасників · є аудіо");
+        assert_eq!(summary(&meta(20.0, 0, false)), "1 хв");
+        assert_eq!(summary(&meta(600.0, 20, false)), "10 хв · 21 учасник");
+    }
+
+    fn record(root: &Path) -> Record {
+        crate::folder::create(root, std::time::SystemTime::now()).unwrap()
+    }
+
+    #[test]
+    fn text_is_record_else_draft_else_nothing() {
+        let root = temp_root("text");
+        let rec = record(&root);
+        assert_eq!(text(&rec).1, vec![], "no files yet");
+        std::fs::write(rec.dir.join("draft.md"), "# x (чернетка)\n\n**Я:** a\n\n**Вони:** b\n").unwrap();
+        let (_, l, draft) = text(&rec);
+        assert!(draft && l.len() == 2);
+        std::fs::write(rec.dir.join("record.md"), to_markdown("T", &lines())).unwrap();
+        assert_eq!(text(&rec), ("T".to_string(), lines(), false));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_removes_only_finished_child_of_root() {
+        let root = temp_root("delete");
+        let mut rec = record(&root);
+        assert!(delete(&root, &rec).is_err(), "still recording");
+        assert!(rec.dir.exists());
+        rec.meta.state = State::Done;
+        rec.save_meta().unwrap();
+        let elsewhere = temp_root("delete-other");
+        assert!(delete(&elsewhere, &rec).is_err(), "not under that root");
+        assert!(rec.dir.exists());
+        delete(&root, &rec).unwrap();
+        assert!(!rec.dir.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn export_writes_markdown_or_plain() {
+        let root = temp_root("export");
+        let rec = record(&root);
+        std::fs::write(rec.dir.join("record.md"), to_markdown("T", &lines())).unwrap();
+        let (md, txt) = (root.join("a.md"), root.join("a.txt"));
+        export(&rec, &md, false).unwrap();
+        export(&rec, &txt, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&md).unwrap(), to_markdown("T", &lines()));
+        assert_eq!(std::fs::read_to_string(&txt).unwrap(), to_text("T", &lines()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

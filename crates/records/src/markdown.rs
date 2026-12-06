@@ -31,7 +31,7 @@ fn clock(s: f64) -> String {
     format!("{:02}:{:02}:{:02}", t / 3600, t / 60 % 60, t % 60)
 }
 
-fn month(m: u32) -> &'static str {
+pub(crate) fn month(m: u32) -> &'static str {
     match m {
         1 => tr("січня"),
         2 => tr("лютого"),

@@ -67,6 +67,11 @@ pub fn create(root: &Path, started: SystemTime) -> Result<Record, String> {
     Err(format!("{}: no free folder name for {base}", root.display()))
 }
 
+/// Today's local date (year, month, day).
+pub fn today() -> (i32, u32, u32) {
+    times(SystemTime::now()).map_or((1970, 1, 1), |(_, l)| (i32::from(l.wYear), u32::from(l.wMonth), u32::from(l.wDay)))
+}
+
 /// (UTC, local) calendar time of `t`.
 fn times(t: SystemTime) -> Result<(SYSTEMTIME, SYSTEMTIME), String> {
     const UNIX_TO_FILETIME: u64 = 11_644_473_600; // seconds from 1601-01-01 to 1970-01-01

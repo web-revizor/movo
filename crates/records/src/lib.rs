@@ -5,11 +5,13 @@ mod markdown;
 mod pass;
 mod recorder;
 mod track;
+mod view;
 mod wav;
 
-pub use folder::{Meta, Record, State, create, list, open, root, write_atomic};
+pub use folder::{Meta, Record, State, create, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, title, to_markdown, to_text};
 pub use pass::{PassOptions, Recognize, Speakers, lines, run};
 pub use recorder::{Clock, Recorder, Stream};
 pub use track::{Draft, Track};
+pub use view::{delete, export, parse_draft, parse_markdown, summary, text, when};
 pub use wav::{WavWriter, read, repair_header};

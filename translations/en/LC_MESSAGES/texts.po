@@ -276,3 +276,24 @@ msgstr "The previous recording is still being processed"
 
 msgid "Звук комп'ютера не записується: {}"
 msgstr "The PC's sound cannot be recorded: {}"
+
+msgid "Сьогодні, {}"
+msgstr "Today, {}"
+
+msgid "Вчора, {}"
+msgstr "Yesterday, {}"
+
+msgid "{} учасник"
+msgstr "{} participant"
+
+msgid "{} учасники"
+msgstr "{} participants"
+
+msgid "{} учасників"
+msgstr "{} participants"
+
+msgid "є аудіо"
+msgstr "audio kept"
+
+msgid "Запис ще не завершено"
+msgstr "The recording is not finished yet"
