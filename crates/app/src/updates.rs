@@ -99,6 +99,12 @@ fn look(um: &UpdateManager) -> Option<Ready> {
     Some(Ready { version: asset.Version.clone(), asset })
 }
 
+/// Has the update applied once this process has ended (the caller then quits as usual), and the program started again.
+pub fn apply_after_exit(r: &Ready) -> Result<(), String> {
+    let um = manager().ok_or_else(|| "no updates here".to_string())?;
+    um.wait_exit_then_apply_updates(&r.asset, false, true, Vec::<String>::new()).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,10 +166,4 @@ mod tests {
         std::thread::sleep(200 * MS);
         assert!(done.is_finished(), "no 10 s wait once the sender is gone");
     }
-}
-
-/// Has the update applied once this process has ended (the caller then quits as usual), and the program started again.
-pub fn apply_after_exit(r: &Ready) -> Result<(), String> {
-    let um = manager().ok_or_else(|| "no updates here".to_string())?;
-    um.wait_exit_then_apply_updates(&r.asset, false, true, Vec::<String>::new()).map_err(|e| e.to_string())
 }

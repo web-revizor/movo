@@ -791,7 +791,8 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: Result<String, String>) 
     refresh_records(c);
     match r {
         Ok(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
-        Err(e) => c.parts.tray.notice(tr("Запис не вдався"), &e),
+        // never tried again on its own: the click opens the record, its audio kept
+        Err(e) => c.parts.tray.notice_click(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),
     }
 }
 
