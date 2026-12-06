@@ -222,7 +222,7 @@ pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
     }
     if a.pass {
         let t = Instant::now();
-        crate::records_pass::run(&mut rec, &a.s, &a.paths)?;
+        crate::records_pass::run(&mut rec, &a.s, &a.paths, Default::default())?;
         println!("pass: {:.2} s for {:.1} s audio", t.elapsed().as_secs_f64(), rec.meta.duration_s);
     }
     println!("{}", a.dir.display());

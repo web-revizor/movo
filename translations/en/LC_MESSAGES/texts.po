@@ -354,3 +354,15 @@ msgstr "Part of the conversation cannot be recorded: {}"
 
 msgid "Запис зупинено: він триває вже 3 години. Почніть новий, якщо розмова триває."
 msgstr "Recording stopped: it has run for 3 hours. Start a new one if the conversation goes on."
+
+msgid "Аудіо цього запису вже немає"
+msgstr "This record's audio is no longer there"
+
+msgid "Запис не вдалося обробити."
+msgstr "The record could not be processed."
+
+msgid "Не вдалося обробити ще раз"
+msgstr "Could not process again"
+
+msgid "Обробку зупинено; показано чернетку."
+msgstr "Processing stopped; the draft is shown."

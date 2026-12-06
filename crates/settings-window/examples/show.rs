@@ -110,7 +110,8 @@ fn sample() -> Form {
 }
 
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
-    let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
+    let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (r7, r8) = (asked.clone(), asked);
     Hooks {
         record_toggle: Box::new(move || r1.borrow_mut().push("toggle".into())),
         record_open: Box::new(move |k| {
@@ -122,6 +123,8 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_save: Box::new(move |k, f| r4.borrow_mut().push(format!("save {k} {f}"))),
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
+        record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
+        record_retry: Box::new(move |k| r8.borrow_mut().push(format!("retry {k}"))),
         ..quiet_hooks()
     }
 }
@@ -138,20 +141,25 @@ fn quiet_hooks() -> Hooks {
         record_save: Box::new(|_, _| {}),
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
+        record_stop: Box::new(|_| {}),
+        record_retry: Box::new(|_| {}),
     }
 }
 
 const OPENED: &str = "2026-12-05_16-30-00";
 
-/// Sample records: one recording now, one processing, one done.
+/// Sample records: one recording now, one processing, one done, one stopped and one failed (both can be processed
+/// again).
 fn show_records() {
     use settings_window::{RecordPhase, Row, RowState};
-    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state };
+    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state, retry: matches!(state, RowState::Failed | RowState::Stopped) };
     settings_window::records(
         &[
             row("2026-12-06_14-05-00", "Сьогодні, 14:05", "Розмова", "12 хв", RowState::Recording),
             row("2026-12-06_11-00-00", "Сьогодні, 11:00", "Zoom", "48 хв · 4 учасники", RowState::Processing),
             row(OPENED, "Вчора, 16:30", "Teams", "32 хв · 3 учасники · є аудіо", RowState::Done),
+            row("2026-12-05_10-00-00", "Вчора, 10:00", "Telegram", "", RowState::Stopped),
+            row("2026-12-04_09-00-00", "4 грудня, 09:00", "Розмова", "", RowState::Failed),
         ],
         RecordPhase::Recording,
     );
@@ -186,6 +194,8 @@ fn record_view(n: usize) -> settings_window::RecordView {
         meta: "Вчора, 16:30 · 32 хв".into(),
         note: String::new(),
         busy: false,
+        stoppable: false,
+        retry: false,
         speakers: speakers.into(),
         lines,
     }
@@ -390,7 +400,7 @@ fn main() {
             }
             13 => {
                 shot("records");
-                ok(w(|ui| ui.get_records().row_count() == 3 && ui.get_record_phase() == 1) == Some(true), "the list shows the records and the recording now");
+                ok(w(|ui| ui.get_records().row_count() == 5 && ui.get_record_phase() == 1) == Some(true), "the list shows the records and the recording now");
                 w(|ui| ui.invoke_record_toggle());
                 w(|ui| ui.invoke_record_show(OPENED.into()));
             }
@@ -506,9 +516,30 @@ fn main() {
             }
             27 => {
                 ok(w(|ui| !ui.get_record_open()) == Some(true) && settings_window::shown_record().is_none(), "back to the list");
-                settings_window::close();
+                let rows = w(|ui| ui.get_records().iter().map(|r| (r.state, r.retry)).collect::<Vec<_>>()).unwrap_or_default();
+                ok(rows[3..] == [(4, true), (3, true)], "stopped and failed rows offer Обробити ще раз");
+                // a stopped record's page: Обробити ще раз, no Зупинити обробку
+                let mut v = record_view(4);
+                (v.retry, v.note) = (true, "Обробку зупинено; показано чернетку.".into());
+                settings_window::record_page(Some(v));
             }
             28 => {
+                shot("record-stopped");
+                ok(w(|ui| ui.get_record_can_retry() && !ui.get_record_stoppable() && !ui.get_record_busy()) == Some(true), "a stopped record can be processed again and deleted");
+                w(|ui| ui.invoke_record_retry(ui.get_record_key()));
+                let mut v = record_view(4);
+                (v.busy, v.stoppable, v.note) = (true, true, "Чистовий текст готується; поки показано чернетку.".into());
+                settings_window::record_page(Some(v));
+            }
+            29 => {
+                shot("record-processing");
+                ok(w(|ui| ui.get_record_stoppable() && !ui.get_record_can_retry()) == Some(true), "a record in processing can be stopped");
+                w(|ui| ui.invoke_record_stop(ui.get_record_key()));
+                let n = asked.borrow().len();
+                ok(asked.borrow()[n - 2..] == [format!("retry {OPENED}"), format!("stop {OPENED}")], "Обробити ще раз and Зупинити обробку ask for the open record");
+                settings_window::close();
+            }
+            30 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

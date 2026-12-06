@@ -13,6 +13,8 @@ pub enum State {
     Processing,
     Done,
     Failed,
+    /// its pass was stopped by the user: the draft is shown, the audio kept for another pass
+    Stopped,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -127,11 +129,12 @@ impl State {
             State::Processing => "processing",
             State::Done => "done",
             State::Failed => "failed",
+            State::Stopped => "stopped",
         }
     }
 
     fn from_name(s: &str) -> Option<State> {
-        [State::Recording, State::Processing, State::Done, State::Failed].into_iter().find(|v| v.name() == s)
+        [State::Recording, State::Processing, State::Done, State::Failed, State::Stopped].into_iter().find(|v| v.name() == s)
     }
 }
 
@@ -212,6 +215,12 @@ impl Record {
     /// Recording or processing: stopped before its text was written (a crash, a power cut).
     pub fn unfinished(&self) -> bool {
         matches!(self.meta.state, State::Recording | State::Processing)
+    }
+
+    /// Failed or stopped with its audio still there: it can be processed again.
+    pub fn can_retry(&self) -> bool {
+        matches!(self.meta.state, State::Failed | State::Stopped)
+            && ["me.wav", "them.wav"].iter().any(|n| self.dir.join(n).is_file())
     }
 }
 

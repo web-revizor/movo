@@ -76,8 +76,8 @@ fn seconds(p: &Path) -> f64 {
 }
 
 /// The clean pass of a stopped (or interrupted) record with the settings' language, beam, threads, speakers and
-/// keep-audio choice.
-pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), String> {
+/// keep-audio choice; `stop` set ends it early (the record becomes Stopped).
+pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
     let m = load(&p.model, s.cpu_threads())?;
     // without the speaker models the other side is one «Вони»
     let speakers = s.records_speakers && p.seg.is_file() && p.emb.is_file();
@@ -93,6 +93,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths) -> Result<(), Str
         speakers,
         keep_audio: s.records_keep_audio,
         gain: s.auto_gain,
+        stop,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };
     let r = FileMode { m: &m, langs: langs(&s.lang), beam: s.beam };

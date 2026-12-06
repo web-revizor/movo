@@ -205,3 +205,15 @@ msgstr "Copied"
 
 msgid "Збережено у файл"
 msgstr "Saved to file"
+
+msgid "Зупинено"
+msgstr "Stopped"
+
+msgid "Зупинити"
+msgstr "Stop"
+
+msgid "Зупинити обробку"
+msgstr "Stop processing"
+
+msgid "Обробити ще раз"
+msgstr "Process again"

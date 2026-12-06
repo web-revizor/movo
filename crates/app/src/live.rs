@@ -15,7 +15,7 @@ use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
 use crate::offers::{self, Offers};
-use crate::recording::{Phase, Records};
+use crate::recording::{PassEnd, Phase, Records};
 use crate::records_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
@@ -41,7 +41,7 @@ enum Event {
     /// a new version is downloaded
     UpdateReady(updates::Ready),
     /// a conversation record's clean pass ended: its folder, its title or why it failed
-    RecordDone(PathBuf, Result<String, String>),
+    RecordDone(PathBuf, PassEnd),
     /// the pill's stop of a conversation recording
     RecordStop,
     /// a recording runs: the pill shows it anew
@@ -54,6 +54,9 @@ enum Event {
     /// a record was saved in this format: «Зберегти» uses it from now on
     RecordFormat(usize),
     RecordDelete(String),
+    /// stop a record's processing; process a failed or stopped one again
+    RecordStopPass(String),
+    RecordRetry(String),
     /// (record key, speaker key, name)
     RecordRename(String, String, String),
     /// a program took or released the microphone
@@ -398,6 +401,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         })
     };
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
+    let (stop, retry) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordRetry, &tx));
     let (toggle, rename, save) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
@@ -430,6 +434,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = save.send(Event::RecordSave(key, format));
             }),
             record_delete: delete,
+            record_stop: stop,
+            record_retry: retry,
             record_rename: Box::new(move |key, speaker, name| {
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
             }),
@@ -511,6 +517,20 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 && let Err(e) = records::delete(&root, &r)
             {
                 c.parts.tray.notice(tr("Не вдалося видалити запис"), &e);
+            }
+            refresh_records(c);
+        }
+        // the window changes when the pass ends (record_done)
+        Event::RecordStopPass(key) => {
+            if let Some(r) = records_ui::find(&root, &key) {
+                c.parts.records.stop_pass(&r.dir);
+            }
+        }
+        Event::RecordRetry(key) => {
+            if let Some(r) = records_ui::find(&root, &key)
+                && let Err(e) = c.parts.records.retry(&r.dir)
+            {
+                c.parts.tray.notice(tr("Не вдалося обробити ще раз"), &e);
             }
             refresh_records(c);
         }
@@ -631,7 +651,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     refresh_records(c);
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordRename(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordStopPass(_) | Event::RecordRetry(_) | Event::RecordRename(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {
@@ -806,15 +826,17 @@ fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
 }
 
 /// A record's pass ended: a notice, and dictation back when it was the current recording.
-fn record_done(c: &mut Controller<Live>, dir: &Path, r: Result<String, String>) {
+fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
     if c.parts.records.finished(dir) {
         c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
     }
     refresh_records(c);
     match r {
-        Ok(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
-        // never tried again on its own: the click opens the record, its audio kept
-        Err(e) => c.parts.tray.notice_click(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),
+        PassEnd::Done(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
+        // not tried again on its own: the click opens the record, where «Обробити ще раз» is
+        PassEnd::Failed(e) => c.parts.tray.notice_click(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),
+        // the user stopped it: nothing to tell
+        PassEnd::Stopped => {}
     }
 }
 

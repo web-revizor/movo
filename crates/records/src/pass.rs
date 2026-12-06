@@ -4,6 +4,7 @@
 use crate::folder::{Record, State, write_atomic};
 use crate::markdown::{Line, Who, to_markdown};
 use crate::wav::{read, repair_header};
+use std::sync::atomic::{AtomicBool, Ordering};
 use texts::tr;
 
 /// Text of one piece of speech (at most 20 s); None when recognition failed.
@@ -22,6 +23,8 @@ pub struct PassOptions {
     /// quiet streams raised before recognition, as dictation's auto gain does
     pub gain: bool,
     pub title: String,
+    /// set from elsewhere: the pass stops at its next step and the record becomes Stopped, its audio kept
+    pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
@@ -123,7 +126,7 @@ fn words(t: &str) -> Vec<String> {
 }
 
 /// Processes a stopped recording: `record.md` written, audio deleted unless kept, state Done; on any error state
-/// Failed with the audio kept.
+/// Failed, and when `o.stop` is set state Stopped, both with the audio kept for another pass.
 pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
     rec.update_meta(|m| m.state = State::Processing)?;
     let res = process(rec, r, s, o);
@@ -144,6 +147,18 @@ fn louder(x: &mut [f32]) {
     }
 }
 
+/// Recognition that does no more work once the pass is stopped (its pieces come back empty and are thrown away).
+struct Halting<'a> {
+    r: &'a dyn Recognize,
+    stop: &'a AtomicBool,
+}
+
+impl Recognize for Halting<'_> {
+    fn text(&self, piece: &[f32]) -> Option<String> {
+        if self.stop.load(Ordering::SeqCst) { Some(String::new()) } else { self.r.text(piece) }
+    }
+}
+
 fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
     let stream = |name: &str| -> Result<Vec<f32>, String> {
         let p = rec.dir.join(name);
@@ -153,12 +168,25 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         repair_header(&p)?;
         read(&p)
     };
+    let stopped = || o.stop.load(Ordering::SeqCst);
+    // the audio stays for another pass, the draft is what the record shows
+    let stop = |rec: &mut Record| rec.update_meta(|m| {
+        m.audio = true;
+        m.state = State::Stopped;
+    });
+    if stopped() {
+        return stop(rec);
+    }
     let (mut me, mut them) = (stream(STREAMS[0])?, stream(STREAMS[1])?);
     if o.gain {
         louder(&mut me);
         louder(&mut them);
     }
-    let lines = lines(&me, &them, r, if o.speakers { s } else { None })?;
+    let halt = Halting { r, stop: &o.stop };
+    let lines = lines(&me, &them, &halt, if o.speakers { s } else { None })?;
+    if stopped() {
+        return stop(rec);
+    }
     write_atomic(&rec.dir.join("record.md"), to_markdown(&o.title, &lines).as_bytes())?;
     if !o.keep_audio {
         for name in STREAMS {
@@ -354,7 +382,57 @@ mod tests {
     }
 
     fn opts(keep_audio: bool) -> PassOptions {
-        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into() }
+        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into(), stop: Default::default() }
+    }
+
+    #[test]
+    fn a_stopped_pass_keeps_the_audio_for_another() {
+        let root = temp_root("stopped");
+        let mut rec = record_with_audio(&root);
+        std::fs::write(rec.dir.join("draft.md"), "# T (чернетка)\n\n**Я:** a\n").unwrap();
+        let o = opts(false);
+        o.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &o).unwrap();
+        let back = crate::folder::list(&root).remove(0);
+        assert_eq!(back.meta.state, State::Stopped);
+        assert!(!back.unfinished(), "not passed again by itself at the next start");
+        assert!(rec.dir.join("me.wav").exists() && rec.dir.join("them.wav").exists(), "kept though the setting drops audio");
+        assert!(!rec.dir.join("record.md").exists() && rec.dir.join("draft.md").exists());
+        assert!(back.can_retry());
+        // the next pass of it runs to the end
+        let mut again = back;
+        run(&mut again, &Fake, Some(&Fixed(vec![])), &opts(false)).unwrap();
+        assert_eq!(crate::folder::list(&root)[0].meta.state, State::Done);
+        assert!(!rec.dir.join("me.wav").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Stops the pass while the speaker model runs; counts the pieces recognised after that.
+    struct StopsIt<'a>(&'a std::sync::atomic::AtomicBool);
+    impl Speakers for StopsIt<'_> {
+        fn turns(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(vec![turn(0.0, 0.9, 1)])
+        }
+    }
+    struct Counts(std::cell::Cell<u32>);
+    impl Recognize for Counts {
+        fn text(&self, _: &[f32]) -> Option<String> {
+            self.0.set(self.0.get() + 1);
+            Some("слово".into())
+        }
+    }
+
+    #[test]
+    fn stopping_midway_recognises_nothing_more() {
+        let root = temp_root("midway");
+        let mut rec = record_with_audio(&root);
+        let o = opts(true);
+        let n = Counts(std::cell::Cell::new(0));
+        run(&mut rec, &n, Some(&StopsIt(&o.stop)), &o).unwrap();
+        assert_eq!(n.0.get(), 0, "no piece recognised after the stop");
+        assert_eq!(crate::folder::list(&root)[0].meta.state, State::Stopped);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// The RMS of the stream the pass hands to the speaker model.

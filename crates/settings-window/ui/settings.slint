@@ -4,13 +4,15 @@
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, Toggle, Choice, Range } from "controls.slint";
 
-// a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed
+// a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped; `retry`: its audio is
+// there to process again
 export struct RecordRow {
     key: string,
     when: string,
     title: string,
     meta: string,
     state: int,
+    retry: bool,
 }
 
 // one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
@@ -53,6 +55,8 @@ component RecordItem inherits Rectangle {
     callback clicked();
     callback save(int);
     callback delete();
+    callback stop();
+    callback retry();
     // Видалити asks once more in the row
     property <bool> confirming;
     min-height: 52px;
@@ -96,20 +100,37 @@ component RecordItem inherits Rectangle {
                 height: 22px;
                 width: tag.preferred-width + 16px;
                 border-radius: 11px;
-                background: root.item.state == 1 ? #d1495b : root.item.state == 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
+                background: root.item.state == 1 ? #d1495b : root.item.state >= 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
                 tag := Text {
                     // the line box keeps room below for descenders: 1px up centres the letters themselves
                     y: (parent.height - self.height) / 2 - 1px;
-                    text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : @tr("Не вдався");
+                    text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : @tr("Не вдався");
                     font-size: 12px;
                     color: root.item.state == 1 ? white : Palette.foreground;
                 }
             }
         }
-        // a finished record: save it or delete it without opening it; a failed one can only be deleted
-        if (root.item.state == 0 || root.item.state == 3) && !root.confirming: HorizontalLayout {
+        if root.item.state == 2: VerticalLayout {
+            alignment: center;
+            Btn {
+                small: true;
+                text: @tr("Зупинити");
+                clicked => { root.stop(); }
+            }
+        }
+        // a finished record: save it or delete it without opening it; a failed or stopped one: process it again or
+        // delete it
+        if root.item.state != 1 && root.item.state != 2 && !root.confirming: HorizontalLayout {
             alignment: center;
             spacing: 6px;
+            if root.item.retry: VerticalLayout {
+                alignment: center;
+                Btn {
+                    small: true;
+                    text: @tr("Обробити ще раз");
+                    clicked => { root.retry(); }
+                }
+            }
             if root.item.state == 0: VerticalLayout {
                 alignment: center;
                 SplitBtn {
@@ -564,6 +585,9 @@ export component SettingsWindow inherits Window {
     in property <string> record-note;
     // a record still recording or processing: no Видалити
     in property <bool> record-busy;
+    // its processing can be stopped; its audio is there to process again
+    in property <bool> record-stoppable;
+    in property <bool> record-can-retry;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
     // the speaker being renamed (its key; "" none) and the name typed so far
@@ -607,6 +631,9 @@ export component SettingsWindow inherits Window {
     // a record's key and the format to save it in
     callback record-save(string, int);
     callback record-delete(string);
+    // stop a record's processing; process a failed or stopped one again
+    callback record-stop(string);
+    callback record-retry(string);
 
     in-out property <string> trigger-label;
     in-out property <bool> esc-cancels;
@@ -780,6 +807,8 @@ export component SettingsWindow inherits Window {
                                             clicked => { root.record-show(r.key); }
                                             save(f) => { root.record-save(r.key, f); }
                                             delete => { root.record-delete(r.key); }
+                                            stop => { root.record-stop(r.key); }
+                                            retry => { root.record-retry(r.key); }
                                         }
                                     }
                                 }
@@ -886,6 +915,14 @@ export component SettingsWindow inherits Window {
                                 current: root.record-format;
                                 clicked => { root.record-save(root.record-key, root.record-format); }
                                 pick(i) => { root.record-save(root.record-key, i); }
+                            }
+                            if root.record-stoppable: Btn {
+                                text: @tr("Зупинити обробку");
+                                clicked => { root.record-stop(root.record-key); }
+                            }
+                            if root.record-can-retry && !root.confirm-delete: Btn {
+                                text: @tr("Обробити ще раз");
+                                clicked => { root.record-retry(root.record-key); }
                             }
                             if !root.record-busy && !root.confirm-delete: Btn {
                                 text: @tr("Видалити");

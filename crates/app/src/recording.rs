@@ -171,52 +171,87 @@ impl Active {
     }
 }
 
-/// Runs the clean pass of records one at a time on its own thread at below-normal priority.
-pub struct Passes(Sender<PathBuf>);
+/// Runs the clean pass of records one at a time on its own thread at below-normal priority; a queued or running
+/// pass can be stopped.
+pub struct Passes {
+    tx: Sender<PathBuf>,
+    /// the records queued or in their pass, each with its stop
+    queued: Arc<Mutex<std::collections::HashMap<PathBuf, Arc<AtomicBool>>>>,
+}
 
-/// What a finished pass reports: the record folder and its title, or why it failed.
-pub type PassDone = Box<dyn Fn(PathBuf, Result<String, String>) + Send>;
+/// How a pass ended.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PassEnd {
+    /// the record's title
+    Done(String),
+    /// by the user: the draft is shown, the audio kept
+    Stopped,
+    /// why
+    Failed(String),
+}
 
-/// The pass of one record folder: its title, or why it failed.
-type PassWork = Box<dyn Fn(&Path) -> Result<String, String> + Send>;
+/// What a finished pass reports: the record folder and how it ended.
+pub type PassDone = Box<dyn Fn(PathBuf, PassEnd) + Send>;
+
+/// The pass of one record folder, stopped early once its flag is set.
+type PassWork = Box<dyn Fn(&Path, Arc<AtomicBool>) -> PassEnd + Send>;
 
 impl Passes {
     pub fn start(settings: Arc<Mutex<Settings>>, paths: Paths, done: PassDone) -> Result<Passes, String> {
-        Passes::with(
-            Box::new(move |dir: &Path| {
-                let mut rec = records::open(dir, std::time::SystemTime::now())?;
-                let s = settings.lock().map_err(|e| e.to_string())?.clone();
-                crate::records_pass::run(&mut rec, &s, &paths)?;
-                let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
-                Ok(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s))
-            }),
-            done,
-        )
+        let pass = move |dir: &Path, stop: Arc<AtomicBool>| -> Result<PassEnd, String> {
+            let mut rec = records::open(dir, std::time::SystemTime::now())?;
+            let s = settings.lock().map_err(|e| e.to_string())?.clone();
+            crate::records_pass::run(&mut rec, &s, &paths, stop)?;
+            if rec.meta.state == records::State::Stopped {
+                return Ok(PassEnd::Stopped);
+            }
+            let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+            Ok(PassEnd::Done(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s)))
+        };
+        Passes::with(Box::new(move |dir, stop| pass(dir, stop).unwrap_or_else(PassEnd::Failed)), done)
     }
 
     /// The worker running `work` per queued folder; a pass that panics fails its record and the worker goes on.
     fn with(work: PassWork, done: PassDone) -> Result<Passes, String> {
         let (tx, rx) = channel::<PathBuf>();
+        let queued: Arc<Mutex<std::collections::HashMap<PathBuf, Arc<AtomicBool>>>> = Arc::default();
+        let mine = queued.clone();
         std::thread::Builder::new()
             .name("record-pass".into())
             .spawn(move || {
                 below_normal();
                 for dir in rx {
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir))).unwrap_or_else(|_| {
+                    let stop = mine.lock().ok().and_then(|q| q.get(&dir).cloned()).unwrap_or_default();
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir, stop))).unwrap_or_else(|_| {
                         if let Ok(mut rec) = records::open(&dir, std::time::SystemTime::now()) {
                             let _ = rec.update_meta(|m| m.state = records::State::Failed);
                         }
-                        Err(tr("Не вдалося обробити запис").into())
+                        PassEnd::Failed(tr("Не вдалося обробити запис").into())
                     });
+                    if let Ok(mut q) = mine.lock() {
+                        q.remove(&dir);
+                    }
                     done(dir, r);
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Passes(tx))
+        Ok(Passes { tx, queued })
     }
 
-    pub fn add(&self, dir: PathBuf) {
-        let _ = self.0.send(dir);
+    /// Queues the pass of `dir`; false when it is queued or in its pass already.
+    pub fn add(&self, dir: PathBuf) -> bool {
+        let Ok(mut q) = self.queued.lock() else { return false };
+        if q.contains_key(&dir) {
+            return false;
+        }
+        q.insert(dir.clone(), Arc::default());
+        drop(q);
+        self.tx.send(dir).is_ok()
+    }
+
+    /// Stops the pass of `dir`, running or still waiting; false when it is neither.
+    pub fn stop(&self, dir: &Path) -> bool {
+        self.queued.lock().ok().and_then(|q| q.get(dir).map(|s| s.store(true, Ordering::SeqCst))).is_some()
     }
 }
 
@@ -330,6 +365,23 @@ impl Records {
 
     pub fn dictation_allowed(&self) -> bool {
         self.phases.dictation_allowed()
+    }
+
+    /// Stops the pass of the record `dir`, running or waiting; false when it has none.
+    pub fn stop_pass(&self, dir: &Path) -> bool {
+        self.passes.stop(dir)
+    }
+
+    /// Queues another pass of a failed or stopped record that still has its audio.
+    pub fn retry(&self, dir: &Path) -> Result<(), String> {
+        let mut rec = records::open(dir, std::time::SystemTime::now())?;
+        if !rec.can_retry() {
+            return Err(tr("Аудіо цього запису вже немає").into());
+        }
+        // shown as processing at once; a crash before the pass queues it again at the next start
+        rec.update_meta(|m| m.state = records::State::Processing)?;
+        self.passes.add(dir.to_path_buf());
+        Ok(())
     }
 
     /// The records folder.
@@ -481,10 +533,10 @@ mod tests {
         let good = records::create(&root, std::time::SystemTime::now()).unwrap();
         let (tx, rx) = channel();
         let done: PassDone = Box::new(move |d, r| {
-            let _ = tx.send((d, r.is_ok()));
+            let _ = tx.send((d, matches!(r, PassEnd::Done(_))));
         });
         let b = bad.dir.clone();
-        let passes = Passes::with(Box::new(move |dir: &Path| if dir == b { panic!("broken file") } else { Ok("T".into()) }), done).unwrap();
+        let passes = Passes::with(Box::new(move |dir: &Path, _| if dir == b { panic!("broken file") } else { PassEnd::Done("T".into()) }), done).unwrap();
         passes.add(bad.dir.clone());
         passes.add(good.dir.clone());
         let first = rx.recv_timeout(Duration::from_secs(10));
@@ -494,6 +546,36 @@ mod tests {
         assert_eq!(first, Ok((bad.dir.clone(), false)));
         assert_eq!(second, Ok((good.dir.clone(), true)));
         assert_eq!(state, Some(records::State::Failed), "not queued again at every start");
+    }
+
+    #[test]
+    fn stop_reaches_the_running_pass_and_a_waiting_one() {
+        let (a, b) = (PathBuf::from("a"), PathBuf::from("b"));
+        let (tx, rx) = channel();
+        let (began_tx, began) = channel();
+        let done: PassDone = Box::new(move |d, r| {
+            let _ = tx.send((d, r));
+        });
+        // a pass runs until it is stopped (at most 10 s), then says whether it was
+        let work: PassWork = Box::new(move |dir: &Path, stop: Arc<AtomicBool>| {
+            let _ = began_tx.send(dir.to_path_buf());
+            let end = Instant::now() + Duration::from_secs(10);
+            while !stop.load(Ordering::SeqCst) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if stop.load(Ordering::SeqCst) { PassEnd::Stopped } else { PassEnd::Done("T".into()) }
+        });
+        let passes = Passes::with(work, done).unwrap();
+        assert!(passes.add(a.clone()) && passes.add(b.clone()));
+        assert!(!passes.add(b.clone()), "a record waiting already is not queued twice");
+        assert_eq!(began.recv_timeout(Duration::from_secs(5)), Ok(a.clone()));
+        assert!(passes.stop(&b), "the waiting one");
+        assert!(passes.stop(&a), "the running one");
+        assert!(!passes.stop(Path::new("c")), "one never queued");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((a, PassEnd::Stopped)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((b.clone(), PassEnd::Stopped)));
+        // passed (or stopped) once, it can be queued again
+        assert!(passes.add(b));
     }
 
     /// Needs the speech model: `MOVO_TEST_MODEL=<file> cargo test -p movo -- --ignored`.
@@ -512,7 +594,7 @@ mod tests {
         w.finish().unwrap();
         let (tx, rx) = channel();
         let done: PassDone = Box::new(move |d, r| {
-            let _ = tx.send((d, r.is_ok()));
+            let _ = tx.send((d, matches!(r, PassEnd::Done(_))));
         });
         let mut s = Settings::default();
         s.records_speakers = false;

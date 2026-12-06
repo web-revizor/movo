@@ -29,7 +29,9 @@ pub fn rows(list: &[Record], today: (i32, u32, u32)) -> Vec<Row> {
                 State::Recording => RowState::Recording,
                 State::Processing => RowState::Processing,
                 State::Failed => RowState::Failed,
+                State::Stopped => RowState::Stopped,
             },
+            retry: r.can_retry(),
         })
         .collect()
 }
@@ -45,10 +47,14 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
         note: match r.meta.state {
             State::Recording => tr("Іде запис; поки показано чернетку.").into(),
             State::Processing => tr("Чистовий текст готується; поки показано чернетку.").into(),
-            State::Failed => tr("Запис не вдалося обробити; аудіо збережено.").into(),
+            State::Failed if r.can_retry() => tr("Запис не вдалося обробити; аудіо збережено.").into(),
+            State::Failed => tr("Запис не вдалося обробити.").into(),
+            State::Stopped => tr("Обробку зупинено; показано чернетку.").into(),
             State::Done => String::new(),
         },
         busy: r.unfinished(),
+        stoppable: r.meta.state == State::Processing,
+        retry: r.can_retry(),
         speakers: {
             let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
             heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
@@ -160,7 +166,19 @@ mod tests {
         assert!(p.meta.ends_with(" · 32 хв"), "{}", p.meta);
         let busy = page(&record(&d, State::Processing, None), records::today());
         assert!(busy.busy && !busy.note.is_empty(), "a record in work: no Видалити, a note above the draft");
-        assert!(page(&record(&d, State::Failed, None), records::today()).note.contains("аудіо"));
+        assert!(busy.stoppable && !busy.retry);
+        let failed = record(&d, State::Failed, None);
+        let p = page(&failed, records::today());
+        assert!(!p.note.contains("аудіо") && !p.retry, "no audio: nothing to process again");
+        std::fs::write(failed.dir.join("me.wav"), b"RIFF").unwrap();
+        let p = page(&failed, records::today());
+        assert!(p.note.contains("аудіо") && p.retry && !p.busy && !p.stoppable);
+        let stopped = record(&d, State::Stopped, None);
+        std::fs::write(stopped.dir.join("them.wav"), b"RIFF").unwrap();
+        let p = page(&stopped, records::today());
+        assert!(p.retry && !p.busy && p.note.contains("зупинено"), "{}", p.note);
+        let row = &rows(&[stopped], records::today())[0];
+        assert_eq!((row.state, row.retry), (RowState::Stopped, true));
         let _ = std::fs::remove_dir_all(&d);
     }
 

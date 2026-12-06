@@ -65,9 +65,10 @@ pub enum RowState {
     Recording,
     Processing,
     Failed,
+    Stopped,
 }
 
-/// A record in the list; `key`: its folder name.
+/// A record in the list; `key`: its folder name; `retry`: its audio is there to process again.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub key: String,
@@ -75,6 +76,7 @@ pub struct Row {
     pub title: String,
     pub meta: String,
     pub state: RowState,
+    pub retry: bool,
 }
 
 /// One line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
@@ -108,6 +110,10 @@ pub struct RecordView {
     pub note: String,
     /// still recording or processing: it cannot be deleted
     pub busy: bool,
+    /// processing now: it can be stopped
+    pub stoppable: bool,
+    /// failed or stopped with its audio kept: it can be processed again
+    pub retry: bool,
     pub speakers: Vec<Speaker>,
     pub lines: Vec<TextLine>,
 }
@@ -140,6 +146,10 @@ pub struct Hooks {
     pub record_save: Box<dyn Fn(String, usize)>,
     /// confirmed by a second click, on the record's page or in its row
     pub record_delete: Box<dyn Fn(String)>,
+    /// stop a record's processing (its page or row): answer with `records` / `record_page` once it has stopped
+    pub record_stop: Box<dyn Fn(String)>,
+    /// process a failed or stopped record again: answer with `records` / `record_page`
+    pub record_retry: Box<dyn Fn(String)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
     /// with `record_page`; the window shows a non-empty name at once
     pub record_rename: Box<dyn Fn(String, String, String)>,
@@ -285,6 +295,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             (o.hooks.record_delete)(key.into());
         });
     });
+    ui.on_record_stop(|key| {
+        with(|o| (o.hooks.record_stop)(key.into()));
+    });
+    ui.on_record_retry(|key| {
+        with(|o| (o.hooks.record_retry)(key.into()));
+    });
     ui.on_record_rename(|speaker, name| {
         with(|o| {
             let Some(record) = o.record.clone().filter(|_| o.ui.get_record_open()) else { return };
@@ -402,7 +418,9 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
                     RowState::Recording => 1,
                     RowState::Processing => 2,
                     RowState::Failed => 3,
+                    RowState::Stopped => 4,
                 },
+                retry: r.retry,
             })
             .collect();
         o.ui.set_records(ModelRc::new(VecModel::from(model)));
@@ -431,6 +449,8 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_meta(v.meta.as_str().into());
             o.ui.set_record_note(v.note.as_str().into());
             o.ui.set_record_busy(v.busy);
+            o.ui.set_record_stoppable(v.stoppable);
+            o.ui.set_record_can_retry(v.retry);
             let speakers = v.speakers.iter().map(|s| RecordSpeaker { key: s.key.as_str().into(), name: s.name.as_str().into(), color: s.color });
             update(&o.speakers, speakers.collect(), same);
             let lines = v.lines.iter().map(|l| RecordLine {
