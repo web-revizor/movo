@@ -468,8 +468,8 @@ fn arc_path(cx: f32, cy: f32, r: f32, start: f64, extent: f64) -> String {
 /// The tick drawn to `k` (0..1) of its length, in a BUTTON box.
 fn tick_path(k: f32) -> String {
     let (c, u) = (BUTTON / 2.0, BUTTON / 24.0);
-    // the tick's weight sits low in its box: drawn a little higher so it looks centred
-    let pts = [(c - 5.75 * u, c - 0.5 * u), (c - 1.75 * u, c + 3.5 * u), (c + 5.75 * u, c - 5.0 * u)];
+    // its outline's box centred in the circle, as icon sets centre a tick
+    let pts = [(c - 5.75 * u, c + 0.25 * u), (c - 1.75 * u, c + 4.25 * u), (c + 5.75 * u, c - 4.25 * u)];
     let dist = |a: (f32, f32), b: (f32, f32)| ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
     let (l1, l2) = (dist(pts[0], pts[1]), dist(pts[1], pts[2]));
     let d = k * (l1 + l2);
