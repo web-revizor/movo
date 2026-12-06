@@ -237,3 +237,6 @@ msgstr "November"
 
 msgid "грудня"
 msgstr "December"
+
+msgid "чернетка"
+msgstr "draft"
