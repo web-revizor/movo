@@ -1,6 +1,7 @@
 //! What happens on the trigger's presses and when the text is ready: one recording at a time, in order. The side
 //! effects (microphone, recognition, paste, what the user sees) go through `Parts`, so the rules are checked with fakes.
 
+use input::paste::Pasted;
 use input::{Action, Input, Step};
 use texts::{tr, trf};
 
@@ -29,7 +30,7 @@ pub trait Parts {
     fn start(&mut self) -> Result<(), String>;
     /// Ends the recording; `cancel`: its text is not wanted (recognition stops early, nothing is pasted).
     fn stop(&mut self, cancel: bool);
-    fn paste(&mut self, text: &str) -> Result<(), String>;
+    fn paste(&mut self, text: &str) -> Result<Pasted, String>;
     fn show(&mut self, s: Show);
 }
 
@@ -52,6 +53,11 @@ pub struct Controller<P: Parts> {
     pub rules: Rules,
     step: Step,
     phase: Phase,
+}
+
+/// The text was not pasted but is on the clipboard.
+pub fn on_clipboard() -> String {
+    tr("Текст у буфері обміну — вставте його Ctrl+V").into()
 }
 
 pub fn nothing_heard() -> String {
@@ -128,7 +134,8 @@ impl<P: Parts> Controller<P> {
                         } else {
                             let text = if self.rules.trailing_space { format!("{t} ") } else { t.to_string() };
                             match self.parts.paste(&text) {
-                                Ok(()) => Show::Success,
+                                Ok(Pasted::Done) => Show::Success,
+                                Ok(Pasted::OnClipboard) => Show::Failure(on_clipboard()),
                                 Err(e) => Show::Failure(trf("Не вдалося вставити текст: {}", &[&e])),
                             }
                         }
@@ -154,10 +161,16 @@ fn failure(o: &Outcome) -> String {
 mod tests {
     use super::*;
 
-    #[derive(Default)]
     struct Fake {
         log: Vec<String>,
         start_fails: bool,
+        pasted: Pasted,
+    }
+
+    impl Default for Fake {
+        fn default() -> Fake {
+            Fake { log: vec![], start_fails: false, pasted: Pasted::Done }
+        }
     }
 
     impl Parts for Fake {
@@ -171,9 +184,9 @@ mod tests {
         fn stop(&mut self, cancel: bool) {
             self.log.push(if cancel { "stop cancel" } else { "stop" }.into());
         }
-        fn paste(&mut self, text: &str) -> Result<(), String> {
+        fn paste(&mut self, text: &str) -> Result<Pasted, String> {
             self.log.push(format!("paste {text:?}"));
-            Ok(())
+            Ok(self.pasted)
         }
         fn show(&mut self, s: Show) {
             self.log.push(format!("{s:?}"));
@@ -192,6 +205,16 @@ mod tests {
         c.done(Outcome::Text(" Привіт світ ".into()));
         assert_eq!(c.parts.log, ["start", "Recording", "stop", "Processing", "paste \"Привіт світ \"", "Success"]);
         assert!(c.is_idle());
+    }
+
+    #[test]
+    fn text_left_on_the_clipboard_is_not_shown_as_pasted() {
+        let mut c = ctl();
+        c.parts.pasted = Pasted::OnClipboard;
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        c.done(Outcome::Text("Привіт".into()));
+        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(on_clipboard())));
     }
 
     #[test]

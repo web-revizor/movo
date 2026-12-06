@@ -2,7 +2,7 @@
 //! the hooks under test sees (and swallows) only marked events that got past them, so nothing reaches the focused
 //! window and no focus is needed. They change the clipboard for a moment and put the user's contents back.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::hooks::{Signal, TEST_MARK, listen};
-use crate::paste::{self, PASTE_MARK};
+use crate::paste::{self, PASTE_MARK, Pasted};
 use crate::trigger::Trigger;
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -33,6 +33,9 @@ type Seen = (String, bool);
 
 static SEEN: Mutex<Vec<(Seen, Option<String>)>> = Mutex::new(Vec::new());
 static READ_CLIPBOARD_ON_V: AtomicBool = AtomicBool::new(false);
+/// A slow target: reads the clipboard this long after V goes down, into `LATE`.
+static READ_LATE_MS: AtomicU64 = AtomicU64::new(0);
+static LATE: Mutex<Option<String>> = Mutex::new(None);
 
 unsafe extern "system" fn catch_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: WH_KEYBOARD_LL hands a KBDLLHOOKSTRUCT.
@@ -41,6 +44,13 @@ unsafe extern "system" fn catch_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT 
         let down = w.0 as u32 == WM_KEYDOWN || w.0 as u32 == WM_SYSKEYDOWN;
         let clip = (READ_CLIPBOARD_ON_V.load(Ordering::SeqCst) && down && k.vkCode == 0x56).then(|| paste::read_text().ok().flatten().unwrap_or_default());
         SEEN.lock().unwrap().push(((format!("key:{}", k.vkCode), down), clip));
+        let late = READ_LATE_MS.load(Ordering::SeqCst);
+        if late > 0 && down && k.vkCode == 0x56 {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(late));
+                *LATE.lock().unwrap() = paste::read_text().ok().flatten();
+            });
+        }
         return LRESULT(1);
     }
     unsafe { CallNextHookEx(None, code, w, l) }
@@ -224,8 +234,9 @@ fn paste_sends_ctrl_v_with_the_text_and_restores_the_clipboard() {
     paste::put(&before, true).unwrap();
     let c = Catcher::start();
     READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
-    paste::paste_with("продиктований текст", &|| false).unwrap();
+    let r = paste::paste_with("продиктований текст", &|| false, paste::READ_WAIT);
     READ_CLIPBOARD_ON_V.store(false, Ordering::SeqCst);
+    assert_eq!(r, Ok(Pasted::Done));
     let seen = SEEN.lock().unwrap().clone();
     drop(c);
     let keys: Vec<Seen> = seen.iter().map(|(s, _)| s.clone()).collect();
@@ -246,13 +257,51 @@ fn paste_waits_while_a_modifier_is_held() {
     let t0 = Instant::now();
     let held = Arc::new(AtomicBool::new(false));
     let h = held.clone();
-    paste::paste_with("x", &move || {
-        h.store(true, Ordering::SeqCst);
-        Instant::now() < until
-    })
+    paste::paste_with(
+        "x",
+        &move || {
+            h.store(true, Ordering::SeqCst);
+            Instant::now() < until
+        },
+        Duration::from_millis(100),
+    )
     .unwrap();
     assert!(held.load(Ordering::SeqCst));
     let keys = c.take();
     assert_eq!(keys.len(), 4, "{keys:?}");
     assert!(t0.elapsed() >= Duration::from_millis(300));
+}
+
+/// A target that ignores the keys (a program run as administrator, no text field focused): nothing reads the text.
+#[test]
+fn text_nobody_read_stays_on_the_clipboard() {
+    let _g = serial();
+    let _keep = KeepClipboard(paste::snapshot().unwrap());
+    paste::put(&[paste::text_item("до вставки")], true).unwrap();
+    let c = Catcher::start();
+    let r = paste::paste_with("продиктований текст", &|| false, Duration::from_millis(300));
+    drop(c);
+    assert_eq!(r, Ok(Pasted::OnClipboard));
+    assert_eq!(paste::read_text().unwrap().as_deref(), Some("продиктований текст"), "the dictation is not lost");
+}
+
+/// A slow target reads the clipboard well after Ctrl+V: it still gets the dictation, and the old contents come back.
+#[test]
+fn a_slow_target_gets_the_dictation_not_the_old_clipboard() {
+    let _g = serial();
+    let _keep = KeepClipboard(paste::snapshot().unwrap());
+    paste::put(&[paste::text_item("до вставки")], true).unwrap();
+    let c = Catcher::start();
+    *LATE.lock().unwrap() = None;
+    READ_LATE_MS.store(600, Ordering::SeqCst);
+    let r = paste::paste_with("продиктований текст", &|| false, paste::READ_WAIT);
+    let until = Instant::now() + Duration::from_secs(2);
+    while LATE.lock().unwrap().is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    READ_LATE_MS.store(0, Ordering::SeqCst);
+    drop(c);
+    assert_eq!(r, Ok(Pasted::Done));
+    assert_eq!(LATE.lock().unwrap().as_deref(), Some("продиктований текст"));
+    assert_eq!(paste::read_text().unwrap().as_deref(), Some("до вставки"), "the old contents are back");
 }

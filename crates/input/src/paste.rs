@@ -1,20 +1,46 @@
-//! Pastes text at the cursor: puts it on the clipboard (kept out of the clipboard history), sends Ctrl+V once the user
+//! Pastes text at the cursor: offers it on the clipboard (kept out of the clipboard history), sends Ctrl+V once the user
 //! has let go of Ctrl / Alt / Shift / Win (a keyboard trigger such as Ctrl+Alt+D ends on D's release; a still-held Alt
-//! would make it Ctrl+Alt+V), then puts back what the clipboard held before, every format that is plain memory
-//! (text, files, pictures as DIB / PNG, rich text; not GDI handles such as CF_BITMAP, which Windows rebuilds from DIB).
+//! would make it Ctrl+Alt+V), and once the target has read it puts back what the clipboard held before, every format
+//! that is plain memory (text, files, pictures as DIB / PNG, rich text; not GDI handles such as CF_BITMAP, which Windows
+//! rebuilds from DIB).
+//!
+//! The text is offered by delayed rendering: Windows asks our window for it when a program reads it, which tells that
+//! the target got it. A target that never reads it (a program run as administrator ignores our keys, no text field has
+//! the focus) leaves the text on the clipboard, for the user to paste by hand.
 
-use std::time::Duration;
+use std::cell::RefCell;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
+use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
-use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
+};
 use windows::core::{PCWSTR, w};
+
+/// How long the target has to read the text after Ctrl+V; a slower one finds it on the clipboard.
+pub const READ_WAIT: Duration = Duration::from_millis(1500);
+/// After the target read the text, before the old clipboard goes back (a program may read more than one format).
+const AFTER_READ: Duration = Duration::from_millis(200);
+
+/// How a paste ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pasted {
+    /// the target read the text; what the clipboard held before is back
+    Done,
+    /// nothing read the text, or the keys could not be sent: it stays on the clipboard
+    OnClipboard,
+}
 
 /// dwExtraInfo of the keys we inject, so a check can tell them from anything else.
 pub const PASTE_MARK: usize = 0x7470_7470;
@@ -35,24 +61,192 @@ pub fn modifier_held() -> bool {
     MODIFIERS.iter().any(|&vk| unsafe { GetAsyncKeyState(vk) } as u16 & 0x8000 != 0)
 }
 
-pub fn paste(text: &str) -> Result<(), String> {
-    paste_with(text, &modifier_held)
+pub fn paste(text: &str) -> Result<Pasted, String> {
+    paste_with(text, &modifier_held, READ_WAIT)
 }
 
-/// `held`: whether a modifier is still down (checks pass a fake).
-pub fn paste_with(text: &str, held: &dyn Fn() -> bool) -> Result<(), String> {
+/// `held`: whether a modifier is still down; `wait`: how long the target has to read the text (checks pass their own).
+/// An error means the text could not even be put on the clipboard (another program holds it).
+pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
     let old = snapshot().unwrap_or_default(); // an unreadable clipboard is not a reason to lose the text
-    put(&[text_item(text)], true)?;
-    std::thread::sleep(Duration::from_millis(30));
+    let owner = Owner::new(text_item(text))?;
+    owner.offer()?;
+    owner.pump_for(Duration::from_millis(30));
     while held() {
-        std::thread::sleep(Duration::from_millis(10));
+        owner.pump_for(Duration::from_millis(10));
     }
-    let sent = send_ctrl_v();
-    std::thread::sleep(Duration::from_millis(250)); // let the target read the clipboard before it is restored
-    if !old.is_empty() {
+    // a read before this point is a clipboard monitor, not the target (one that ignores the private marks renders
+    // the text early: the target's read then goes unseen and the paste ends as OnClipboard, the text kept)
+    RENDER.with(|r| r.borrow_mut().keys_sent = true);
+    if send_ctrl_v().is_err() {
+        owner.render_now();
+        return Ok(Pasted::OnClipboard);
+    }
+    let deadline = Instant::now() + wait;
+    while Instant::now() < deadline && !owner.read() && !owner.lost() {
+        owner.pump_for(Duration::from_millis(5));
+    }
+    if !owner.read() {
+        if owner.lost() {
+            // another program put something on the clipboard meanwhile: that stays
+            return Err("another program replaced the clipboard".into());
+        }
+        owner.render_now();
+        return Ok(Pasted::OnClipboard);
+    }
+    owner.pump_for(AFTER_READ);
+    // what was copied after the paste is the user's: only our own text is replaced
+    if !old.is_empty() && owner.owns() {
         put(&old, true)?;
     }
-    sent
+    Ok(Pasted::Done)
+}
+
+/// What our clipboard window hands out when asked (one paste at a time per thread).
+#[derive(Default)]
+struct Render {
+    text: Option<Saved>,
+    keys_sent: bool,
+    /// read after Ctrl+V was sent
+    read: bool,
+    /// another program took the clipboard
+    lost: bool,
+}
+
+thread_local! {
+    static RENDER: RefCell<Render> = RefCell::default();
+}
+
+unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match msg {
+        // the clipboard is open by the program reading it: only the data is set
+        WM_RENDERFORMAT if w.0 as u32 == CF_UNICODETEXT => {
+            RENDER.with(|r| {
+                let mut r = r.borrow_mut();
+                if let Some(t) = r.text.clone()
+                    && set_data(&t).is_ok()
+                    && r.keys_sent
+                {
+                    r.read = true;
+                }
+            });
+            LRESULT(0)
+        }
+        // our window goes away with the text not rendered yet: it stays on the clipboard
+        WM_RENDERALLFORMATS => {
+            // SAFETY: our window; the clipboard is closed again below.
+            unsafe {
+                if OpenClipboard(Some(hwnd)).is_ok() {
+                    if GetClipboardOwner().is_ok_and(|o| o == hwnd)
+                        && let Some(t) = RENDER.with(|r| r.borrow().text.clone())
+                    {
+                        let _ = set_data(&t);
+                    }
+                    let _ = CloseClipboard();
+                }
+            }
+            LRESULT(0)
+        }
+        WM_DESTROYCLIPBOARD => {
+            RENDER.with(|r| r.borrow_mut().lost = true);
+            LRESULT(0)
+        }
+        // SAFETY: the default handling of our own window.
+        _ => unsafe { DefWindowProcW(hwnd, msg, w, l) },
+    }
+}
+
+/// A message-only window that owns the clipboard while the text is offered; destroyed on drop.
+struct Owner {
+    hwnd: HWND,
+}
+
+impl Owner {
+    fn new(text: Saved) -> Result<Owner, String> {
+        static CLASS: OnceLock<bool> = OnceLock::new();
+        let class = w!("MovoPasteOwner");
+        CLASS.get_or_init(|| {
+            // SAFETY: a class with a static name and our window procedure.
+            unsafe {
+                let wc = WNDCLASSW {
+                    lpfnWndProc: Some(owner_proc),
+                    hInstance: GetModuleHandleW(None).map(Into::into).unwrap_or_default(),
+                    lpszClassName: class,
+                    ..Default::default()
+                };
+                RegisterClassW(&wc) != 0
+            }
+        });
+        RENDER.with(|r| *r.borrow_mut() = Render { text: Some(text), ..Render::default() });
+        // SAFETY: a message-only window of the class above, destroyed in drop.
+        let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), class, PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }
+            .map_err(|e| format!("clipboard window: {e}"))?;
+        Ok(Owner { hwnd })
+    }
+
+    /// Empties the clipboard and offers the text, to be rendered when read.
+    fn offer(&self) -> Result<(), String> {
+        let _open = Open::with(self.hwnd, 200)?;
+        // SAFETY: the clipboard is open by our window, which becomes its owner.
+        unsafe {
+            EmptyClipboard().map_err(|e| format!("EmptyClipboard: {e}"))?;
+            for it in private_marks() {
+                set_data(&it)?;
+            }
+            // a null handle offers the format; it returns null on success too
+            let _ = SetClipboardData(CF_UNICODETEXT, None);
+            IsClipboardFormatAvailable(CF_UNICODETEXT).map_err(|e| format!("SetClipboardData (delayed): {e}"))?;
+        }
+        RENDER.with(|r| r.borrow_mut().lost = false); // EmptyClipboard told the earlier owner, maybe us
+        Ok(())
+    }
+
+    /// Handles messages (render requests) for `d`.
+    fn pump_for(&self, d: Duration) {
+        let until = Instant::now() + d;
+        loop {
+            let mut msg = MSG::default();
+            // SAFETY: plain message pumping of this thread.
+            while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                unsafe { DispatchMessageW(&msg) };
+            }
+            if Instant::now() >= until {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2).min(until - Instant::now()));
+        }
+    }
+
+    fn read(&self) -> bool {
+        RENDER.with(|r| r.borrow().read)
+    }
+
+    fn lost(&self) -> bool {
+        RENDER.with(|r| r.borrow().lost)
+    }
+
+    fn owns(&self) -> bool {
+        // SAFETY: plain query.
+        unsafe { GetClipboardOwner() }.is_ok_and(|o| o == self.hwnd)
+    }
+
+    /// Puts the text itself on the clipboard (no longer offered), so it stays there after our window is gone.
+    fn render_now(&self) {
+        if let Ok(_open) = Open::with(self.hwnd, 200)
+            && self.owns()
+            && let Some(t) = RENDER.with(|r| r.borrow().text.clone())
+        {
+            let _ = set_data(&t);
+        }
+    }
+}
+
+impl Drop for Owner {
+    fn drop(&mut self) {
+        // SAFETY: created in new(); an offered text not rendered yet is rendered on WM_RENDERALLFORMATS.
+        let _ = unsafe { DestroyWindow(self.hwnd) };
+        RENDER.with(|r| *r.borrow_mut() = Render::default());
+    }
 }
 
 /// What the clipboard holds now, every format that is plain memory.
@@ -103,32 +297,45 @@ fn is_memory_format(f: u32) -> bool {
 pub fn put(items: &[Saved], private: bool) -> Result<(), String> {
     let mut all: Vec<Saved> = items.to_vec();
     if private {
-        let zero = 0u32.to_le_bytes().to_vec();
-        all.push(Saved { format: register(w!("ExcludeClipboardContentFromMonitorProcessing")), data: vec![0] });
-        all.push(Saved { format: register(w!("CanIncludeInClipboardHistory")), data: zero.clone() });
-        all.push(Saved { format: register(w!("CanUploadToCloudClipboard")), data: zero });
+        all.extend(private_marks());
     }
     let _open = Open::new()?;
     // SAFETY: the clipboard is open and owned by our window.
     unsafe { EmptyClipboard() }.map_err(|e| format!("EmptyClipboard: {e}"))?;
     for it in &all {
-        if it.format == 0 {
-            continue;
+        set_data(it)?;
+    }
+    Ok(())
+}
+
+/// Formats that keep the clipboard's contents out of the clipboard history, the cloud and clipboard monitors.
+fn private_marks() -> [Saved; 3] {
+    let zero = 0u32.to_le_bytes().to_vec();
+    [
+        Saved { format: register(w!("ExcludeClipboardContentFromMonitorProcessing")), data: vec![0] },
+        Saved { format: register(w!("CanIncludeInClipboardHistory")), data: zero.clone() },
+        Saved { format: register(w!("CanUploadToCloudClipboard")), data: zero },
+    ]
+}
+
+/// Hands one format's bytes to the clipboard, which must be open (or being read, for a delayed format).
+fn set_data(it: &Saved) -> Result<(), String> {
+    if it.format == 0 {
+        return Ok(());
+    }
+    // SAFETY: a fresh movable block, filled and handed to the clipboard (which then owns it).
+    unsafe {
+        let g = GlobalAlloc(GMEM_MOVEABLE, it.data.len().max(1)).map_err(|e| format!("GlobalAlloc: {e}"))?;
+        let p = GlobalLock(g) as *mut u8;
+        if p.is_null() {
+            let _ = GlobalFree(Some(g));
+            return Err("GlobalLock failed".into());
         }
-        // SAFETY: a fresh movable block, filled and handed to the clipboard (which then owns it).
-        unsafe {
-            let g = GlobalAlloc(GMEM_MOVEABLE, it.data.len().max(1)).map_err(|e| format!("GlobalAlloc: {e}"))?;
-            let p = GlobalLock(g) as *mut u8;
-            if p.is_null() {
-                let _ = GlobalFree(Some(g));
-                return Err("GlobalLock failed".into());
-            }
-            std::ptr::copy_nonoverlapping(it.data.as_ptr(), p, it.data.len());
-            let _ = GlobalUnlock(g);
-            if SetClipboardData(it.format, Some(HANDLE(g.0))).is_err() {
-                let _ = GlobalFree(Some(g));
-                return Err(format!("SetClipboardData (format {})", it.format));
-            }
+        std::ptr::copy_nonoverlapping(it.data.as_ptr(), p, it.data.len());
+        let _ = GlobalUnlock(g);
+        if SetClipboardData(it.format, Some(HANDLE(g.0))).is_err() {
+            let _ = GlobalFree(Some(g));
+            return Err(format!("SetClipboardData (format {})", it.format));
         }
     }
     Ok(())
@@ -164,7 +371,8 @@ fn send_ctrl_v() -> Result<(), String> {
 
 /// The clipboard opened by a message-only window of ours (a null owner makes SetClipboardData fail), closed on drop.
 struct Open {
-    hwnd: HWND,
+    /// a window made for this, destroyed on drop
+    own: Option<HWND>,
 }
 
 impl Open {
@@ -172,26 +380,41 @@ impl Open {
         // SAFETY: a message-only STATIC window on this thread, destroyed in drop.
         let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }
             .map_err(|e| format!("clipboard window: {e}"))?;
+        match Open::with(hwnd, 50) {
+            Ok(mut o) => {
+                o.own = Some(hwnd);
+                Ok(o)
+            }
+            Err(e) => {
+                // SAFETY: our window.
+                let _ = unsafe { DestroyWindow(hwnd) };
+                Err(e)
+            }
+        }
+    }
+
+    /// Opened by `hwnd`, which the caller keeps; tried `tries` times 10 ms apart.
+    fn with(hwnd: HWND, tries: u32) -> Result<Open, String> {
         // another program may hold the clipboard for a moment
-        for _ in 0..50 {
-            // SAFETY: our window.
+        for _ in 0..tries {
+            // SAFETY: a window of ours.
             if unsafe { OpenClipboard(Some(hwnd)) }.is_ok() {
-                return Ok(Open { hwnd });
+                return Ok(Open { own: None });
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        // SAFETY: our window.
-        let _ = unsafe { DestroyWindow(hwnd) };
         Err("the clipboard is busy (another program holds it)".into())
     }
 }
 
 impl Drop for Open {
     fn drop(&mut self) {
-        // SAFETY: opened in new().
+        // SAFETY: opened in new() / with().
         unsafe {
             let _ = CloseClipboard();
-            let _ = DestroyWindow(self.hwnd);
+            if let Some(h) = self.own {
+                let _ = DestroyWindow(h);
+            }
         }
     }
 }

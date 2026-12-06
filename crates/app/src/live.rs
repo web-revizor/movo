@@ -111,7 +111,7 @@ impl Parts for Live {
         self.tray.set(Icon::Idle, &tip(&self.s));
     }
 
-    fn paste(&mut self, text: &str) -> Result<(), String> {
+    fn paste(&mut self, text: &str) -> Result<input::paste::Pasted, String> {
         input::paste::paste(text)
     }
 

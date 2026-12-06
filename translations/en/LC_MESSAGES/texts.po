@@ -34,6 +34,9 @@ msgstr "Dictation is already running (icon in the tray). Close it first: right c
 msgid "Нічого не почуто"
 msgstr "Nothing heard"
 
+msgid "Текст у буфері обміну — вставте його Ctrl+V"
+msgstr "The text is on the clipboard — paste it with Ctrl+V"
+
 msgid "Мікрофон перестав працювати"
 msgstr "The microphone stopped working"
 
