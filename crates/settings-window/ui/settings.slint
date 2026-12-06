@@ -85,6 +85,8 @@ component RecordItem inherits Rectangle {
                 border-radius: 11px;
                 background: root.item.state == 1 ? #d1495b : root.item.state == 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
                 tag := Text {
+                    // the line box keeps room below for descenders: 1px up centres the letters themselves
+                    y: (parent.height - self.height) / 2 - 1px;
                     text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : @tr("Не вдався");
                     font-size: 12px;
                     color: root.item.state == 1 ? white : Palette.foreground;
