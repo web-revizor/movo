@@ -121,6 +121,11 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     settings = lambda: windows_of(pid, "Window Class", SETTINGS_TITLE)
     u.PostMessageW(hwnd, 0x0111, 1, 0)
     check(bool(until(settings, 5)), "menu item 1 opens the settings window")
+    if settings():
+        # the taskbar button shows the window's big icon (WM_GETICON ICON_BIG); without one Windows draws a blank one
+        u.SendMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
+        u.SendMessageW.restype = ctypes.c_ssize_t
+        check(bool(until(lambda: u.SendMessageW(settings()[0], 0x007F, 1, 0), 2)), "the settings window has a taskbar icon")
     u.PostMessageW(hwnd, 0x0111, 1, 0)
     time.sleep(0.5)
     check(len(settings()) == 1, "chosen again: still one window")

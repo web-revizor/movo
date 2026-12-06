@@ -66,6 +66,25 @@ struct Open {
 thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
     static PREVIEW_DUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ICON_TIMER: slint::Timer = slint::Timer::default();
+}
+
+/// Slint gives the window only its small icon (the title bar); the taskbar shows the big one, so it gets the exe's own
+/// icon resource (ordinal 1). A build without that resource (the examples) keeps Windows' default.
+fn taskbar_icon(ui: &SettingsWindow) {
+    use winit::platform::windows::{IconExtWindows, WindowExtWindows};
+    let Ok(icon) = winit::window::Icon::from_resource(1, None) else { return };
+    // the native window is made a little after show(), once the event loop has run: looked for every 20 ms, up to 2 s
+    let (w, tries) = (ui.as_weak(), std::cell::Cell::new(0));
+    ICON_TIMER.with(|timer| {
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(20), move || {
+            tries.set(tries.get() + 1);
+            let set = w.upgrade().and_then(|ui| ui.window().with_winit_window(|w: &winit::window::Window| w.set_taskbar_icon(Some(icon.clone()))));
+            if set.is_some() || tries.get() >= 100 {
+                ICON_TIMER.with(slint::Timer::stop);
+            }
+        });
+    });
 }
 
 /// Shows the window with `form`, or brings the open one to the front (`form` is then ignored). `learn_now`: start
@@ -136,6 +155,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         slint::CloseRequestResponse::HideWindow
     });
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
+    taskbar_icon(&ui);
     OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false }));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
