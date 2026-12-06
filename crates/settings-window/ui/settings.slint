@@ -373,7 +373,7 @@ export component SettingsWindow inherits Window {
                 clicked => { root.page = 2; }
             }
             NavItem {
-                text: @tr("Пігулка");
+                text: @tr("Індикатор");
                 icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
                 selected: root.page == 3;
                 clicked => { root.page = 3; }
@@ -551,7 +551,7 @@ export component SettingsWindow inherits Window {
                         shown: root.page == 3;
                         Card {
                             Row {
-                                title: @tr("Показувати пігулку під час запису");
+                                title: @tr("Показувати індикатор запису");
                                 Switch {
                                     checked <=> root.overlay;
                                     toggled => { root.changed = true; }

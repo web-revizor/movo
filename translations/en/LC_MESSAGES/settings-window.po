@@ -17,8 +17,8 @@ msgstr "Text"
 msgid "Мікрофон"
 msgstr "Microphone"
 
-msgid "Пігулка"
-msgstr "Pill"
+msgid "Індикатор"
+msgstr "Indicator"
 
 msgid "Система"
 msgstr "System"
@@ -68,8 +68,8 @@ msgstr "The first word may be cut a little"
 msgid "Звук на початку й у кінці запису"
 msgstr "Sound at the start and end of a recording"
 
-msgid "Показувати пігулку під час запису"
-msgstr "Show the pill while recording"
+msgid "Показувати індикатор запису"
+msgstr "Show the recording indicator"
 
 msgid "Тема"
 msgstr "Theme"
