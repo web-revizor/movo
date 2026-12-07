@@ -9,6 +9,7 @@
 - Speakers in a record can be renamed; copies and saved files use those names.
 - A record's processing can be stopped, and a failed or stopped record can be processed again.
 - A finished record can be processed again while its audio is kept.
+- A record's audio can be deleted on its own; the text stays.
 - The recording settings have a page of their own; Esc goes back.
 - A speaker's new name is kept with the tick button.
 - More accurate recognition by default; the settings let you pick the speed and the number of processor cores.
