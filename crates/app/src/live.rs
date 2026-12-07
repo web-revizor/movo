@@ -42,8 +42,6 @@ enum Event {
     Learned(Result<Option<Trigger>, String>),
     /// how the looking for a new version goes
     Update(updates::Status),
-    /// Перевірити оновлення in the settings window
-    UpdateCheck,
     /// a day has passed since this version was offered: say it once more if it is still waiting
     UpdateRemind(String),
     /// a conversation record's clean pass ended: its folder, its title or why it failed
@@ -86,6 +84,8 @@ const RECORD: usize = 4;
 const OPEN_RECORD: usize = 5;
 /// «Оновити й перезапустити» in the «Що нового» window: not a menu line
 const UPDATE_NOW: usize = 6;
+/// «Перевірити оновлення» in the settings window: not a menu line (checks post its WM_COMMAND, id + 1)
+const UPDATE_CHECK: usize = 7;
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -502,7 +502,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
             }),
             update_check: Box::new(move || {
-                let _ = check.send(Event::UpdateCheck);
+                let _ = check.send(Event::Menu(UPDATE_CHECK));
             }),
             update_notes: Box::new(move || {
                 let _ = notes.send(Event::Menu(UPDATE));
@@ -811,8 +811,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                 }
             }
-            Event::Menu(_) => break,
-            Event::UpdateCheck => {
+            Event::Menu(UPDATE_CHECK) => {
                 if let Some(r) = parked.take() {
                     // found earlier with updating off (the looking has stopped): offered now that it was asked for
                     offer_line(&offer, Some(r.version.clone()));
@@ -826,6 +825,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     looking.check_now();
                 }
             }
+            Event::Menu(_) => break,
             Event::Update(updates::Status::Ready(r)) => {
                 if c.parts.s.auto_update || asked {
                     offer_line(&offer, Some(r.version.clone()));
