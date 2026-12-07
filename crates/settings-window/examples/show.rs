@@ -404,7 +404,7 @@ fn main() {
                 settings_window::open(sample(), quiet_hooks(), true).unwrap();
             }
             11 => {
-                ok(w(|ui| ui.get_learning()) == Some(true), "opened for a new button: learning starts by itself");
+                ok(w(|ui| ui.get_learning() && ui.get_page() == 1) == Some(true), "opened for a new button: learning starts by itself on the Кнопка section");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| ww.title())) == Some(Some(title(english).into())), "the window's texts are in the chosen language");
                 // the language changed while the window is open
                 texts::set(if english { texts::Lang::Uk } else { texts::Lang::En });

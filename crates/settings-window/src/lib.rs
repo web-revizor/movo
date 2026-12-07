@@ -219,6 +219,9 @@ fn when_made(ui: &SettingsWindow) {
     });
 }
 
+/// The Кнопка section (`page` in settings.slint: 0 Записи, 1 Кнопка, …).
+const BUTTON_PAGE: i32 = 1;
+
 /// Shows the window with `form`, or brings the open one to the front (`form` is then ignored). `learn_now`: start
 /// learning a new button right away (the program has none yet, or "Змінити кнопку…" was chosen).
 pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
@@ -239,6 +242,8 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     fill(&ui, &form);
     ui.on_learn(|| {
         with(|o| {
+            // learning shows on the Кнопка section: the first start and the tray's «Змінити кнопку…» open there
+            o.ui.set_page(BUTTON_PAGE);
             o.ui.set_learning(true);
             o.ui.set_learn_key("".into());
             o.ui.set_presses(0);
