@@ -23,6 +23,11 @@
 //!   shown again restarts its 15 s and its timeout answers false once, `offer_end` answers nothing, a dictation
 //!   starting meanwhile keeps both (the pill shows at its place for a moment, the card moves past it), the focus never
 //!   comes to us; saves offer-dark.rgba, offer-light.rgba and offer-ring.rgba (a third of the time gone) there. About 30 s.
+//!   --record <folder> [--lang en]: for the promo video, no checks: the call prompt for Telegram (dark, solid, twice the
+//!   size), then a conversation being recorded with its text growing, one snapshot per frame at 30 fps as
+//!   <folder>/offer/NNNN.rgba and <folder>/conversation/NNNN.rgba, then <folder>/done. The prompt stays off every
+//!   screen (MOVO_QUIET_WINDOWS=1); the conversation pill shows at its usual place for about 5 s, without the focus.
+//!   tools/pill_record.py drives it.
 #![windows_subsystem = "console"]
 
 use std::cell::{Cell, RefCell};
@@ -483,7 +488,70 @@ fn offer_states(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf) 
     pill::run(|| {}).unwrap();
 }
 
+const ME_EN: &str = "Okay, then we test the installer once more on a clean machine and move the release to Thursday";
+const THEM_EN: &str = "Yes, we have already tested it on two machines, what is left is the docs and replying to users";
+
+/// The promo frames: the call prompt, then a conversation being recorded.
+fn record_frames(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf) {
+    const OFFER: std::ops::Range<u32> = 2..62;
+    const CONVERSATION: std::ops::Range<u32> = 64..214;
+    const WORD_STEP: u32 = 6;
+    let en = texts::current() == texts::Lang::En;
+    let (me, them) = if en { (ME_EN, THEM_EN) } else { (ME, THEM) };
+    let (me, them): (Vec<&str>, Vec<&str>) = (me.split(' ').collect(), them.split(' ').collect());
+    for d in ["offer", "conversation"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    let save = |path: std::path::PathBuf, shot: Option<(u32, u32, Vec<u8>)>| {
+        if let Some((w, h, px)) = shot {
+            let mut b = w.to_le_bytes().to_vec();
+            b.extend(h.to_le_bytes());
+            b.extend(px);
+            let _ = std::fs::write(path, b);
+        }
+    };
+    let frame = Rc::new(Cell::new(0u32));
+    let timer = slint::Timer::default();
+    timer.start(slint::TimerMode::Repeated, Duration::from_millis(1000 / 30), move || {
+        let f = frame.get();
+        frame.set(f + 1);
+        match f {
+            0 => {
+                p.solid(true);
+                p.configure(pill::Look { theme: "dark".into(), ..look.clone() });
+            }
+            1 => p.offer("Telegram"),
+            n if OFFER.contains(&n) => save(dir.join("offer").join(format!("{:04}.rgba", n - OFFER.start)), pill::offer::snapshot()),
+            n if n == OFFER.end => p.offer_end(),
+            n if CONVERSATION.contains(&n) => {
+                let k = n - CONVERSATION.start;
+                let t = k as f32 * 0.2;
+                let words = |list: &[&str], from: u32| list[..((k.saturating_sub(from) / WORD_STEP) as usize).min(list.len())].join(" ");
+                p.conversation(pill::Conversation {
+                    seconds: 754 + (k / 30) as u64,
+                    me_level: if k < 70 { 0.01 + 0.06 * t.sin().abs() } else { 0.004 },
+                    them_level: if k >= 70 { 0.004 + 0.03 * (t * 0.7).cos().abs() } else { 0.003 },
+                    me: words(&me, 4),
+                    them: words(&them, 70),
+                });
+                save(dir.join("conversation").join(format!("{k:04}.rgba")), pill::snapshot());
+            }
+            n if n == CONVERSATION.end => {
+                p.conversation_end();
+                let _ = std::fs::write(dir.join("done"), format!("offer {}, conversation {}
+", OFFER.len(), CONVERSATION.len()));
+                let _ = slint::quit_event_loop();
+            }
+            _ => {}
+        }
+    });
+    pill::run(|| {}).unwrap();
+}
+
 fn main() {
+    if std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en") {
+        texts::set(texts::Lang::En);
+    }
     pill::select_backend().unwrap();
     let stops = Rc::new(Cell::new(0));
     let cancels = Rc::new(Cell::new(0));
@@ -493,6 +561,9 @@ fn main() {
     let size: f32 = std::env::args().skip_while(|a| a != "--size").nth(1).and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let look = pill::Look { size, ..pill::Look::default() };
     let p = pill::Pill::start(Box::new(move || l2.get()), look.clone(), move || s2.set(s2.get() + 1), move || c2.set(c2.get() + 1)).unwrap();
+    if let Some(dir) = std::env::args().skip_while(|a| a != "--record").nth(1) {
+        return record_frames(p, look, dir.into());
+    }
     if let Some(dir) = std::env::args().skip_while(|a| a != "--offer").nth(1) {
         return offer_states(p, look, dir.into());
     }

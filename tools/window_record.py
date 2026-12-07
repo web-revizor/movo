@@ -1,6 +1,7 @@
-"""Records the settings window's promo tour as a PNG sequence: the real window, off screen, never active.
+"""Records a promo tour of the settings window as a PNG sequence: the real window, off screen, never active.
 
-python -X utf8 tools/window_record.py --out DIR [--lang uk|en] [--scale 2] [--exe target/release/examples/show.exe]
+python -X utf8 tools/window_record.py --out DIR [--tour settings|records] [--lang uk|en] [--scale 2]
+    [--exe target/release/examples/show.exe]
 
 Build first: cargo build --release -p settings-window --example show (tools/build-low.ps1 on a PC in use).
 Runs the example's --record mode (a scripted pointer inside the window, neutral values) at --scale times the size,
@@ -29,12 +30,13 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screenshots: sides and bottom, top
+BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screenshots: sides and bottom (1 px visible), top
 
 
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--tour", default="settings", choices=["settings", "records"])
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
     p.add_argument("--scale", type=int, default=2)
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
@@ -51,6 +53,9 @@ def main():
         shot = frames / a.lang / "button.png"
         k = a.scale
         template = Image.open(shot).convert("RGB")
+        # sides and bottom: the screenshot holds the invisible resize area (black); keep only the 1 px edge
+        hidden = BORDER - 1
+        template = template.crop((hidden, 0, template.width - hidden, template.height - hidden))
         template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
     finally:
         shutil.rmtree(frames, ignore_errors=True)
@@ -65,12 +70,12 @@ def main():
 def record(a, template: Image.Image, shot: Path) -> int:
     """One run into a.out; returns how far (ms) the frame timer fell behind at most."""
     k = a.scale
-    cx, cy = BORDER * k, TITLE * k
+    cx, cy = 1 * k, TITLE * k
     a.out.mkdir(parents=True, exist_ok=True)
     for f in a.out.glob("[0-9][0-9][0-9][0-9].png"):
         f.unlink()
     tmp = Path(tempfile.mkdtemp(prefix="movo-record-"))
-    cmd = [str(a.exe), "--record", str(tmp)] + (["--lang", "en"] if a.lang == "en" else [])
+    cmd = [str(a.exe), "--record", str(tmp), "--tour", a.tour] + (["--lang", "en"] if a.lang == "en" else [])
     env = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "SLINT_SCALE_FACTOR": str(k)}
     proc = subprocess.Popen(cmd, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     n = 0

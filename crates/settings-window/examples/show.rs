@@ -5,8 +5,9 @@
 //!   goes through every section, learning and Зберегти by itself, reports PASS / FAIL lines and saves each state as
 //!   <name>.rgba (8-byte header: width, height as u32 LE; then RGBA rows) for tools/rgba_to_png.py.
 //! cargo run --release -p settings-window --example show -- --record <folder>
-//!   plays a tour for the promo video (learn a button, pick languages, a switch, move and resize the pill, Save) with
-//!   pointer events sent into the window, starting from neutral values (no button chosen yet). Each frame at 30 fps
+//!   plays a tour for the promo video with pointer events sent into the window, starting from neutral values (no
+//!   button chosen yet). --tour settings (default): learn a button, move and resize the pill, Save; --tour records:
+//!   three finished records, open the newest, rename a speaker. Each frame at 30 fps
 //!   is saved as <folder>/NNNN.rgba (same format as --check), and the pointer track as <folder>/cursor.json; then
 //!   <folder>/done is written. tools/window_record.py drives it.
 //! cargo run --release -p settings-window --example show -- --screen <folder>
@@ -237,6 +238,7 @@ fn main() {
     let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
     let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
     let screen: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--screen").nth(1).map(Into::into);
+    let tour_name: String = std::env::args().skip_while(|a| a != "--tour").nth(1).unwrap_or_else(|| "settings".into());
     let quiet = check.is_some() || record.is_some();
     if quiet {
         // SAFETY: set before any other thread starts.
@@ -296,13 +298,18 @@ fn main() {
                 }
                 p2.borrow_mut().push(f.map(|f| f.position));
             }),
-            ..record_hooks(first_run)
+            ..if tour_name == "records" {
+                // the promo opens the newest record of its list
+                Hooks { record_open: Box::new(|_| slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(tour::newest_view())))), ..record_hooks(first_run) }
+            } else {
+                record_hooks(first_run)
+            }
         },
         false,
     )
     .unwrap();
     if let Some(dir) = record {
-        return tour::record(dir);
+        return tour::record(dir, &tour_name);
     }
     if let Some(dir) = screen {
         return screen_states(dir, suffix);
@@ -614,81 +621,226 @@ fn main() {
     slint::run_event_loop_until_quit().unwrap();
 }
 
-/// The promo tour: a scripted pointer, one snapshot per frame.
+/// The promo tours: a scripted pointer, one snapshot per frame.
 mod tour {
     use std::cell::RefCell;
     use std::path::PathBuf;
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    use slint::platform::{PointerEventButton, WindowEvent};
+    use slint::platform::{Key, PointerEventButton, WindowEvent};
     use slint::{ComponentHandle, LogicalPosition};
 
     const FPS: u32 = 30;
-    const LENGTH: u32 = 480;
 
-    /// Where the pointer is at a frame (window logical pixels); between two points it eases in and out.
-    const PATH: &[(u32, f32, f32)] = &[
-        (0, 612.0, 440.0),
-        (14, 612.0, 440.0),
-        (40, 829.0, 46.0),
-        (46, 829.0, 46.0),
-        (64, 752.0, 220.0),
-        (150, 752.0, 220.0),
-        (168, 90.0, 118.0),
-        (171, 90.0, 118.0),
-        (190, 755.0, 39.0),
-        (193, 755.0, 39.0),
-        (205, 755.0, 43.0),
-        (214, 755.0, 83.0),
-        (224, 755.0, 123.0),
-        (229, 755.0, 123.0),
-        (250, 850.0, 145.0),
-        (270, 850.0, 145.0),
-        (304, 90.0, 194.0),
-        (308, 90.0, 194.0),
-        (325, 403.0, 122.0),
-        (330, 403.0, 122.0),
-        (352, 672.0, 349.0),
-        (356, 672.0, 349.0),
-        (384, 732.0, 349.0),
-        (398, 702.0, 402.0),
-        (402, 702.0, 402.0),
-        (426, 756.0, 402.0),
-        (442, 843.0, 512.0),
-        (LENGTH, 843.0, 512.0),
-    ];
-    /// Left button down / up at these frames.
-    const PRESSES: &[(u32, bool)] = &[
-        (42, true), (44, false),
-        (170, true), (172, false),
-        (192, true), (194, false),
-        (228, true), (230, false),
-        (252, true), (254, false),
-        (307, true), (309, false),
-        (327, true), (329, false),
-        (354, true), (386, false),
-        (400, true), (428, false),
-        (444, true), (446, false),
-    ];
-    /// The learned button: first press, second press, learned.
-    const LEARN: (u32, u32, u32) = (62, 88, 98);
+    /// One tour: its length, where the pointer is at a frame (window logical pixels; between two points it eases in
+    /// and out), left button down / up frames, and what the program does at a frame.
+    struct Script {
+        length: u32,
+        path: &'static [(u32, f32, f32)],
+        presses: &'static [(u32, bool)],
+        at: Box<dyn Fn(u32)>,
+    }
 
-    fn pointer(f: u32) -> (f32, f32) {
-        let i = PATH.iter().position(|p| p.0 > f).unwrap_or(PATH.len());
-        if i == 0 || i == PATH.len() {
-            let p = PATH[i.min(PATH.len() - 1)];
+    /// Learn a button, then move and resize the pill, Save.
+    mod settings {
+        pub const LENGTH: u32 = 350;
+        pub const PATH: &[(u32, f32, f32)] = &[
+            (0, 612.0, 440.0),
+            (8, 612.0, 440.0),
+            (30, 90.0, 79.0),
+            (36, 90.0, 79.0),
+            (58, 829.0, 46.0),
+            (64, 829.0, 46.0),
+            (82, 752.0, 220.0),
+            (150, 752.0, 220.0),
+            (172, 90.0, 194.0),
+            (176, 90.0, 194.0),
+            (193, 403.0, 122.0),
+            (198, 403.0, 122.0),
+            (220, 672.0, 349.0),
+            (224, 672.0, 349.0),
+            (252, 732.0, 349.0),
+            (266, 702.0, 402.0),
+            (270, 702.0, 402.0),
+            (294, 756.0, 402.0),
+            (310, 843.0, 512.0),
+            (LENGTH, 843.0, 512.0),
+        ];
+        pub const PRESSES: &[(u32, bool)] = &[
+            (32, true), (34, false),
+            (60, true), (62, false),
+            (174, true), (176, false),
+            (195, true), (197, false),
+            (222, true), (254, false),
+            (268, true), (296, false),
+            (312, true), (314, false),
+        ];
+        /// The learned button: first press, second press, learned.
+        pub const LEARN: (u32, u32, u32) = (80, 106, 116);
+    }
+
+    /// The records list: open the newest record, rename a speaker.
+    mod records {
+        pub const LENGTH: u32 = 250;
+        pub const PATH: &[(u32, f32, f32)] = &[
+            (0, 612.0, 440.0),
+            (10, 612.0, 440.0),
+            (32, 420.0, 80.0),
+            (38, 420.0, 80.0),
+            (100, 420.0, 80.0),
+            (120, 294.0, 106.0),
+            (126, 294.0, 106.0),
+            (150, 330.0, 190.0),
+            (LENGTH, 330.0, 190.0),
+        ];
+        pub const PRESSES: &[(u32, bool)] = &[(34, true), (36, false), (122, true), (124, false)];
+        /// Frames the new name is typed at, one letter each, then Enter.
+        pub const TYPE_FROM: u32 = 140;
+        pub const TYPE_STEP: u32 = 5;
+    }
+
+    fn pointer(path: &[(u32, f32, f32)], f: u32) -> (f32, f32) {
+        let i = path.iter().position(|p| p.0 > f).unwrap_or(path.len());
+        if i == 0 || i == path.len() {
+            let p = path[i.min(path.len() - 1)];
             return (p.1, p.2);
         }
-        let (a, b) = (PATH[i - 1], PATH[i]);
+        let (a, b) = (path[i - 1], path[i]);
         let t = (f - a.0) as f32 / (b.0 - a.0) as f32;
         let e = if t < 0.5 { 4.0 * t * t * t } else { 1.0 - (-2.0 * t + 2.0).powi(3) / 2.0 };
         (a.1 + (b.1 - a.1) * e, a.2 + (b.2 - a.2) * e)
     }
 
-    pub fn record(dir: PathBuf) {
-        std::fs::create_dir_all(&dir).unwrap();
+    fn settings_script() -> Script {
+        use settings::*;
         let label = texts::tr("Середня кнопка миші");
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            at: Box::new(move |f| {
+                if f == LEARN.0 {
+                    settings_window::learn_press(label, 1);
+                }
+                if f == LEARN.1 {
+                    settings_window::learn_press(label, 2);
+                }
+                if f == LEARN.2 {
+                    settings_window::learned(Some(("mouse:middle".into(), label.into())));
+                }
+            }),
+        }
+    }
+
+    /// The opened record's key; its row is the first in the list.
+    pub const NEWEST: &str = "2026-12-07_14-05-00";
+
+    /// Three finished records, the newest first, in the window's language.
+    pub fn show_rows() {
+        use settings_window::{RecordPhase, Row, RowState};
+        use texts::{tr, trf};
+        let row = |key: &str, when: String, title: &str, min: u32, people: u32| Row {
+            key: key.into(),
+            when,
+            title: title.into(),
+            meta: format!("{} · {}", trf("{} хв", &[&min]), trf("{} учасники", &[&people])),
+            state: RowState::Done,
+            retry: false,
+        };
+        settings_window::records(
+            &[
+                row(NEWEST, trf("Сьогодні, {}", &[&"14:05"]), "Telegram", 12, 3),
+                row("2026-12-06_16-30-00", trf("Вчора, {}", &[&"16:30"]), "Zoom", 48, 4),
+                row("2026-12-04_10-00-00", format!("4 {}", tr("грудня")), "Teams", 32, 3),
+            ],
+            RecordPhase::Idle,
+        );
+    }
+
+    /// The newest record's page: three voices, the user's first.
+    pub fn newest_view() -> settings_window::RecordView {
+        use settings_window::{Speaker, TextLine};
+        use texts::{tr, trf};
+        let en = texts::current() == texts::Lang::En;
+        let said: [(&str, &str); 4] = if en {
+            [
+                ("me", "Hi everyone! Can you all hear me? Let's start with the release."),
+                ("speaker:1", "The build is done, and the installer was tested on two machines."),
+                ("me", "Great. What's left before Thursday?"),
+                ("speaker:2", "The download page texts. I'll take care of that."),
+            ]
+        } else {
+            [
+                ("me", "Добрий день! Усі на зв'язку? Почнімо з релізу."),
+                ("speaker:1", "Збірку закінчили, інсталятор перевірили на двох машинах."),
+                ("me", "Чудово. Що лишилося до четверга?"),
+                ("speaker:2", "Тексти на сторінці завантаження. Я візьму це на себе."),
+            ]
+        };
+        let who = |key: &str| match key {
+            "me" => (tr("Я").to_string(), 0),
+            "speaker:1" => (trf("Мовець {}", &[&1]), 1),
+            _ => (trf("Мовець {}", &[&2]), 2),
+        };
+        let lines = said
+            .iter()
+            .enumerate()
+            .map(|(i, (key, text))| {
+                let s = 3 + i * 8;
+                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0.into(), color: who(key).1, text: (*text).into(), speaker: (*key).into() }
+            })
+            .collect();
+        let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
+        settings_window::RecordView {
+            key: NEWEST.into(),
+            title: "Telegram".into(),
+            meta: format!("{} · {}", trf("Сьогодні, {}", &[&"14:05"]), trf("{} хв", &[&12])),
+            note: String::new(),
+            busy: false,
+            stoppable: false,
+            retry: false,
+            audio: false,
+            imported: false,
+            voices: 0,
+            speakers: speakers.into(),
+            lines,
+        }
+    }
+
+    fn records_script() -> Script {
+        use records::*;
+        let name: &'static str = if texts::current() == texts::Lang::En { "Emma" } else { "Олена" };
+        show_rows();
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            at: Box::new(move |f| {
+                let letters: Vec<char> = name.chars().collect();
+                if f < TYPE_FROM || (f - TYPE_FROM) % TYPE_STEP != 0 {
+                    return;
+                }
+                let i = ((f - TYPE_FROM) / TYPE_STEP) as usize;
+                let text: Option<String> = match i.cmp(&letters.len()) {
+                    std::cmp::Ordering::Less => Some(letters[i].to_string()),
+                    std::cmp::Ordering::Equal => Some(slint::SharedString::from(Key::Return).into()),
+                    _ => None,
+                };
+                if let Some(t) = text {
+                    settings_window::with_window(|ui| {
+                        ui.window().dispatch_event(WindowEvent::KeyPressed { text: t.as_str().into() });
+                        ui.window().dispatch_event(WindowEvent::KeyReleased { text: t.as_str().into() });
+                    });
+                }
+            }),
+        }
+    }
+
+    /// `name`: "settings" (default) or "records".
+    pub fn record(dir: PathBuf, name: &str) {
+        std::fs::create_dir_all(&dir).unwrap();
+        let script = if name == "records" { records_script() } else { settings_script() };
         let track: Rc<RefCell<Vec<String>>> = Rc::default();
         let frame = Rc::new(RefCell::new(0u32));
         let start = Instant::now();
@@ -700,33 +852,26 @@ mod tour {
             let behind = start.elapsed().as_millis().saturating_sub(f as u128 * 1000 / FPS as u128);
             let mut l = late.borrow_mut();
             *l = (*l).max(behind);
-            if f >= LENGTH {
+            let length = script.length;
+            if f >= length {
                 let _ = std::fs::write(dir.join("cursor.json"), format!("[{}]", track.borrow().join(",")));
-                let _ = std::fs::write(dir.join("done"), format!("frames {LENGTH}, most behind {} ms\n", *l));
-                println!("recorded {LENGTH} frames, most behind {} ms", *l);
+                let _ = std::fs::write(dir.join("done"), format!("frames {length}, most behind {} ms\n", *l));
+                println!("recorded {length} frames, most behind {} ms", *l);
                 settings_window::close();
                 std::process::exit(0);
             }
-            let (x, y) = pointer(f);
+            let (x, y) = pointer(script.path, f);
             let position = LogicalPosition::new(x, y);
-            let down = PRESSES.iter().rev().find(|p| p.0 <= f).is_some_and(|p| p.1);
+            let down = script.presses.iter().rev().find(|p| p.0 <= f).is_some_and(|p| p.1);
             settings_window::with_window(|ui| {
                 let w = ui.window();
                 w.dispatch_event(WindowEvent::PointerMoved { position });
-                for p in PRESSES.iter().filter(|p| p.0 == f) {
+                for p in script.presses.iter().filter(|p| p.0 == f) {
                     let button = PointerEventButton::Left;
                     w.dispatch_event(if p.1 { WindowEvent::PointerPressed { position, button } } else { WindowEvent::PointerReleased { position, button } });
                 }
             });
-            if f == LEARN.0 {
-                settings_window::learn_press(label, 1);
-            }
-            if f == LEARN.1 {
-                settings_window::learn_press(label, 2);
-            }
-            if f == LEARN.2 {
-                settings_window::learned(Some(("mouse:middle".into(), label.into())));
-            }
+            (script.at)(f);
             track.borrow_mut().push(format!("{{\"x\":{x:.1},\"y\":{y:.1},\"down\":{down}}}"));
             if let Some((w, h, px)) = settings_window::snapshot() {
                 let mut b = w.to_le_bytes().to_vec();
