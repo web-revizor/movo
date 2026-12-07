@@ -6,6 +6,6 @@ pub mod session;
 pub mod vad;
 pub mod wav;
 
-pub use gain::AutoGain;
+pub use gain::{AutoGain, raise_whole};
 pub use pipeline::{Options, Pipeline};
 pub use session::{Models, Session, Update};

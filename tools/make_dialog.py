@@ -1,6 +1,7 @@
 """Builds a test call with known speakers, for checking speaker labels on conversation recordings.
 
 python -X utf8 tools/make_dialog.py [--name uk-mixed] [--others tetiana,oleksa,kateryna] [--turns 40] [--seed 1]
+    [--from 0]
 
 «Я» is the user's own voice (sentences cut at pauses from samples/tg-2026-12-03.wav); the other speakers are opentts
 voices fetched by tools/fetch_dialog_voices.py; every clip is trimmed of leading and trailing silence, so the
@@ -12,7 +13,8 @@ Writes samples/dialog/<name>/ (git-ignored, like all samples): me.wav (the micro
 them.wav (the PC's sound: the others only), mix.wav (both), all 16 kHz mono 16-bit, and truth.rttm (who speaks when,
 RTTM as VoxConverse writes it; speaker names: me and the voice names), truth.tsv (start, duration, speaker, text per
 turn; text empty for me). --echo <dB> adds the others' sound into me.wav at that level, 50 ms late (speakers heard by
-the microphone). Needs ffmpeg on PATH.
+the microphone). --from <n>: the others' sentences start at each voice's n-th clip (in file order), so a new
+call can have sentences no other call has. Needs ffmpeg on PATH.
 """
 import argparse
 import array
@@ -103,6 +105,7 @@ def main() -> int:
     ap.add_argument("--others", default="tetiana,oleksa,kateryna")
     ap.add_argument("--turns", type=int, default=40)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--from", dest="start", type=int, default=0, help="the others' first clip (file order)")
     ap.add_argument("--echo", type=float, help="add the others' sound into me.wav at this level in dB, 50 ms late")
     a = ap.parse_args()
     rnd = random.Random(a.seed)
@@ -123,7 +126,7 @@ def main() -> int:
     turns, last = [], None
     for _ in range(a.turns):
         s = rnd.choice([k for k in speakers if k != last])
-        k = used[s] % len(clips[s])
+        k = (used[s] + (a.start if s != "me" else 0)) % len(clips[s])
         c = clips[s][k]
         used[s] += 1
         turns.append((s, level(c, rnd.uniform(-3, 3)), texts[s][k] if s in texts else ""))

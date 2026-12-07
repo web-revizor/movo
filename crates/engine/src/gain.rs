@@ -43,10 +43,38 @@ impl AutoGain {
         for (i, v) in x.iter_mut().enumerate() {
             // ramp from the old gain to the new one: no step at chunk edges
             let g = if n > 1 { g0 + (self.gain - g0) * i as f32 / (n - 1) as f32 } else { self.gain };
-            let y = *v * g;
-            *v = if y.abs() > LIMIT { y.signum() * (LIMIT + (1.0 - LIMIT) * ((y.abs() - LIMIT) / (1.0 - LIMIT)).tanh()) } else { y };
+            *v = limit(*v * g);
         }
     }
+}
+
+/// Peaks above LIMIT squeezed softly instead of clipping.
+fn limit(y: f32) -> f32 {
+    if y.abs() > LIMIT { y.signum() * (LIMIT + (1.0 - LIMIT) * ((y.abs() - LIMIT) / (1.0 - LIMIT)).tanh()) } else { y }
+}
+
+/// Share of the 20 ms chunks above FLOOR that are quieter than the level `raise_whole` takes as the speech level.
+const LOUD_SHARE: f32 = 0.95;
+
+/// A finished stream raised by one gain for the whole of it, for a quiet microphone: its speech level is a loud
+/// chunk's (LOUD_SHARE of the chunks above FLOOR are quieter), raised to TARGET (1x to MAX_GAIN, never cut). Unlike
+/// `AutoGain`, long pauses (the other side listening) do not raise the gain, so their noise stays where it was.
+/// Returns the gain used.
+pub fn raise_whole(x: &mut [f32]) -> f32 {
+    let mut levels: Vec<f32> =
+        x.chunks(320).map(|c| (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt()).filter(|&r| r > FLOOR).collect();
+    if levels.is_empty() {
+        return 1.0;
+    }
+    levels.sort_by(f32::total_cmp);
+    let level = levels[((levels.len() - 1) as f32 * LOUD_SHARE) as usize];
+    let g = (TARGET / level).clamp(1.0, MAX_GAIN);
+    if g > 1.0 {
+        for v in x.iter_mut() {
+            *v = limit(*v * g);
+        }
+    }
+    g
 }
 
 #[cfg(test)]
@@ -108,6 +136,35 @@ mod tests {
         let mut g = AutoGain::default();
         run(&mut g, &vec![0.0001; 32_000]);
         assert_eq!(g.level, 0.0);
+    }
+
+    #[test]
+    fn a_whole_quiet_stream_is_raised_to_the_target() {
+        // a voice 30 dB under the target, talking a third of the time
+        let amp = TARGET * 2f32.sqrt() * 10f32.powf(-30.0 / 20.0);
+        let mut x = tone(amp, 2.0);
+        x.extend(vec![0.0; 64_000]);
+        let g = raise_whole(&mut x);
+        assert!((rms(&x[..32_000]) - TARGET).abs() < 0.05 * TARGET, "rms {} at gain {g}", rms(&x[..32_000]));
+    }
+
+    #[test]
+    fn long_pauses_do_not_raise_a_normal_stream() {
+        // speech at the usual level, then 10 s of line noise while the other side listens: nothing is raised
+        let mut x = tone(TARGET * 2f32.sqrt(), 2.0);
+        let noise: Vec<f32> = (0..160_000).map(|i| 0.002 * ((i * 7919 % 1000) as f32 / 500.0 - 1.0)).collect();
+        x.extend(&noise);
+        let before = x.clone();
+        assert_eq!(raise_whole(&mut x), 1.0);
+        assert_eq!(x, before);
+    }
+
+    #[test]
+    fn whole_stream_gain_is_capped_and_never_cuts() {
+        assert_eq!(raise_whole(&mut tone(0.001, 1.0)), MAX_GAIN);
+        let mut loud = tone(0.5, 1.0);
+        assert_eq!(raise_whole(&mut loud), 1.0);
+        assert_eq!(raise_whole(&mut vec![0.0; 16_000]), 1.0);
     }
 
     #[test]

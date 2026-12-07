@@ -138,13 +138,11 @@ pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
 
 const STREAMS: [&str; 2] = ["me.wav", "them.wav"];
 
-/// A quiet microphone's speech is otherwise not found as speech at all: the stream gets its own auto gain, run over
-/// it in 20 ms chunks as during dictation.
+/// A quiet microphone's speech is otherwise not found as speech at all: each stream is raised by one gain for the
+/// whole of it (`engine::raise_whole`). Dictation's adaptive gain raised the line noise of the other side's long pauses
+/// here, which the speaker model and the recognizer took for speech.
 fn louder(x: &mut [f32]) {
-    let mut g = engine::AutoGain::default();
-    for c in x.chunks_mut(320) {
-        g.process(c);
-    }
+    engine::raise_whole(x);
 }
 
 /// Recognition that does no more work once the pass is stopped (its pieces come back empty and are thrown away).
@@ -499,6 +497,26 @@ mod tests {
             }
             std::fs::remove_dir_all(&rec.dir).unwrap();
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_noise_of_long_pauses_in_a_normal_call_is_not_raised() {
+        // the other side at the usual level for 2 s, then 10 s of line noise while the user talks
+        let mut x: Vec<f32> = (0..2 * 16000).map(|i| 0.15 * (std::f32::consts::TAU * 300.0 * i as f32 / 16000.0).sin()).collect();
+        x.extend((0..10 * 16000).map(|i| 0.002 * ((i * 7919 % 1000) as f32 / 500.0 - 1.0)));
+        let raw = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        let root = temp_root("pauses");
+        let mut rec = crate::folder::create(&root, std::time::SystemTime::now()).unwrap();
+        for name in ["me.wav", "them.wav"] {
+            let mut w = crate::WavWriter::create(&rec.dir.join(name)).unwrap();
+            w.write(&x).unwrap();
+            w.finish().unwrap();
+        }
+        let heard = Level(std::cell::Cell::new(0.0));
+        run(&mut rec, &Fake, Some(&heard), &opts(false)).unwrap();
+        let db = 20.0 * (heard.0.get() / raw).log10();
+        assert!(db.abs() < 0.5, "a normal call is left as recorded: {db:+.1} dB");
         let _ = std::fs::remove_dir_all(&root);
     }
 
