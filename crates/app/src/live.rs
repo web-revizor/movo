@@ -27,7 +27,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{Form, Hooks, RecordPhase};
+use settings_window::{Form, Hooks, RecordPhase, Update};
 
 enum Event {
     Input(Input, f64),
@@ -40,8 +40,12 @@ enum Event {
     LearnCancel,
     /// listening ended: the new button, none, or why it failed
     Learned(Result<Option<Trigger>, String>),
-    /// a new version is downloaded
-    UpdateReady(updates::Ready),
+    /// how the looking for a new version goes
+    Update(updates::Status),
+    /// Перевірити оновлення in the settings window
+    UpdateCheck,
+    /// a day has passed since this version was offered: say it once more if it is still waiting
+    UpdateRemind(String),
     /// a conversation record's clean pass ended: its folder, its title or why it failed
     RecordDone(PathBuf, PassEnd),
     /// the pill's stop of a conversation recording
@@ -82,6 +86,31 @@ const RECORD: usize = 4;
 const OPEN_RECORD: usize = 5;
 /// «Оновити й перезапустити» in the «Що нового» window: not a menu line
 const UPDATE_NOW: usize = 6;
+
+/// How long a downloaded version waits before it is offered once more.
+const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+/// The page «Сторінка Movo» opens.
+const SITE: &str = "https://github.com/web-revizor/movo";
+
+/// Where updates stand, for the settings window (each newly opened one gets it too).
+static UPDATE_VIEW: Mutex<Update> = Mutex::new(Update::Idle);
+
+fn show_update(u: Update) {
+    if let Ok(mut g) = UPDATE_VIEW.lock() {
+        *g = u.clone();
+    }
+    pill::on_ui(move || settings_window::update_state(env!("CARGO_PKG_VERSION"), &u));
+}
+
+fn open_site() {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    // SAFETY: plain call with strings that outlive it.
+    unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(SITE), None, None, SW_SHOWNORMAL);
+    }
+}
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -398,9 +427,12 @@ fn control(
         save_one(settings_path, |s| s.last_seen_version = current.into());
     }
     let found = tx.clone();
-    let looking = updates::start(c.parts.s.auto_update, move |r| {
-        let _ = found.send(Event::UpdateReady(r));
+    let looking = updates::start(c.parts.s.auto_update, move |s| {
+        let _ = found.send(Event::Update(s));
     });
+    if !looking.available() {
+        show_update(Update::Unavailable);
+    }
     events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer, &looking);
     c.parts.records.quit();
     pill::on_ui(settings_window::close);
@@ -426,6 +458,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -468,9 +501,22 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_rename: Box::new(move |key, speaker, name| {
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
             }),
+            update_check: Box::new(move || {
+                let _ = check.send(Event::UpdateCheck);
+            }),
+            update_notes: Box::new(move || {
+                let _ = notes.send(Event::Menu(UPDATE));
+            }),
+            update_apply: Box::new(move || {
+                let _ = apply.send(Event::Menu(UPDATE_NOW));
+            }),
+            open_site: Box::new(open_site),
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
+        }
+        if let Ok(u) = UPDATE_VIEW.lock() {
+            settings_window::update_state(env!("CARGO_PKG_VERSION"), &u);
         }
     });
     refresh_records(c);
@@ -666,6 +712,8 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut ready: Option<updates::Ready> = None;
     // found while updating is off: kept for when it is turned on again
     let mut parked: Option<updates::Ready> = None;
+    // the person asked for the look in progress: what it finds is offered even with updating off
+    let mut asked = false;
     // set while listening for a new button: stops it
     let mut learning: Option<Arc<AtomicBool>> = None;
     let mut page_at = Instant::now();
@@ -764,17 +812,58 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Menu(_) => break,
-            Event::UpdateReady(r) => {
-                if let Ok(mut g) = offer.lock() {
-                    *g = Some(r.version.clone());
+            Event::UpdateCheck => {
+                if let Some(r) = parked.take() {
+                    // found earlier with updating off (the looking has stopped): offered now that it was asked for
+                    offer_line(&offer, Some(r.version.clone()));
+                    show_update(Update::Ready(r.version.clone()));
+                    ready = Some(r);
+                } else if let Some(r) = &ready {
+                    show_update(Update::Ready(r.version.clone()));
+                } else {
+                    asked = true;
+                    show_update(Update::Checking);
+                    looking.check_now();
                 }
-                if c.parts.s.auto_update {
-                    c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&r.version]), Some(UPDATE));
+            }
+            Event::Update(updates::Status::Ready(r)) => {
+                if c.parts.s.auto_update || asked {
+                    offer_line(&offer, Some(r.version.clone()));
+                    // asked in the open window: it says so there, no notice on top
+                    if !asked {
+                        c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&r.version]), Some(UPDATE));
+                    }
+                    show_update(Update::Ready(r.version.clone()));
+                    let (remind, v) = (tx.clone(), r.version.clone());
+                    let _ = std::thread::Builder::new().name("update-remind".into()).spawn(move || {
+                        std::thread::sleep(REMIND_AFTER);
+                        let _ = remind.send(Event::UpdateRemind(v));
+                    });
+                    ready = Some(r);
+                } else {
+                    parked = Some(r);
                 }
-                ready = Some(r);
-                if !c.parts.s.auto_update {
-                    parked = ready.take();
-                    offer_line(&offer, None);
+                asked = false;
+            }
+            Event::Update(s) => {
+                let shown = match s {
+                    updates::Status::Checking => Update::Checking,
+                    updates::Status::Downloading(v) => Update::Downloading(v),
+                    updates::Status::Latest => Update::Latest,
+                    updates::Status::Failed(e) => {
+                        eprintln!("updates: {e}");
+                        Update::Failed
+                    }
+                    updates::Status::Ready(_) => continue, // the arm above
+                };
+                if matches!(shown, Update::Latest | Update::Failed) {
+                    asked = false;
+                }
+                show_update(shown);
+            }
+            Event::UpdateRemind(v) => {
+                if ready.as_ref().is_some_and(|r| r.version == v) {
+                    c.parts.tray.notice_click(tr("Нова версія Movo чекає"), &trf("Версія {} готова: натисніть, щоб оновити.", &[&v]), Some(UPDATE));
                 }
             }
             Event::LearnStart => {
@@ -843,10 +932,12 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if c.parts.s.auto_update {
                     if let Some(r) = parked.take() {
                         offer_line(&offer, Some(r.version.clone()));
+                        show_update(Update::Ready(r.version.clone()));
                         ready = Some(r);
                     }
                 } else if let Some(r) = ready.take() {
                     offer_line(&offer, None);
+                    show_update(Update::Idle);
                     parked = Some(r);
                 }
                 if started {

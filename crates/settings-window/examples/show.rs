@@ -122,8 +122,11 @@ fn sample() -> Form {
 
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (r7, r8, r9) = (asked.clone(), asked.clone(), asked);
+    let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
+        update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
+        update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
+        update_apply: Box::new(move || u3.borrow_mut().push("update apply".into())),
         record_toggle: Box::new(move || r1.borrow_mut().push("toggle".into())),
         record_open: Box::new(move |k| {
             r2.borrow_mut().push(format!("open {k}"));
@@ -157,6 +160,10 @@ fn quiet_hooks() -> Hooks {
         record_retry: Box::new(|_, _| {}),
         record_import: Box::new(|_| {}),
         record_delete_audio: Box::new(|_| {}),
+        update_check: Box::new(|| {}),
+        update_notes: Box::new(|| {}),
+        update_apply: Box::new(|| {}),
+        open_site: Box::new(|| {}),
     }
 }
 
@@ -620,10 +627,40 @@ fn main() {
                 ok(w(|ui| !ui.get_record_open()) == Some(true), "Esc goes back from a record's page to the list");
                 keys(&[&key(Key::Escape)]);
                 ok(settings_window::is_open(), "Esc on the list itself does nothing");
+                // Про програму and the bar a ready update adds to every other section
+                use settings_window::Update;
+                settings_window::update_state("1.2.0", &Update::Latest);
+                w(|ui| ui.set_page(6));
+            }
+            35 => {
+                use settings_window::Update;
+                shot("about");
+                ok(w(|ui| ui.get_app_version() == "1.2.0" && ui.get_update_kind() == 4) == Some(true), "Про програму shows the version and that it is the latest");
+                w(|ui| ui.invoke_update_check());
+                settings_window::update_state("1.2.0", &Update::Downloading("1.3.0".into()));
+                ok(w(|ui| ui.get_update_kind() == 3 && ui.get_update_version() == "1.3.0") == Some(true), "the download of a found version shows");
+                settings_window::update_state("1.2.0", &Update::Ready("1.3.0".into()));
+            }
+            36 => {
+                shot("about-ready");
+                w(|ui| {
+                    ui.invoke_update_notes();
+                    ui.invoke_update_apply();
+                    ui.set_page(2);
+                });
+            }
+            37 => {
+                use settings_window::Update;
+                shot("update-bar");
+                ok(w(|ui| ui.get_fits()) == Some(true), "the update bar fits beside Закрити and Зберегти");
+                let n = asked.borrow().len();
+                ok(asked.borrow()[n - 3..] == ["update check", "update notes", "update apply"], "Перевірити оновлення, Що нового and Оновити й перезапустити reach the program");
+                settings_window::update_state("1.2.0", &Update::Unavailable);
+                ok(w(|ui| ui.get_update_kind() == 0) == Some(true), "a copy that does not update itself says so");
                 settings_window::close();
             }
-            35..=41 => whatsnew.step(i - 35, &ok),
-            42 => {
+            38..=44 => whatsnew.step(i - 38, &ok),
+            45 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

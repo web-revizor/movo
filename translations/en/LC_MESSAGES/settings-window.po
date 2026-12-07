@@ -316,3 +316,45 @@ msgstr "End of the text"
 
 msgid "Автоматично — крапка в кінці речення, без неї посеред речення"
 msgstr "Automatic: a period at the end of a sentence, none in the middle of one"
+
+msgid "Про програму"
+msgstr "About"
+
+msgid "Ця копія не оновлюється сама: нові версії є на сторінці Movo"
+msgstr "This copy doesn't update itself: new versions are on the Movo page"
+
+msgid "Шукаємо нову версію…"
+msgstr "Looking for a new version…"
+
+msgid "Завантажуємо версію {}…"
+msgstr "Downloading version {}…"
+
+msgid "У вас остання версія"
+msgstr "You have the latest version"
+
+msgid "Не вдалося перевірити. Перевірте з'єднання з інтернетом."
+msgstr "Couldn't check. Check your internet connection."
+
+msgid "Версія {} готова до встановлення"
+msgstr "Version {} is ready to install"
+
+msgid "Перевірити оновлення"
+msgstr "Check for updates"
+
+msgid "Що нового"
+msgstr "What's new"
+
+msgid "Сторінка Movo"
+msgstr "Movo page"
+
+msgid "Нові версії, вихідний код і ліцензії"
+msgstr "New versions, source code and licenses"
+
+msgid "Відкрити"
+msgstr "Open"
+
+msgid "Є нова версія {}"
+msgstr "Version {} is available"
+
+msgid "Оновити…"
+msgstr "Update…"

@@ -34,7 +34,12 @@ pub fn after(from: &str, current: &str, lang: Lang) -> Option<WhatsNew> {
 
 /// The window before updating from `current` to `version`, with the release's notes (both languages, or one).
 pub fn before(release_notes: &str, current: &str, version: &str, lang: Lang) -> WhatsNew {
-    let rs = changelog::between(&changelog::parse(&changelog::pick_lang(release_notes, lang)), current, version);
+    let all = changelog::parse(&changelog::pick_lang(release_notes, lang));
+    let mut rs = changelog::between(&all, current, version);
+    if rs.is_empty() {
+        // the same version offered again (a build of it installed by hand): its own section, not an empty window
+        rs = all.into_iter().filter(|r| r.version == version).collect();
+    }
     WhatsNew { before: true, version: version.into(), from: current.into(), notes: notes(&rs, lang) }
 }
 
@@ -72,6 +77,8 @@ mod tests {
         assert_eq!((w.notes[0].new.clone(), w.notes[1].fixed.clone()), (vec!["В".to_string()], vec!["Б".to_string()]));
         assert_eq!(before(notes, "1.1.0", "1.3.0", Lang::En).notes[0].new, ["C"]);
         assert!(before("", "1.1.0", "1.2.0", Lang::Uk).notes.is_empty(), "a release without notes: the header only");
+        let again = before(notes, "1.3.0", "1.3.0", Lang::En);
+        assert_eq!(again.notes.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["1.3.0"], "the same version again: its own notes");
     }
 
     #[test]

@@ -178,6 +178,42 @@ pub struct Hooks {
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
     /// with `record_page`; the window shows a non-empty name at once
     pub record_rename: Box<dyn Fn(String, String, String)>,
+    /// Перевірити оновлення: answer with `update_state` as the look goes
+    pub update_check: Box<dyn Fn()>,
+    /// Що нового / Оновити… of a downloaded version: its notes with Оновити й перезапустити
+    pub update_notes: Box<dyn Fn()>,
+    /// Оновити й перезапустити
+    pub update_apply: Box<dyn Fn()>,
+    /// the program's page (new versions, source, licences)
+    pub open_site: Box<dyn Fn()>,
+}
+
+/// Where this copy's updates stand, as the window shows them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Update {
+    /// a copy that does not update itself (a dev build, the plain portable folder)
+    Unavailable,
+    Idle,
+    Checking,
+    Downloading(String),
+    Latest,
+    Failed,
+    Ready(String),
+}
+
+impl Update {
+    /// The window's `update-kind` and `update-version`.
+    fn kind(&self) -> (i32, &str) {
+        match self {
+            Update::Unavailable => (0, ""),
+            Update::Idle => (1, ""),
+            Update::Checking => (2, ""),
+            Update::Downloading(v) => (3, v),
+            Update::Latest => (4, ""),
+            Update::Failed => (5, ""),
+            Update::Ready(v) => (6, v),
+        }
+    }
 }
 
 struct Open {
@@ -300,6 +336,18 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             });
         });
     });
+    ui.on_update_check(|| {
+        with(|o| (o.hooks.update_check)());
+    });
+    ui.on_update_notes(|| {
+        with(|o| (o.hooks.update_notes)());
+    });
+    ui.on_update_apply(|| {
+        with(|o| (o.hooks.update_apply)());
+    });
+    ui.on_open_site(|| {
+        with(|o| (o.hooks.open_site)());
+    });
     ui.on_record_toggle(|| {
         with(|o| (o.hooks.record_toggle)());
     });
@@ -412,6 +460,17 @@ pub fn language_changed(f: Form) {
 }
 
 /// Whether the window is open.
+/// This copy's version and where its updates stand, in the open window (Про програму, and the bar at the bottom once a
+/// new version is ready); call it again after `open`.
+pub fn update_state(version: &str, u: &Update) {
+    with(|o| {
+        let (kind, v) = u.kind();
+        o.ui.set_app_version(version.into());
+        o.ui.set_update_kind(kind);
+        o.ui.set_update_version(v.into());
+    });
+}
+
 pub fn is_open() -> bool {
     OPEN.with(|o| o.borrow().is_some())
 }

@@ -444,3 +444,9 @@ msgstr "Period"
 
 msgid "Без крапки"
 msgstr "No period"
+
+msgid "Нова версія Movo чекає"
+msgstr "A new version of Movo is waiting"
+
+msgid "Версія {} готова: натисніть, щоб оновити."
+msgstr "Version {} is ready. Click to update."

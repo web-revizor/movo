@@ -668,6 +668,15 @@ export component SettingsWindow inherits Window {
     in-out property <int> record-format;
     // the open record's key
     in property <string> record-key;
+    // this copy's version; its updates: 0 not this copy's, 1 not looked yet, 2 looking, 3 downloading, 4 the latest,
+    // 5 the look failed, 6 a new version ready (`update-version`)
+    in property <string> app-version;
+    in property <int> update-kind;
+    in property <string> update-version;
+    callback update-check();
+    callback update-notes();
+    callback update-apply();
+    callback open-site();
     callback record-toggle();
     callback record-show(string);
     callback record-copy();
@@ -845,6 +854,12 @@ export component SettingsWindow inherits Window {
                     icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
                     selected: root.page == 5;
                     clicked => { root.page = 5; }
+                }
+                NavItem {
+                    text: @tr("Про програму");
+                    icon: "M 12 3 a 9 9 0 1 0 0.01 0 z M 12 11 v 6 M 12 7.5 v 0.01";
+                    selected: root.page == 6;
+                    clicked => { root.page = 6; }
                 }
             }
 
@@ -1623,12 +1638,64 @@ export component SettingsWindow inherits Window {
                                 }
                             }
                         }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 6;
+                            Card {
+                                Row {
+                                    title: "Movo " + root.app-version;
+                                    note: root.update-kind == 0 ? @tr("Ця копія не оновлюється сама: нові версії є на сторінці Movo")
+                                        : root.update-kind == 2 ? @tr("Шукаємо нову версію…")
+                                        : root.update-kind == 3 ? @tr("Завантажуємо версію {}…", root.update-version)
+                                        : root.update-kind == 4 ? @tr("У вас остання версія")
+                                        : root.update-kind == 5 ? @tr("Не вдалося перевірити. Перевірте з'єднання з інтернетом.")
+                                        : root.update-kind == 6 ? @tr("Версія {} готова до встановлення", root.update-version)
+                                        : "";
+                                    if root.update-kind == 1 || root.update-kind == 4 || root.update-kind == 5: Btn {
+                                        text: @tr("Перевірити оновлення");
+                                        clicked => { root.update-check(); }
+                                    }
+                                    if root.update-kind == 6: Btn {
+                                        text: @tr("Що нового");
+                                        clicked => { root.update-notes(); }
+                                    }
+                                    if root.update-kind == 6: Btn {
+                                        text: @tr("Оновити й перезапустити");
+                                        clicked => { root.update-apply(); }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Сторінка Movo");
+                                    note: @tr("Нові версії, вихідний код і ліцензії");
+                                    Btn {
+                                        text: @tr("Відкрити");
+                                        clicked => { root.open-site(); }
+                                    }
+                                }
+                            }
+                        }
                 }
                 HorizontalLayout {
                     padding: 12px;
+                    padding-left: 4px;
                     padding-right: 16px;
                     spacing: 8px;
-                    alignment: end;
+                    // a new version is ready: said on every section but Про програму, which says it itself
+                    if root.update-kind == 6 && root.page != 6: HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: @tr("Є нова версія {}", root.update-version);
+                            vertical-alignment: center;
+                            color: Palette.accent-background;
+                        }
+                        Btn {
+                            text: @tr("Оновити…");
+                            clicked => { root.update-notes(); }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                     Text {
                         text: @tr("Збережено");
                         vertical-alignment: center;
