@@ -1,5 +1,15 @@
 # What's new in Movo
 
+## 1.2.1 — 2026-12-07
+
+### New
+- About section: the Movo version and a Check for updates button, which works even with automatic updates turned off.
+- When a new version is ready, every settings section says so at the bottom, with an Update button.
+- If you haven't installed a new version a day later, Movo reminds you once more.
+
+### Fixed
+- What's new no longer comes up empty when the version offered is the one you already have.
+
 ## 1.2.0 — 2026-12-07
 
 ### New
