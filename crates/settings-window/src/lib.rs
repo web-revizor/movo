@@ -148,6 +148,8 @@ pub struct Hooks {
     pub record_save: Box<dyn Fn(String, usize)>,
     /// confirmed by a second click, on the record's page or in its row
     pub record_delete: Box<dyn Fn(String)>,
+    /// delete only a record's audio (asked once more on its page): answer with `record_page`
+    pub record_delete_audio: Box<dyn Fn(String)>,
     /// stop a record's processing (its page or row): answer with `records` / `record_page` once it has stopped
     pub record_stop: Box<dyn Fn(String)>,
     /// process a failed or stopped record again: answer with `records` / `record_page`
@@ -297,6 +299,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             (o.hooks.record_delete)(key.into());
         });
     });
+    ui.on_record_delete_audio(|key| {
+        with(|o| {
+            o.ui.set_confirm_audio(false);
+            (o.hooks.record_delete_audio)(key.into());
+        });
+    });
     ui.on_record_stop(|key| {
         with(|o| (o.hooks.record_stop)(key.into()));
     });
@@ -443,6 +451,7 @@ pub fn record_page(view: Option<RecordView>) {
             let follow = same && o.ui.get_record_at_bottom();
             if !same {
                 o.ui.set_confirm_delete(false);
+                o.ui.set_confirm_audio(false);
                 o.ui.set_record_editing("".into());
                 o.ui.set_record_done(false);
                 o.ui.set_record_scroll(0.0);
@@ -453,6 +462,9 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_busy(v.busy);
             o.ui.set_record_stoppable(v.stoppable);
             o.ui.set_record_can_retry(v.retry);
+            if !v.retry {
+                o.ui.set_confirm_audio(false); // the audio is gone already
+            }
             let speakers = v.speakers.iter().map(|s| RecordSpeaker { key: s.key.as_str().into(), name: s.name.as_str().into(), color: s.color });
             update(&o.speakers, speakers.collect(), same);
             let lines = v.lines.iter().map(|l| RecordLine {

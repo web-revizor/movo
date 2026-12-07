@@ -111,7 +111,7 @@ fn sample() -> Form {
 
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (r7, r8) = (asked.clone(), asked);
+    let (r7, r8, r9) = (asked.clone(), asked.clone(), asked);
     Hooks {
         record_toggle: Box::new(move || r1.borrow_mut().push("toggle".into())),
         record_open: Box::new(move |k| {
@@ -125,6 +125,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k| r8.borrow_mut().push(format!("retry {k}"))),
+        record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         ..quiet_hooks()
     }
 }
@@ -143,6 +144,7 @@ fn quiet_hooks() -> Hooks {
         record_rename: Box::new(|_, _, _| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_| {}),
+        record_delete_audio: Box::new(|_| {}),
     }
 }
 
@@ -527,6 +529,10 @@ fn main() {
             28 => {
                 shot("record-stopped");
                 ok(w(|ui| ui.get_record_can_retry() && !ui.get_record_stoppable() && !ui.get_record_busy()) == Some(true), "a stopped record can be processed again and deleted");
+                w(|ui| ui.set_confirm_audio(true));
+                ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.get_confirm_audio()) == Some(false), "Esc closes the audio question first");
+                w(|ui| ui.invoke_record_delete_audio(ui.get_record_key()));
+                ok(asked.borrow().last() == Some(&format!("delete audio {OPENED}")), "Видалити лише аудіо asks for the open record");
                 w(|ui| ui.invoke_record_retry(ui.get_record_key()));
                 let mut v = record_view(4);
                 (v.busy, v.stoppable, v.note) = (true, true, "Чистовий текст готується; поки показано чернетку.".into());

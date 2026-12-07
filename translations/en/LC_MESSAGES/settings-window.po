@@ -265,3 +265,12 @@ msgstr "A conversation is being recorded: you can update once it ends."
 
 msgid "Якщо відкласти, Movo оновиться під час наступного запуску."
 msgstr "If you put it off, Movo will update the next time it starts."
+
+msgid "Видалити запис"
+msgstr "Delete record"
+
+msgid "Видалити лише аудіо"
+msgstr "Delete audio only"
+
+msgid "Так, видалити аудіо"
+msgstr "Yes, delete audio"

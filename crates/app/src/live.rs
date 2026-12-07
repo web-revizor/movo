@@ -56,6 +56,8 @@ enum Event {
     /// a record was saved in this format: «Зберегти» uses it from now on
     RecordFormat(usize),
     RecordDelete(String),
+    /// delete only a record's audio
+    RecordDeleteAudio(String),
     /// stop a record's processing; process a failed or stopped one again
     RecordStopPass(String),
     RecordRetry(String),
@@ -415,7 +417,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         })
     };
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
-    let (stop, retry) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordRetry, &tx));
+    let (stop, retry, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordRetry, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (toggle, rename, save) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
@@ -448,6 +450,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = save.send(Event::RecordSave(key, format));
             }),
             record_delete: delete,
+            record_delete_audio: delete_audio,
             record_stop: stop,
             record_retry: retry,
             record_rename: Box::new(move |key, speaker, name| {
@@ -531,6 +534,14 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 && let Err(e) = records::delete(&root, &r)
             {
                 c.parts.tray.notice(tr("Не вдалося видалити запис"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordDeleteAudio(key) => {
+            if let Some(mut r) = records_ui::find(&root, &key)
+                && let Err(e) = records::delete_audio(&mut r)
+            {
+                c.parts.tray.notice(tr("Не вдалося видалити аудіо"), &e);
             }
             refresh_records(c);
         }
@@ -683,7 +694,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     refresh_records(c);
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordStopPass(_) | Event::RecordRetry(_) | Event::RecordRename(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(_) | Event::RecordRename(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

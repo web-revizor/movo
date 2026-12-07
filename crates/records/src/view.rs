@@ -127,6 +127,23 @@ pub fn delete(root: &Path, rec: &Record) -> Result<(), String> {
     std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))
 }
 
+/// Deletes a finished record's audio; its text stays (it can no longer be processed again).
+pub fn delete_audio(rec: &mut Record) -> Result<(), String> {
+    if rec.unfinished() {
+        return Err(tr("Запис ще не завершено").into());
+    }
+    for name in ["me.wav", "them.wav"] {
+        let p = rec.dir.join(name);
+        if p.exists() {
+            std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+    }
+    rec.update_meta(|m| {
+        m.audio = false;
+        m.keep_audio = false;
+    })
+}
+
 /// Deletes every record folder directly under `root` (finished or not), then `root` itself if that left it empty.
 /// Other files and folders stay; links are not followed. The number of records deleted.
 pub fn delete_all(root: &Path) -> Result<usize, String> {
@@ -291,6 +308,31 @@ mod tests {
         assert!(rec.dir.exists());
         delete(&root, &rec).unwrap();
         assert!(!rec.dir.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_audio_keeps_the_text_and_refuses_a_record_in_work() {
+        let root = temp_root("delete-audio");
+        let mut rec = record(&root);
+        for n in ["me.wav", "them.wav"] {
+            std::fs::write(rec.dir.join(n), b"RIFF").unwrap();
+        }
+        std::fs::write(rec.dir.join("record.md"), "text").unwrap();
+        assert!(delete_audio(&mut rec).is_err(), "still recording");
+        assert!(rec.dir.join("me.wav").exists());
+        rec.update_meta(|m| {
+            m.state = State::Done;
+            m.audio = true;
+            m.keep_audio = true;
+        })
+        .unwrap();
+        delete_audio(&mut rec).unwrap();
+        assert!(!rec.dir.join("me.wav").exists() && !rec.dir.join("them.wav").exists());
+        assert!(rec.dir.join("record.md").exists(), "the text stays");
+        let back = crate::folder::open(&rec.dir, std::time::SystemTime::now()).unwrap();
+        assert_eq!((back.meta.state, back.meta.audio, back.meta.keep_audio), (State::Done, false, false));
+        assert!(!back.can_retry());
         let _ = std::fs::remove_dir_all(&root);
     }
 

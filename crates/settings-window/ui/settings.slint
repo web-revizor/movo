@@ -647,6 +647,8 @@ export component SettingsWindow inherits Window {
         root.record-scroll = min(0px, lines.visible-height - lines.content-height);
     }
     in-out property <bool> confirm-delete;
+    // the question before deleting only the audio
+    in-out property <bool> confirm-audio;
     in-out property <bool> records-offer;
     in-out property <bool> records-speakers;
     in-out property <bool> records-keep-audio;
@@ -663,6 +665,7 @@ export component SettingsWindow inherits Window {
     // a record's key and the format to save it in
     callback record-save(string, int);
     callback record-delete(string);
+    callback record-delete-audio(string);
     // stop a record's processing; process a failed or stopped one again
     callback record-stop(string);
     callback record-retry(string);
@@ -735,8 +738,9 @@ export component SettingsWindow inherits Window {
     // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
-        if root.confirm-delete {
+        if root.confirm-delete || root.confirm-audio {
             root.confirm-delete = false;
+            root.confirm-audio = false;
             return true;
         }
         if root.page == 0 && root.record-open {
@@ -1015,13 +1019,34 @@ export component SettingsWindow inherits Window {
                                     text: @tr("Зупинити обробку");
                                     clicked => { root.record-stop(root.record-key); }
                                 }
-                                if root.record-can-retry && !root.confirm-delete: Btn {
+                                if root.record-can-retry && !root.confirm-delete && !root.confirm-audio: Btn {
                                     text: @tr("Обробити ще раз");
                                     clicked => { root.record-retry(root.record-key); }
                                 }
-                                if !root.record-busy && !root.confirm-delete: Btn {
+                                // with its audio there: the arrow offers deleting only the audio
+                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && root.record-can-retry: SplitBtn {
+                                    text: @tr("Видалити");
+                                    items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
+                                    clicked => { root.confirm-delete = true; }
+                                    pick(i) => {
+                                        if i == 1 {
+                                            root.confirm-audio = true;
+                                        } else {
+                                            root.confirm-delete = true;
+                                        }
+                                    }
+                                }
+                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.record-can-retry: Btn {
                                     text: @tr("Видалити");
                                     clicked => { root.confirm-delete = true; }
+                                }
+                                if root.confirm-audio: Btn {
+                                    text: @tr("Так, видалити аудіо");
+                                    clicked => { root.record-delete-audio(root.record-key); }
+                                }
+                                if root.confirm-audio: Btn {
+                                    text: @tr("Ні");
+                                    clicked => { root.confirm-audio = false; }
                                 }
                                 if !root.record-busy && root.confirm-delete: Btn {
                                     text: @tr("Так, видалити");

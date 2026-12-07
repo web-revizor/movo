@@ -375,3 +375,6 @@ msgstr "A new version of Movo is available"
 
 msgid "Версія {}: натисніть, щоб побачити, що нового."
 msgstr "Version {}: click to see what's new."
+
+msgid "Не вдалося видалити аудіо"
+msgstr "Could not delete the audio"
