@@ -2,7 +2,7 @@
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
-import { Btn, SplitBtn, Toggle, Choice, Range } from "controls.slint";
+import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped; `retry`: its audio is
@@ -124,15 +124,6 @@ component RecordItem inherits Rectangle {
         if root.item.state != 1 && root.item.state != 2 && !root.confirming: HorizontalLayout {
             alignment: center;
             spacing: 6px;
-            // a done one is processed again from its page
-            if root.item.retry && root.item.state != 0: VerticalLayout {
-                alignment: center;
-                Btn {
-                    small: true;
-                    text: @tr("Обробити ще раз");
-                    clicked => { root.retry(); }
-                }
-            }
             if root.item.state == 0: VerticalLayout {
                 alignment: center;
                 SplitBtn {
@@ -144,11 +135,19 @@ component RecordItem inherits Rectangle {
                     pick(i) => { root.save(i); }
                 }
             }
+            if root.item.retry: VerticalLayout {
+                alignment: center;
+                IconBtn {
+                    icon: Icons.again;
+                    tip: @tr("Обробити ще раз");
+                    clicked => { root.retry(); }
+                }
+            }
             VerticalLayout {
                 alignment: center;
-                Btn {
-                    small: true;
-                    text: @tr("Видалити");
+                IconBtn {
+                    icon: Icons.trash;
+                    tip: @tr("Видалити");
                     clicked => { root.confirming = true; }
                 }
             }
@@ -755,6 +754,8 @@ export component SettingsWindow inherits Window {
         false
     }
     forward-focus: keys;
+    // every page's content fits the window's width (a hidden page's widest row widens all of them, cut on the right)
+    out property <bool> fits: body.min-width <= root.width;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => { keys.focus(); }
@@ -770,7 +771,7 @@ export component SettingsWindow inherits Window {
             }
             reject
         }
-        HorizontalLayout {
+        body := HorizontalLayout {
             // sections
             VerticalLayout {
                 width: 180px;
@@ -989,25 +990,34 @@ export component SettingsWindow inherits Window {
                                         font-weight: 600;
                                         overflow: elide;
                                     }
-                                    Text {
-                                        text: root.record-meta;
-                                        font-size: 12px;
-                                        color: Palette.foreground.with-alpha(0.65);
+                                    // after Копіювати / Зберегти the line under the title says so for a moment; in the
+                                    // row of buttons it would take their room
+                                    Rectangle {
+                                        height: meta.preferred-height;
+                                        meta := Text {
+                                            x: 0;
+                                            width: parent.width;
+                                            text: root.record-meta;
+                                            font-size: 12px;
+                                            overflow: elide;
+                                            color: Palette.foreground.with-alpha(0.65);
+                                            opacity: root.record-done ? 0 : 1;
+                                            animate opacity { duration: 250ms; }
+                                        }
+                                        Text {
+                                            x: 0;
+                                            width: parent.width;
+                                            text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
+                                            font-size: 12px;
+                                            overflow: elide;
+                                            color: Palette.foreground.with-alpha(0.85);
+                                            opacity: root.record-done ? 1 : 0;
+                                            animate opacity { duration: 250ms; }
+                                        }
                                     }
                                 }
-                                Text {
-                                    text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
-                                    vertical-alignment: center;
-                                    color: Palette.foreground.with-alpha(0.7);
-                                    opacity: root.record-done ? 1 : 0;
-                                    animate opacity { duration: 250ms; }
-                                }
-                                Btn {
-                                    text: @tr("Копіювати");
-                                    enabled: root.record-lines.length > 0;
-                                    clicked => { root.record-copy(); }
-                                }
                                 SplitBtn {
+                                    small: true;
                                     text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
                                     enabled: root.record-lines.length > 0;
                                     items: root.record-formats;
@@ -1016,15 +1026,13 @@ export component SettingsWindow inherits Window {
                                     pick(i) => { root.record-save(root.record-key, i); }
                                 }
                                 if root.record-stoppable: Btn {
+                                    small: true;
                                     text: @tr("Зупинити обробку");
                                     clicked => { root.record-stop(root.record-key); }
                                 }
-                                if root.record-can-retry && !root.confirm-delete && !root.confirm-audio: Btn {
-                                    text: @tr("Обробити ще раз");
-                                    clicked => { root.record-retry(root.record-key); }
-                                }
                                 // with its audio there: the arrow offers deleting only the audio
                                 if !root.record-busy && !root.confirm-delete && !root.confirm-audio && root.record-can-retry: SplitBtn {
+                                    small: true;
                                     text: @tr("Видалити");
                                     items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
                                     clicked => { root.confirm-delete = true; }
@@ -1037,24 +1045,43 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
                                 if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.record-can-retry: Btn {
+                                    small: true;
                                     text: @tr("Видалити");
                                     clicked => { root.confirm-delete = true; }
                                 }
                                 if root.confirm-audio: Btn {
+                                    small: true;
                                     text: @tr("Так, видалити аудіо");
                                     clicked => { root.record-delete-audio(root.record-key); }
                                 }
                                 if root.confirm-audio: Btn {
+                                    small: true;
                                     text: @tr("Ні");
                                     clicked => { root.confirm-audio = false; }
                                 }
                                 if !root.record-busy && root.confirm-delete: Btn {
+                                    small: true;
                                     text: @tr("Так, видалити");
                                     clicked => { root.record-delete(root.record-key); }
                                 }
                                 if !root.record-busy && root.confirm-delete: Btn {
+                                    small: true;
                                     text: @tr("Ні");
                                     clicked => { root.confirm-delete = false; }
+                                }
+                                // the rarer actions: copying the text, processing the record again
+                                if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio: IconBtn {
+                                    icon: Icons.more;
+                                    tip: @tr("Ще");
+                                    items: root.record-lines.length > 0 && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз")]
+                                        : root.record-lines.length > 0 ? [@tr("Копіювати")] : [@tr("Обробити ще раз")];
+                                    pick(i) => {
+                                        if root.record-lines.length > 0 && i == 0 {
+                                            root.record-copy();
+                                        } else {
+                                            root.record-retry(root.record-key);
+                                        }
+                                    }
                                 }
                             }
                             // who speaks; a chip is clicked to rename them

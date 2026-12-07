@@ -150,11 +150,11 @@ fn quiet_hooks() -> Hooks {
 
 const OPENED: &str = "2026-12-05_16-30-00";
 
-/// Sample records: one recording now, one processing, one done, one stopped and one failed (both can be processed
-/// again).
+/// Sample records: one recording now, one processing, one done with its audio, one stopped and one failed (these three
+/// can be processed again).
 fn show_records() {
     use settings_window::{RecordPhase, Row, RowState};
-    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state, retry: matches!(state, RowState::Failed | RowState::Stopped) };
+    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped) };
     settings_window::records(
         &[
             row("2026-12-06_14-05-00", "Сьогодні, 14:05", "Розмова", "12 хв", RowState::Recording),
@@ -197,7 +197,8 @@ fn record_view(n: usize) -> settings_window::RecordView {
         note: String::new(),
         busy: false,
         stoppable: false,
-        retry: false,
+        // its audio is kept (the row says so)
+        retry: true,
         speakers: speakers.into(),
         lines,
     }
@@ -302,15 +303,23 @@ fn main() {
         return;
     };
     let whatsnew = whatsnew_check::Check::new(dir.clone(), suffix);
-    let shot = move |name: &str| {
-        if let Some((w, h, px)) = settings_window::snapshot() {
-            let mut b = w.to_le_bytes().to_vec();
-            b.extend(h.to_le_bytes());
-            b.extend(px);
-            let _ = std::fs::write(dir.join(format!("{name}{suffix}.rgba")), b);
+    let fails = Rc::new(RefCell::new(Vec::<String>::new()));
+    let shot = {
+        let fails = fails.clone();
+        move |name: &str| {
+            // nothing cut on the right: every state saved is also checked for width
+            if settings_window::with_window(|ui| ui.get_fits()) == Some(false) {
+                println!("FAIL {name}: the content is wider than the window");
+                fails.borrow_mut().push(format!("{name}: wider than the window"));
+            }
+            if let Some((w, h, px)) = settings_window::snapshot() {
+                let mut b = w.to_le_bytes().to_vec();
+                b.extend(h.to_le_bytes());
+                b.extend(px);
+                let _ = std::fs::write(dir.join(format!("{name}{suffix}.rgba")), b);
+            }
         }
     };
-    let fails = Rc::new(RefCell::new(Vec::<String>::new()));
     let ok = {
         let fails = fails.clone();
         move |good: bool, what: &str| {
@@ -520,7 +529,7 @@ fn main() {
             27 => {
                 ok(w(|ui| !ui.get_record_open()) == Some(true) && settings_window::shown_record().is_none(), "back to the list");
                 let rows = w(|ui| ui.get_records().iter().map(|r| (r.state, r.retry)).collect::<Vec<_>>()).unwrap_or_default();
-                ok(rows[3..] == [(4, true), (3, true)], "stopped and failed rows offer Обробити ще раз");
+                ok(rows[2..] == [(0, true), (4, true), (3, true)], "done with audio, stopped and failed rows offer Обробити ще раз");
                 // a stopped record's page: Обробити ще раз, no Зупинити обробку
                 let mut v = record_view(4);
                 (v.retry, v.note) = (true, "Обробку зупинено; показано чернетку.".into());
@@ -535,7 +544,7 @@ fn main() {
                 ok(asked.borrow().last() == Some(&format!("delete audio {OPENED}")), "Видалити лише аудіо asks for the open record");
                 w(|ui| ui.invoke_record_retry(ui.get_record_key()));
                 let mut v = record_view(4);
-                (v.busy, v.stoppable, v.note) = (true, true, "Готується остаточний текст; поки що показано чернетку.".into());
+                (v.busy, v.stoppable, v.retry, v.note) = (true, true, false, "Готується остаточний текст; поки що показано чернетку.".into());
                 settings_window::record_page(Some(v));
             }
             29 => {

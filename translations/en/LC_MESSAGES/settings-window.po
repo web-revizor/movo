@@ -274,3 +274,6 @@ msgstr "Delete audio only"
 
 msgid "Так, видалити аудіо"
 msgstr "Yes, delete audio"
+
+msgid "Ще"
+msgstr "More"

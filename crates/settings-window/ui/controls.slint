@@ -253,6 +253,108 @@ export component SplitBtn inherits HorizontalLayout {
     }
 }
 
+// outline icons for IconBtn, in a 24 × 24 box
+export global Icons {
+    out property <string> more: "M 5 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 12 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 19 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0";
+    out property <string> trash: "M 4 7 h 16 M 10 11 v 6 M 14 11 v 6 M 5 7 l 1 12 a 2 2 0 0 0 2 2 h 8 a 2 2 0 0 0 2 -2 l 1 -12 M 9 7 v -3 a 1 1 0 0 1 1 -1 h 4 a 1 1 0 0 1 1 1 v 3";
+    out property <string> again: "M 20 11 a 8.1 8.1 0 0 0 -15.5 -2 m -0.5 -4 v 4 h 4 M 4 13 a 8.1 8.1 0 0 0 15.5 2 m 0.5 4 v -4 h -4";
+}
+
+// a small square button showing an icon (`icon`: path commands in a 24 × 24 box); `tip` names it in a hint shown
+// after a moment of hover; with `items` a click lists them instead and `pick(i)` tells which one was chosen
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <[string]> items;
+    callback clicked();
+    callback pick(int);
+    property <bool> tip-open;
+    width: 26px;
+    height: 26px;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { b.clicked(); }
+    b := Btn {
+        width: parent.width;
+        height: parent.height;
+        small: true;
+        narrow: true;
+        enabled: root.enabled;
+        clicked => {
+            root.tip-open = false;
+            hint.close();
+            if root.items.length > 0 {
+                menu.show();
+            } else {
+                root.clicked();
+            }
+        }
+        Path {
+            x: (parent.width - 16px) / 2;
+            y: (parent.height - 16px) / 2;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.icon;
+            stroke: Palette.foreground.with-alpha(root.enabled ? 0.85 : 0.35);
+            stroke-width: 1.6px;
+            fill: transparent;
+        }
+        menu := Menu {
+            x: parent.width - self.width;
+            y: parent.height + 2px;
+            width: 220px;
+            items: root.items;
+            pick(i) => { root.pick(i); }
+        }
+    }
+    Timer {
+        interval: 500ms;
+        running: b.has-hover && root.enabled && root.tip != "" && !root.tip-open;
+        triggered => {
+            root.tip-open = true;
+            hint.show();
+        }
+    }
+    changed tip-open => {
+        if !root.tip-open {
+            hint.close();
+        }
+    }
+    // the hint leaves with the pointer
+    Timer {
+        interval: 100ms;
+        running: root.tip-open && !b.has-hover;
+        triggered => { root.tip-open = false; }
+    }
+    hint := PopupWindow {
+        close-policy: no-auto-close;
+        x: root.width - self.width;
+        y: root.height + 4px;
+        Rectangle {
+            background: Palette.background;
+            border-color: Palette.border;
+            border-width: 1px;
+            border-radius: 4px;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #0003;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                Text {
+                    text: root.tip;
+                    font-size: 12px;
+                    color: Palette.foreground;
+                }
+            }
+        }
+    }
+}
+
 // on or off
 export component Toggle inherits Rectangle {
     in-out property <bool> checked;
