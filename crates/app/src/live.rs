@@ -19,12 +19,14 @@ use crate::recording::{PassEnd, Phase, Records};
 use crate::records_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
+use crate::whatsnew;
 use crate::settings_form::{self, Lists};
 use crate::tray::{Icon, Item, Tray};
 use crate::win;
 use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
+use settings_window::whatsnew::WhatsNew;
 use settings_window::{Form, Hooks, RecordPhase};
 
 enum Event {
@@ -73,6 +75,8 @@ const UPDATE: usize = 3;
 const RECORD: usize = 4;
 /// a click on «Запис готовий»: not a menu line
 const OPEN_RECORD: usize = 5;
+/// «Оновити й перезапустити» in the «Що нового» window: not a menu line
+const UPDATE_NOW: usize = 6;
 
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
@@ -342,7 +346,7 @@ fn control(
             (NEW_BUTTON, tr("Змінити кнопку…").to_string(), false),
         ];
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
-            lines.push((UPDATE, trf("Оновити до {} (перезапуск)", &[&v]), false));
+            lines.push((UPDATE, trf("Оновити до {}…", &[&v]), false));
         }
         lines.push((QUIT, tr("Вийти").to_string(), false));
         lines.into_iter().map(|(id, label, disabled)| Item { id, label, checked: false, disabled }).collect()
@@ -375,6 +379,15 @@ fn control(
     if !first {
         c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
     }
+    // the first start of a newer version shows what changed since the one seen last
+    let current = env!("CARGO_PKG_VERSION");
+    if c.parts.s.last_seen_version != current {
+        if let Some(w) = whatsnew::due(&c.parts.s.last_seen_version, !first, current).and_then(|from| whatsnew::after(&from, current, texts::current())) {
+            show_whatsnew(w, None, None, false);
+        }
+        c.parts.s.last_seen_version = current.into();
+        save_one(settings_path, |s| s.last_seen_version = current.into());
+    }
     let found = tx.clone();
     let looking = updates::start(c.parts.s.auto_update, move |r| {
         let _ = found.send(Event::UpdateReady(r));
@@ -382,6 +395,7 @@ fn control(
     events(&mut c, rx, tx, settings_path, &run_value, &cmd, offer, &looking);
     c.parts.records.quit();
     pill::on_ui(settings_window::close);
+    pill::on_ui(settings_window::whatsnew::close);
     c.parts.listener = None;
     c.parts.mic.close();
     Ok(())
@@ -587,6 +601,24 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
     }
 }
 
+/// Opens «Що нового» (or shows the open one with `w`) on the UI thread. Before an update: `phase` makes it wait while
+/// a record runs, `tx` gets Оновити й перезапустити.
+fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sender<Event>>, focus: bool) {
+    pill::on_ui(move || {
+        let hooks = settings_window::whatsnew::Hooks {
+            busy: Box::new(move || phase.as_ref().is_some_and(|p| p.lock().is_ok_and(|g| *g != Phase::Idle))),
+            update: Box::new(move || {
+                if let Some(t) = &tx {
+                    let _ = t.send(Event::Menu(UPDATE_NOW));
+                }
+            }),
+        };
+        if let Err(e) = settings_window::whatsnew::open(w, hooks, focus) {
+            win::error_box(&e);
+        }
+    });
+}
+
 /// The tray's update line: the version offered, or none.
 fn offer_line(offer: &Mutex<Option<String>>, version: Option<String>) {
     if let Ok(mut g) = offer.lock() {
@@ -679,6 +711,12 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 record_done(c, &dir, r);
             }
             Event::Menu(UPDATE) => {
+                if let Some(r) = &ready {
+                    let w = whatsnew::before(r.notes(), env!("CARGO_PKG_VERSION"), &r.version, texts::current());
+                    show_whatsnew(w, Some(c.parts.records.view()), Some(tx.clone()), true);
+                }
+            }
+            Event::Menu(UPDATE_NOW) => {
                 // never in the middle of a recording; the line stays for later
                 if let Some(r) = &ready
                     && c.is_idle()
@@ -694,6 +732,9 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             Event::UpdateReady(r) => {
                 if let Ok(mut g) = offer.lock() {
                     *g = Some(r.version.clone());
+                }
+                if c.parts.s.auto_update {
+                    c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&r.version]), Some(UPDATE));
                 }
                 ready = Some(r);
                 if !c.parts.s.auto_update {

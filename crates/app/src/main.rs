@@ -22,6 +22,7 @@ mod settings_form;
 mod tray;
 mod updates;
 mod wav_mode;
+mod whatsnew;
 mod win;
 
 use std::process::ExitCode;

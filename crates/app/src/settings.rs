@@ -83,6 +83,8 @@ pub struct Settings {
     pub records_delete_on_uninstall: bool,
     /// New versions are looked for, downloaded and installed at a start (off: none of it).
     pub auto_update: bool,
+    /// The version whose changes were shown last («Що нового» after an update); empty: none yet.
+    pub last_seen_version: String,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
     doc: Map<String, Value>,
     /// The file could not be read as JSON: it is kept aside before the first save.
@@ -120,6 +122,7 @@ impl Default for Settings {
             records_format: "md".into(),
             records_delete_on_uninstall: false,
             auto_update: true,
+            last_seen_version: String::new(),
             doc: Map::new(),
             broken: false,
         }
@@ -275,6 +278,7 @@ impl Settings {
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
             auto_update: r.get("auto_update", d.auto_update, Value::as_bool),
+            last_seen_version: r.get("last_seen_version", d.last_seen_version, |v| v.as_str().map(str::to_string)),
             doc: Map::new(),
             broken: false,
         };
@@ -313,6 +317,7 @@ impl Settings {
             ("records_format", json!(self.records_format)),
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
             ("auto_update", json!(self.auto_update)),
+            ("last_seen_version", json!(self.last_seen_version)),
         ];
         for (k, v) in known {
             m.insert(k.into(), v);
@@ -484,6 +489,10 @@ mod tests {
         assert!(bad.is_empty() && !s.auto_update);
         s.auto_update = true;
         assert!(Settings::parse(&s.to_json()).0.auto_update);
+        assert_eq!(s.last_seen_version, "", "no version seen yet");
+        s.last_seen_version = "1.1.0".into();
+        assert_eq!(Settings::parse(&s.to_json()).0.last_seen_version, "1.1.0");
+        assert!(!Settings::parse(r#"{"last_seen_version": 3}"#).1.is_empty(), "not a text: reported");
     }
 
     #[test]

@@ -60,7 +60,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 
 Download Setup.exe or the portable zip with the buttons above or from the [Releases](../../releases) page, or [build it yourself](#build-from-source).
 
-- **Setup.exe** installs for the current user (no administrator rights). A new version is downloaded in the background; the tray menu then offers **Update to …**.
+- **Setup.exe** installs for the current user (no administrator rights). A new version is downloaded in the background; Movo then shows what the new version changes and offers to update and restart (also from the tray menu, **Update to …**); after an update it shows what has changed. All changes: [CHANGELOG.md](CHANGELOG.md).
 - **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept in that folder, and it updates the same way.
 - The program is not code-signed, so Windows SmartScreen may warn on the first start of a downloaded file.
 

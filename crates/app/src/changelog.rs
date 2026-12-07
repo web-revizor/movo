@@ -17,7 +17,6 @@ pub struct Release {
 const EN: &str = include_str!("../../../CHANGELOG.md");
 const UK: &str = include_str!("../../../CHANGELOG.uk.md");
 
-const NEW: [&str; 2] = ["New", "Нове"];
 const FIXED: [&str; 2] = ["Fixed", "Виправлено"];
 
 /// The releases of a changelog in the order written (newest first).
@@ -99,7 +98,7 @@ pub fn newer(a: &str, b: &str) -> bool {
 /// The releases newer than `after` and not newer than `upto`, newest first.
 pub fn between(rs: &[Release], after: &str, upto: &str) -> Vec<Release> {
     let mut out: Vec<Release> = rs.iter().filter(|r| newer(&r.version, after) && !newer(&r.version, upto)).cloned().collect();
-    out.sort_by(|a, b| numbers(&b.version).cmp(&numbers(&a.version)));
+    out.sort_by_key(|r| std::cmp::Reverse(numbers(&r.version)));
     out
 }
 
@@ -129,6 +128,8 @@ pub fn date_label(iso: &str, lang: Lang) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NEW: [&str; 2] = ["New", "Нове"];
 
     const SAMPLE: &str = "# What's new\n\nIntro text.\n\n## 1.2.0 — 2026-12-07\r\n\r\n### New\r\n- One\r\n  more line\r\n- Two\r\n\r\n### Fixed\r\n- Three\r\n\r\n## v1.1.0 - 2026-12-01\n- Plain item\n\n## 1.0.0\n";
 
@@ -198,7 +199,7 @@ mod tests {
         }
         let versions: Vec<_> = en.iter().map(|r| r.version.clone()).collect();
         let mut sorted = versions.clone();
-        sorted.sort_by(|a, b| numbers(b).cmp(&numbers(a)));
+        sorted.sort_by_key(|v| std::cmp::Reverse(numbers(v)));
         assert_eq!(versions, sorted, "newest first");
     }
 }

@@ -10,8 +10,9 @@ Needs the portable folder (tools/make_portable.py). Packs it twice with tools/ma
   and file with no message box; a settings file an earlier version kept
   above the program's folder is taken over into the user's settings folder (MOVO_SETTINGS_DIR, a temporary one in
   place of %AppData%\\Movo), and those settings are kept through what follows;
-  started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 4) quits it,
-  Update.exe applies 2.0.1 and starts it again, the settings are still there;
+  started again with 2.0.1 in the feed, the copy downloads it in the background; the tray's update line (id 4) opens
+  «Що нового», its Оновити й перезапустити (id 7, as the window sends it) quits it, Update.exe applies 2.0.1 and
+  starts it again, the settings are still there;
   Setup.exe run again over the install keeps them too;
   uninstalling removes the folder and the copy's entry in the installed programs, leaves the settings and the user's
   own start-with-Windows value as they were.
@@ -128,15 +129,22 @@ def steps(feed: Path, root: Path, env: dict):
         return
     check(version_of(root) == "2.0.0", "nothing changes before the update line is chosen")
 
+    def opened():
+        # the line shows once the copy has taken the download; until then choosing it does nothing
+        check_app.u.PostMessageW(tray, 0x0111, 4, 0)
+        # a window titled Movo besides the tray's own hidden one
+        return bool(until(lambda: len(windows_of(started[0], None, "Movo")) > len(windows_of(started[0], "movo-tray")), 2))
+    check(bool(until(opened, 90)), "the update line opens «Що нового»")
+    check(version_of(root) == "2.0.0", "opening it changes nothing yet")
+
     last = [0.0]
 
     def chosen():
-        # the line shows once the copy has taken the download; until then choosing it does nothing
-        if time.monotonic() - last[0] > 2 and windows_of(started[0], "movo-tray"):
+        if time.monotonic() - last[0] > 2:
             last[0] = time.monotonic()
-            check_app.u.PostMessageW(tray, 0x0111, 4, 0)
+            check_app.u.PostMessageW(tray, 0x0111, 7, 0)
         return version_of(root) == "2.0.1"
-    check(bool(until(chosen, 90)), f"the update line applies 2.0.1 ({version_of(root)!r})")
+    check(bool(until(chosen, 90)), f"Оновити й перезапустити applies 2.0.1 ({version_of(root)!r})")
     again = until(lambda: pids(exe), 30)
     check(bool(again) and (not started or again[0] != started[0]), "and starts it again")
     s = json.loads(settings.read_text(encoding="utf-8"))

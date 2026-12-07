@@ -4,7 +4,8 @@ messages (as a click sends them; windows open without taking the focus): icon sh
 one settings window and its ✕ closes only it, Змінити кнопку… opens it listening and closing it then keeps the app
 running, Вийти ends the process and removes the icon; started again, a close request from another program (WM_CLOSE to
 its visible window, as `taskkill` without /F sends) ends it the same way; started with no button, the settings window
-opens by itself. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
+opens by itself (and this version counts as seen); started with settings of an older version, «Що нового» opens by
+itself and the version is marked seen. Reports idle memory. The temporary folder, the process and any Run value this copy wrote are removed at the end, also on failure.
 
 python tools/check_app.py [--exe target/release/movo.exe] [--model F:/.../en-ru-uk.tzf]
 """
@@ -25,6 +26,8 @@ ROOT = Path(__file__).resolve().parent.parent
 # the same in every language: the checks below find the window, the language is checked by
 # crates/settings-window/examples/show.rs --check --lang en
 SETTINGS_TITLE = "Movo"
+VERSION = next(line.split('"')[1] for line in (ROOT / "crates" / "app" / "Cargo.toml").read_text(encoding="utf-8").splitlines()
+               if line.startswith("version = "))
 
 
 def windows_title() -> str:
@@ -175,6 +178,22 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
         check(proc[2].returncode == 0, f"Вийти ends it with the window open (exit {proc[2].returncode})")
     except subprocess.TimeoutExpired:
         check(False, "Вийти ends it with the window open")
+    check(setting(folder, "last_seen_version") == VERSION, "a fresh install marks this version seen without «Що нового»")
+    # settings of an older version: the first start of this one shows what changed
+    (folder / "movo.json").write_text(json.dumps({"trigger": "key:135", "model": str(model), "ui_language": "en",
+                                                  "last_seen_version": "0.9.0"}), encoding="utf-8")
+    proc.append(subprocess.Popen([str(app)], env=quiet))
+    pid = proc[3].pid
+    check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE), 20)), "after an update «Що нового» opens by itself")
+    check(bool(until(lambda: setting(folder, "last_seen_version") == VERSION, 5)), "and the version is marked seen")
+    tray = windows_of(pid, "movo-tray")
+    if tray:
+        u.PostMessageW(tray[0], 0x0111, 3, 0)
+    try:
+        proc[3].wait(10)
+        check(proc[3].returncode == 0, f"Вийти ends it with «Що нового» open (exit {proc[3].returncode})")
+    except subprocess.TimeoutExpired:
+        check(False, "Вийти ends it with «Що нового» open")
 
 
 def main():

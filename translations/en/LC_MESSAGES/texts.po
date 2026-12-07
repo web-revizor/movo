@@ -189,8 +189,8 @@ msgid "Скасовано"
 msgstr "Cancelled"
 
 # updates
-msgid "Оновити до {} (перезапуск)"
-msgstr "Update to {} (restart)"
+msgid "Оновити до {}…"
+msgstr "Update to {}…"
 
 msgid "Не вдалося оновити: {}"
 msgstr "Could not update: {}"
@@ -369,3 +369,9 @@ msgstr "Processing stopped; the draft is shown."
 
 msgid "Що нового: {}"
 msgstr "What's new: {}"
+
+msgid "Є нова версія Movo"
+msgstr "A new version of Movo is available"
+
+msgid "Версія {}: натисніть, щоб побачити, що нового."
+msgstr "Version {}: click to see what's new."

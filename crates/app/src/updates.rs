@@ -25,6 +25,13 @@ pub struct Ready {
     asset: VelopackAsset,
 }
 
+impl Ready {
+    /// What the release says it changed (its notes as packed, Markdown; empty when it has none).
+    pub fn notes(&self) -> &str {
+        &self.asset.NotesMarkdown
+    }
+}
+
 fn manager() -> Option<UpdateManager> {
     let test = std::env::var(SOURCE_ENV).ok().filter(|s| !s.trim().is_empty());
     let um = match test.as_deref() {
