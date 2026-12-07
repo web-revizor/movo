@@ -939,7 +939,7 @@ export component SettingsWindow inherits Window {
                                 Line { }
                                 Row {
                                     title: @tr("Зберігати аудіо");
-                                    note: @tr("Близько 230 МБ на годину. Без цього лишається тільки текст");
+                                    note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
                                     Toggle {
                                         checked <=> root.records-keep-audio;
                                         toggled => { root.changed = true; }

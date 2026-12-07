@@ -47,7 +47,7 @@ impl Recognizer {
         let known = m.langs();
         let model_langs = known.clone();
         if let Some(l) = langs.iter().find(|l| !known.iter().any(|k| k == *l)) {
-            return Err(texts::trf("Модель не знає мови «{}»; є: {}", &[&l, &known.join(", ")]));
+            return Err(texts::trf("Модель не підтримує мову «{}»; доступні: {}", &[&l, &known.join(", ")]));
         }
         let (jobs, rx) = channel::<Job>();
         std::thread::Builder::new()

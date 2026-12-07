@@ -105,7 +105,7 @@ struct Live {
 
 fn tip(s: &Settings) -> String {
     match Trigger::parse(&s.trigger) {
-        Ok(t) => trf("Диктування: утримуй {}", &[&t.describe()]),
+        Ok(t) => trf("Диктування: утримуйте {}", &[&t.describe()]),
         Err(_) => tr("Диктування").into(),
     }
 }
@@ -194,7 +194,7 @@ fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
 
 pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     if !win::single_instance(settings_path) {
-        return Err(tr("Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти.").into());
+        return Err(tr("Movo вже запущено (значок в області сповіщень). Спершу закрийте його: клацніть значок правою кнопкою → Вийти.").into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
     let (mut s, bad) = Settings::load(settings_path)?;
@@ -555,7 +555,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(r) = records_ui::find(&root, &key)
                 && let Err(e) = c.parts.records.retry(&r.dir)
             {
-                c.parts.tray.notice(tr("Не вдалося обробити ще раз"), &e);
+                c.parts.tray.notice(tr("Не вдалося знову обробити запис"), &e);
             }
             refresh_records(c);
         }
@@ -567,9 +567,9 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
 fn learn_text(line: &LearnLine) -> Option<String> {
     match line {
         LearnLine::Event(_) | LearnLine::Step(LearnEvent::Done(_) | LearnEvent::Candidate { .. }) => None,
-        LearnLine::Step(LearnEvent::TooMany(n)) => Some(trf("{} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)", &[n])),
+        LearnLine::Step(LearnEvent::TooMany(n)) => Some(trf("{} кнопки одночасно — оберіть одну (можна разом із Ctrl, Alt, Shift чи Win)", &[n])),
         LearnLine::Step(LearnEvent::Typing(p)) => {
-            Some(trf("{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win", &[&input::trigger::part_label(*p)]))
+            Some(trf("{} потрібна для набору тексту — оберіть іншу або додайте Ctrl, Alt чи Win", &[&input::trigger::part_label(*p)]))
         }
     }
 }
@@ -686,7 +686,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
                 if c.parts.records.too_long(Instant::now()) && c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
-                    c.parts.tray.notice(tr("Запис розмови"), tr("Запис зупинено: він триває вже 3 години. Почніть новий, якщо розмова триває."));
+                    c.parts.tray.notice(tr("Запис розмови"), tr("Запис зупинено, бо він тривав 3 години. Якщо розмова ще йде, почніть новий запис."));
                 }
                 // the list's row and an open page follow the draft, rewritten on disk as often
                 if page_at.elapsed() >= records::DRAFT_EVERY {

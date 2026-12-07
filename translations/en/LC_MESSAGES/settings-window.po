@@ -116,8 +116,8 @@ msgstr "From the side"
 msgid "Telegram, Zoom, Teams та інші, що вмикають мікрофон"
 msgstr "Telegram, Zoom, Teams and others that turn on the microphone"
 
-msgid "Близько 230 МБ на годину. Без цього лишається тільки текст"
-msgstr "About 230 MB per hour. Without it only the text is kept"
+msgid "Близько 230 МБ на годину. Без аудіо зберігається лише текст"
+msgstr "About 230 MB per hour. Without audio only the text is kept"
 
 msgid "Видалити"
 msgstr "Delete"
@@ -236,13 +236,13 @@ msgstr "Movo has been updated to {}"
 msgid "Версія {}."
 msgstr "Version {}."
 
-msgid "Версія {}. Що зміниться після версії {}, яка у вас зараз:"
-msgstr "Version {}. What changes since version {}, the one you have now:"
+msgid "Версія {}. Що зміниться порівняно з вашою версією {}:"
+msgstr "Version {}. What changes compared with your version {}:"
 
 msgid "Версія {}. Що зміниться:"
 msgstr "Version {}. What changes:"
 
-msgid "Що змінилося після версії {}:"
+msgid "Що змінилося від версії {}:"
 msgstr "What has changed since version {}:"
 
 msgid "Що змінилося:"
@@ -260,7 +260,7 @@ msgstr "Update after the recording"
 msgid "Оновити й перезапустити"
 msgstr "Update and restart"
 
-msgid "Іде запис розмови: оновлення можна буде запустити, коли він завершиться."
+msgid "Триває запис розмови. Оновити можна буде, коли він завершиться."
 msgstr "A conversation is being recorded: you can update once it ends."
 
 msgid "Якщо відкласти, Movo оновиться під час наступного запуску."

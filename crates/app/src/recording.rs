@@ -43,7 +43,7 @@ impl Phases {
                 self.0 = Phase::Recording;
                 Ok(())
             }
-            Phase::Recording => Err(tr("Запис уже йде").into()),
+            Phase::Recording => Err(tr("Запис уже триває").into()),
             Phase::Processing => Err(tr("Попередній запис ще обробляється").into()),
         }
     }

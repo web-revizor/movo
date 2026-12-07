@@ -535,7 +535,7 @@ fn main() {
                 ok(asked.borrow().last() == Some(&format!("delete audio {OPENED}")), "Видалити лише аудіо asks for the open record");
                 w(|ui| ui.invoke_record_retry(ui.get_record_key()));
                 let mut v = record_view(4);
-                (v.busy, v.stoppable, v.note) = (true, true, "Чистовий текст готується; поки показано чернетку.".into());
+                (v.busy, v.stoppable, v.note) = (true, true, "Готується остаточний текст; поки що показано чернетку.".into());
                 settings_window::record_page(Some(v));
             }
             29 => {

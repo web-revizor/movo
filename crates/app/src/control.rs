@@ -57,7 +57,7 @@ pub struct Controller<P: Parts> {
 
 /// The text was not pasted but is on the clipboard.
 pub fn on_clipboard() -> String {
-    tr("Текст у буфері обміну — вставте його Ctrl+V").into()
+    tr("Текст скопійовано в буфер обміну — вставте його через Ctrl+V").into()
 }
 
 pub fn nothing_heard() -> String {

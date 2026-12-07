@@ -15,7 +15,7 @@ msgstr "Change button…"
 msgid "Вийти"
 msgstr "Quit"
 
-msgid "Диктування: утримуй {}"
+msgid "Диктування: утримуйте {}"
 msgstr "Dictation: hold {}"
 
 msgid "Диктування"
@@ -27,14 +27,14 @@ msgstr "Dictation: recording"
 msgid "Диктування запущено"
 msgstr "Dictation is on"
 
-msgid "Диктування вже запущене (значок у треї). Спершу закрийте його: правий клік → Вийти."
-msgstr "Dictation is already running (icon in the tray). Close it first: right click → Quit."
+msgid "Movo вже запущено (значок в області сповіщень). Спершу закрийте його: клацніть значок правою кнопкою → Вийти."
+msgstr "Movo is already running (icon in the notification area). Close it first: right-click the icon → Quit."
 
 # messages
 msgid "Нічого не почуто"
 msgstr "Nothing heard"
 
-msgid "Текст у буфері обміну — вставте його Ctrl+V"
+msgid "Текст скопійовано в буфер обміну — вставте його через Ctrl+V"
 msgstr "The text is on the clipboard — paste it with Ctrl+V"
 
 msgid "Мікрофон перестав працювати"
@@ -64,8 +64,8 @@ msgstr "Could not read the model {}: {}"
 msgid "Модель {} не підходить: {}"
 msgstr "The model {} does not fit: {}"
 
-msgid "Модель не знає мови «{}»; є: {}"
-msgstr "The model does not know the language “{}”; it has: {}"
+msgid "Модель не підтримує мову «{}»; доступні: {}"
+msgstr "The model does not support the language “{}”; available: {}"
 
 msgid "Не вдалося прочитати налаштування {}: {}"
 msgstr "Could not read the settings {}: {}"
@@ -89,11 +89,11 @@ msgstr "Step 1 of 2: press the mouse button or key you want to dictate with."
 msgid "Крок 2 з 2: натисніть ту саму кнопку ще раз, щоб підтвердити."
 msgstr "Step 2 of 2: press the same button again to confirm."
 
-msgid "{} кнопки разом — візьміть одну (можна з Ctrl, Alt, Shift чи Win)"
-msgstr "{} buttons at once — take one (Ctrl, Alt, Shift or Win may go with it)"
+msgid "{} кнопки одночасно — оберіть одну (можна разом із Ctrl, Alt, Shift чи Win)"
+msgstr "{} buttons at once — choose one (Ctrl, Alt, Shift or Win may go with it)"
 
-msgid "{} потрібна для набору тексту — візьміть іншу або додайте Ctrl, Alt чи Win"
-msgstr "{} is needed for typing — take another one or add Ctrl, Alt or Win"
+msgid "{} потрібна для набору тексту — оберіть іншу або додайте Ctrl, Alt чи Win"
+msgstr "{} is needed for typing — choose another one or add Ctrl, Alt or Win"
 
 # settings lists
 msgid "Як у Windows"
@@ -280,7 +280,7 @@ msgstr "Recording failed"
 msgid "Запис готовий"
 msgstr "Recording ready"
 
-msgid "Запис уже йде"
+msgid "Запис уже триває"
 msgstr "A recording is already running"
 
 msgid "Попередній запис ще обробляється"
@@ -313,7 +313,7 @@ msgstr "The recording is not finished yet"
 msgid "Текст (.txt)"
 msgstr "Text (.txt)"
 
-msgid "Іде запис; поки показано чернетку."
+msgid "Триває запис; поки що показано чернетку."
 msgstr "Recording; the draft is shown for now."
 
 msgid "Запис не вдалося обробити; аудіо збережено."
@@ -328,7 +328,7 @@ msgstr "Could not save: {}"
 msgid "Не вдалося скопіювати"
 msgstr "Could not copy"
 
-msgid "Чистовий текст готується; поки показано чернетку."
+msgid "Готується остаточний текст; поки що показано чернетку."
 msgstr "The final text is being prepared; the draft is shown for now."
 
 msgid "{} почав дзвінок"
@@ -352,8 +352,8 @@ msgstr "Could not process the recording"
 msgid "Частину розмови не вдається записати: {}"
 msgstr "Part of the conversation cannot be recorded: {}"
 
-msgid "Запис зупинено: він триває вже 3 години. Почніть новий, якщо розмова триває."
-msgstr "Recording stopped: it has run for 3 hours. Start a new one if the conversation goes on."
+msgid "Запис зупинено, бо він тривав 3 години. Якщо розмова ще йде, почніть новий запис."
+msgstr "Recording stopped after 3 hours. If the conversation goes on, start a new recording."
 
 msgid "Аудіо цього запису вже немає"
 msgstr "This record's audio is no longer there"
@@ -361,8 +361,8 @@ msgstr "This record's audio is no longer there"
 msgid "Запис не вдалося обробити."
 msgstr "The record could not be processed."
 
-msgid "Не вдалося обробити ще раз"
-msgstr "Could not process again"
+msgid "Не вдалося знову обробити запис"
+msgstr "Could not process the record again"
 
 msgid "Обробку зупинено; показано чернетку."
 msgstr "Processing stopped; the draft is shown."

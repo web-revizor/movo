@@ -45,8 +45,8 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
         title: name(r),
         meta: if r.meta.state == State::Recording { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
         note: match r.meta.state {
-            State::Recording => tr("Іде запис; поки показано чернетку.").into(),
-            State::Processing => tr("Чистовий текст готується; поки показано чернетку.").into(),
+            State::Recording => tr("Триває запис; поки що показано чернетку.").into(),
+            State::Processing => tr("Готується остаточний текст; поки що показано чернетку.").into(),
             State::Failed if r.can_retry() => tr("Запис не вдалося обробити; аудіо збережено.").into(),
             State::Failed => tr("Запис не вдалося обробити.").into(),
             State::Stopped => tr("Обробку зупинено; показано чернетку.").into(),
