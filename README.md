@@ -52,7 +52,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - A small always-on-top recording indicator shows: level wave, timer, the last lines of text, the result. It never takes the focus and is left out of screenshots and screen sharing.
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
-- Conversation records: your microphone and the other side's sound apart, the text with times and who said what (speakers can be renamed), copy or save as .md / .txt. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
+- Conversation records: your microphone and the other side's sound apart, the text with times and who said what (speakers can be renamed), copy or save as .md / .txt. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 75 MB of memory while idle, one program.
 

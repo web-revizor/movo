@@ -60,7 +60,10 @@ enum Event {
     RecordDeleteAudio(String),
     /// stop a record's processing; process a failed or stopped one again
     RecordStopPass(String),
-    RecordRetry(String),
+    /// (record key, voices of the other side; 0: found by the pass)
+    RecordRetry(String, u32),
+    /// a file chosen to import
+    RecordImport(PathBuf),
     /// (record key, speaker key, name)
     RecordRename(String, String, String),
     /// a program took or released the microphone
@@ -417,8 +420,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         })
     };
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
-    let (stop, retry, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordRetry, &tx), ask(Event::RecordDeleteAudio, &tx));
-    let (toggle, rename, save) = (tx.clone(), tx.clone(), tx.clone());
+    let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
+    let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -452,7 +455,12 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_delete: delete,
             record_delete_audio: delete_audio,
             record_stop: stop,
-            record_retry: retry,
+            record_retry: Box::new(move |key, voices| {
+                let _ = retry.send(Event::RecordRetry(key, voices));
+            }),
+            record_import: Box::new(move |file| {
+                let _ = import.send(Event::RecordImport(file));
+            }),
             record_rename: Box::new(move |key, speaker, name| {
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
             }),
@@ -551,14 +559,26 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.records.stop_pass(&r.dir);
             }
         }
-        Event::RecordRetry(key) => {
+        Event::RecordRetry(key, voices) => {
             if let Some(r) = records_ui::find(&root, &key)
-                && let Err(e) = c.parts.records.retry(&r.dir)
+                && let Err(e) = c.parts.records.retry(&r.dir, voices)
             {
                 c.parts.tray.notice(tr("Не вдалося знову обробити запис"), &e);
             }
             refresh_records(c);
         }
+        Event::RecordImport(file) => match c.parts.records.import(&file) {
+            Ok(dir) => {
+                refresh_records(c);
+                // the new record's page, shown as being prepared until its pass ends
+                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today()));
+                pill::on_ui(move || settings_window::record_page(view));
+            }
+            Err(e) => {
+                let msg = trf("Не вдалося імпортувати «{}»: {}", &[&file.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), &e]);
+                pill::on_ui(move || win::error_box(&msg));
+            }
+        },
         _ => {}
     }
 }
@@ -694,7 +714,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     refresh_records(c);
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(_) | Event::RecordRename(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

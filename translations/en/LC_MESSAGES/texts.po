@@ -378,3 +378,30 @@ msgstr "Version {}: click to see what's new."
 
 msgid "Не вдалося видалити аудіо"
 msgstr "Could not delete the audio"
+
+msgid "Аудіо та відео"
+msgstr "Audio and video"
+
+msgid "Усі файли"
+msgstr "All files"
+
+msgid "Імпортувати розмову"
+msgstr "Import a conversation"
+
+msgid "У цьому файлі немає звуку"
+msgstr "This file has no sound"
+
+msgid "Щоб відкривати такі файли, встановіть безкоштовне розширення «Web Media Extensions» з Microsoft Store"
+msgstr "To open such files, install the free “Web Media Extensions” from the Microsoft Store"
+
+msgid "Windows не вміє відкривати файли такого формату"
+msgstr "Windows can't open files of this format"
+
+msgid "Файл не вдалося прочитати: {}"
+msgstr "The file could not be read: {}"
+
+msgid "Файлу, з якого імпортовано запис, уже немає"
+msgstr "The file this record was imported from is no longer there"
+
+msgid "Не вдалося імпортувати «{}»: {}"
+msgstr "Could not import “{}”: {}"

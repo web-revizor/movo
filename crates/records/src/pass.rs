@@ -183,7 +183,15 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         louder(&mut them);
     }
     let halt = Halting { r, stop: &o.stop };
-    let lines = lines(&me, &them, &halt, if o.speakers { s } else { None })?;
+    let mut lines = lines(&me, &them, &halt, if o.speakers { s } else { None })?;
+    if o.speakers && s.is_some() && rec.meta.file.is_some() {
+        // an imported file has no «Я» and no «Вони»: one voice in it is a speaker like any other
+        for l in &mut lines {
+            if l.who == Who::Them {
+                l.who = Who::Speaker(1);
+            }
+        }
+    }
     if stopped() {
         return stop(rec);
     }
@@ -404,6 +412,28 @@ mod tests {
         run(&mut again, &Fake, Some(&Fixed(vec![])), &opts(false)).unwrap();
         assert_eq!(crate::folder::list(&root)[0].meta.state, State::Done);
         assert!(!rec.dir.join("me.wav").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn one_voice_of_an_imported_file_is_a_numbered_speaker() {
+        let root = temp_root("imported");
+        let mut rec = crate::folder::create(&root, std::time::SystemTime::now()).unwrap();
+        let mut w = crate::WavWriter::create(&rec.dir.join("them.wav")).unwrap();
+        w.write(&audio(3.0, &[(1.0, 2.0, 2)])).unwrap();
+        w.finish().unwrap();
+        let one = Fixed(vec![turn(1.0, 2.0, 4)]);
+        run(&mut rec, &Fake, Some(&one), &opts(false)).unwrap();
+        let recorded = crate::view::text(&rec).1;
+        assert!(recorded.iter().all(|l| l.who == Who::Them), "a recording: the other side is «Вони»");
+        rec.update_meta(|m| m.file = Some("x.mp3".into())).unwrap();
+        let mut w = crate::WavWriter::create(&rec.dir.join("them.wav")).unwrap();
+        w.write(&audio(3.0, &[(1.0, 2.0, 2)])).unwrap();
+        w.finish().unwrap();
+        run(&mut rec, &Fake, Some(&one), &opts(false)).unwrap();
+        let lines = crate::view::text(&rec).1;
+        assert!(!lines.is_empty() && lines.iter().all(|l| l.who == Who::Speaker(1)), "{lines:?}");
+        assert_eq!(rec.meta.speakers, 1);
         let _ = std::fs::remove_dir_all(&root);
     }
 

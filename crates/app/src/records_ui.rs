@@ -55,6 +55,9 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
         busy: r.unfinished(),
         stoppable: r.meta.state == State::Processing,
         retry: r.can_retry(),
+        audio: !r.unfinished() && r.has_audio(),
+        imported: r.meta.file.is_some(),
+        voices: r.meta.voices,
         speakers: {
             let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
             heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
@@ -176,9 +179,26 @@ mod tests {
         let stopped = record(&d, State::Stopped, None);
         std::fs::write(stopped.dir.join("them.wav"), b"RIFF").unwrap();
         let p = page(&stopped, records::today());
-        assert!(p.retry && !p.busy && p.note.contains("зупинено"), "{}", p.note);
+        assert!(p.retry && p.audio && !p.busy && p.note.contains("зупинено"), "{}", p.note);
         let row = &rows(&[stopped], records::today())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_imported_record_can_be_processed_again_from_its_file_but_has_no_audio_of_its_own_to_delete() {
+        let d = root("imported");
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("Дзвінок.m4a");
+        std::fs::write(&file, b"x").unwrap();
+        let mut r = records::import(&d.join("records"), &file, std::time::SystemTime::now()).unwrap();
+        r.update_meta(|m| {
+            m.state = State::Done;
+            m.voices = 3;
+        })
+        .unwrap();
+        let p = page(&r, records::today());
+        assert_eq!((p.retry, p.audio, p.imported, p.voices, p.title.as_str()), (true, false, true, 3, "Дзвінок"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

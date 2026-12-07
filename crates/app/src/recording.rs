@@ -372,12 +372,22 @@ impl Records {
         self.passes.stop(dir)
     }
 
-    /// Queues another pass of a record that still has its audio (failed, stopped or done); the audio stays after it.
-    pub fn retry(&self, dir: &Path) -> Result<(), String> {
+    /// Queues another pass of a record that still has its audio (failed, stopped or done) with `voices` on the other
+    /// side (0: found by the pass); a recording's audio stays after it.
+    pub fn retry(&self, dir: &Path, voices: u32) -> Result<(), String> {
         // shown as processing at once; a crash before the pass queues it again at the next start
-        records::open(dir, std::time::SystemTime::now())?.process_again()?;
+        records::open(dir, std::time::SystemTime::now())?.process_again(voices)?;
         self.passes.add(dir.to_path_buf());
         Ok(())
+    }
+
+    /// A new record made from the audio file `file`, queued for its pass; its folder. A file Windows cannot decode is
+    /// refused before any record is made.
+    pub fn import(&self, file: &Path) -> Result<PathBuf, String> {
+        audio::decode::probe(file).map_err(|e| crate::records_pass::import_error(file, &e))?;
+        let rec = records::import(&self.root, file, std::time::SystemTime::now())?;
+        self.passes.add(rec.dir.clone());
+        Ok(rec.dir)
     }
 
     /// The records folder.

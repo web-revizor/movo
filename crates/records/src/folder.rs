@@ -33,6 +33,10 @@ pub struct Meta {
     pub keep_audio: bool,
     /// names the user gave speakers of this record, by `view::speaker_key`
     pub names: std::collections::BTreeMap<String, String>,
+    /// an imported record: the audio file it was made from (its audio is decoded from there again when needed)
+    pub file: Option<String>,
+    /// how many voices the other side has, as the user said (an imported file: everyone in it); 0: found by the pass
+    pub voices: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +75,24 @@ pub fn create(root: &Path, started: SystemTime) -> Result<Record, String> {
         }
     }
     Err(format!("{}: no free folder name for {base}", root.display()))
+}
+
+/// A record made from the audio file `file` (its name is the record's title), started now and waiting for its pass.
+pub fn import(root: &Path, file: &Path, now: SystemTime) -> Result<Record, String> {
+    let mut r = create(root, now)?;
+    let name = file.file_stem().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.trim().is_empty());
+    let path = file.to_string_lossy().into_owned();
+    let res = r.update_meta(|m| {
+        m.app = name;
+        m.source = "file".into();
+        m.file = Some(path);
+        m.state = State::Processing;
+    });
+    if let Err(e) = res {
+        let _ = std::fs::remove_dir_all(&r.dir);
+        return Err(e);
+    }
+    Ok(r)
 }
 
 /// Today's local date (year, month, day).
@@ -156,6 +178,8 @@ impl Meta {
             audio: false,
             keep_audio: false,
             names: Default::default(),
+            file: None,
+            voices: 0,
         }
     }
 
@@ -171,6 +195,8 @@ impl Meta {
             "audio": self.audio,
             "keep_audio": self.keep_audio,
             "names": self.names,
+            "file": self.file,
+            "voices": self.voices,
         });
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
@@ -191,9 +217,14 @@ impl Meta {
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
                 .unwrap_or_default(),
+            file: v["file"].as_str().map(str::to_string),
+            voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
         })
     }
 }
+
+/// The most voices the user can ask a pass for.
+pub const MAX_VOICES: u32 = 8;
 
 /// Meta changes of this process, one at a time (the recorder, the pass and the window change the same file).
 static META: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -222,20 +253,33 @@ impl Record {
         matches!(self.meta.state, State::Recording | State::Processing)
     }
 
-    /// Not in work and its audio still there: it can be processed again.
-    pub fn can_retry(&self) -> bool {
-        !self.unfinished() && ["me.wav", "them.wav"].iter().any(|n| self.dir.join(n).is_file())
+    /// Its own audio (the recorded streams, or an imported file decoded) is in the folder.
+    pub fn has_audio(&self) -> bool {
+        ["me.wav", "them.wav"].iter().any(|n| self.dir.join(n).is_file())
     }
 
-    /// Marks the record for another pass: processing, its audio kept after it, and the names given to numbered
-    /// speakers dropped (the new pass may number the voices differently); «Я» and «Вони» keep theirs.
-    pub fn process_again(&mut self) -> Result<(), String> {
+    /// The imported file it was made from, while that file is still there.
+    pub fn source_file(&self) -> Option<PathBuf> {
+        self.meta.file.as_deref().map(PathBuf::from).filter(|p| p.is_file())
+    }
+
+    /// Not in work and its audio still there (its own, or the imported file): it can be processed again.
+    pub fn can_retry(&self) -> bool {
+        !self.unfinished() && (self.has_audio() || self.source_file().is_some())
+    }
+
+    /// Marks the record for another pass with `voices` on the other side (0: found by the pass): processing, a
+    /// recording's audio kept after it, and the names given to numbered speakers dropped (the new pass may number the
+    /// voices differently); «Я» and «Вони» keep theirs.
+    pub fn process_again(&mut self, voices: u32) -> Result<(), String> {
         if !self.can_retry() {
             return Err(texts::tr("Аудіо цього запису вже немає").into());
         }
         self.update_meta(|m| {
             m.state = State::Processing;
-            m.keep_audio = true;
+            // an imported file is still where it was: no copy of its audio is kept
+            m.keep_audio = m.file.is_none();
+            m.voices = voices.min(MAX_VOICES);
             m.names.retain(|k, _| !k.starts_with("speaker:"));
         })
     }
@@ -309,7 +353,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into() };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2 };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
@@ -409,15 +453,54 @@ mod tests {
             m.names = [("me", "Богдан"), ("them", "Клієнт"), ("speaker:1", "Олена")].map(|(k, v)| (k.to_string(), v.to_string())).into();
         })
         .unwrap();
-        assert!(!r.can_retry() && r.process_again().is_err(), "no audio: nothing to process");
+        assert!(!r.can_retry() && r.process_again(0).is_err(), "no audio: nothing to process");
         std::fs::write(r.dir.join("them.wav"), b"RIFF").unwrap();
         assert!(r.can_retry(), "a done record with its audio");
-        r.process_again().unwrap();
+        r.process_again(3).unwrap();
         let back = open(&r.dir, std::time::SystemTime::now()).unwrap();
-        assert_eq!((back.meta.state, back.meta.keep_audio), (State::Processing, true));
+        assert_eq!((back.meta.state, back.meta.keep_audio, back.meta.voices), (State::Processing, true, 3));
         assert_eq!(back.meta.names.keys().map(String::as_str).collect::<Vec<_>>(), ["me", "them"]);
         assert!(!back.can_retry(), "in work: not twice");
+        let mut back = back;
+        back.update_meta(|m| m.state = State::Done).unwrap();
+        back.process_again(99).unwrap();
+        assert_eq!(back.meta.voices, MAX_VOICES, "capped");
+        back.update_meta(|m| m.state = State::Done).unwrap();
+        back.process_again(0).unwrap();
+        assert_eq!(back.meta.voices, 0, "back to found by the pass");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_imported_file_is_a_record_named_by_it_that_can_be_processed_again_while_the_file_is_there() {
+        let root = temp("import");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = root.join("Нарада з клієнтом.mp3");
+        std::fs::write(&file, b"x").unwrap();
+        let mut r = import(&root.join("records"), &file, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
+        let back = open(&r.dir, std::time::SystemTime::now()).unwrap();
+        assert_eq!(back.meta.app.as_deref(), Some("Нарада з клієнтом"));
+        assert_eq!((back.meta.source.as_str(), back.meta.state), ("file", State::Processing));
+        assert_eq!(back.meta.file.as_deref(), Some(file.to_string_lossy().as_ref()));
+        assert!(!back.has_audio() && !back.can_retry(), "queued: in work");
+        r.update_meta(|m| m.state = State::Done).unwrap();
+        assert!(r.can_retry(), "no copy of its audio, but the file is there");
+        r.process_again(2).unwrap();
+        assert_eq!((r.meta.keep_audio, r.meta.voices), (false, 2), "no copy of an imported file's audio is kept");
+        r.update_meta(|m| m.state = State::Done).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(!r.can_retry() && r.process_again(0).is_err(), "the file is gone");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn meta_of_an_older_version_reads_without_file_and_voices() {
+        let m = Meta::from_json(r#"{"version":1,"started":"2026-12-06T12:05:00Z","state":"done"}"#).unwrap();
+        assert_eq!((m.file.as_deref(), m.voices), (None, 0));
+        let mut m = m;
+        m.file = Some("C:/a b.m4a".into());
+        m.voices = 4;
+        assert_eq!(Meta::from_json(&m.to_json()), Some(m));
     }
 
 }

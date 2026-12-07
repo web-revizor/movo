@@ -90,7 +90,8 @@ pub fn summary(meta: &Meta) -> String {
     let minutes = (meta.duration_s / 60.0).round().max(1.0) as u64;
     let mut parts = vec![trf("{} хв", &[&minutes])];
     if meta.speakers > 0 {
-        let n = meta.speakers + 1;
+        // a recording has the user besides the other side; an imported file only the voices found in it
+        let n = meta.speakers + u32::from(meta.file.is_none());
         parts.push(match (n % 10, n % 100) {
             (1, r) if r != 11 => trf("{} учасник", &[&n]),
             (2..=4, r) if !(12..=14).contains(&r) => trf("{} учасники", &[&n]),
@@ -267,6 +268,8 @@ mod tests {
             audio,
             keep_audio: false,
             names: Default::default(),
+            file: None,
+            voices: 0,
         }
     }
 
@@ -276,6 +279,8 @@ mod tests {
         assert_eq!(summary(&meta(60.0, 4, true)), "1 хв · 5 учасників · є аудіо");
         assert_eq!(summary(&meta(20.0, 0, false)), "1 хв");
         assert_eq!(summary(&meta(600.0, 20, false)), "10 хв · 21 учасник");
+        let imported = Meta { file: Some("a.mp3".into()), ..meta(600.0, 2, false) };
+        assert_eq!(summary(&imported), "10 хв · 2 учасники", "no «Я» in an imported file");
     }
 
     fn record(root: &Path) -> Record {

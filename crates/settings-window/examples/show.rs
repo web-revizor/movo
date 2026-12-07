@@ -124,7 +124,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
-        record_retry: Box::new(move |k| r8.borrow_mut().push(format!("retry {k}"))),
+        record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         ..quiet_hooks()
     }
@@ -143,7 +143,8 @@ fn quiet_hooks() -> Hooks {
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
         record_stop: Box::new(|_| {}),
-        record_retry: Box::new(|_| {}),
+        record_retry: Box::new(|_, _| {}),
+        record_import: Box::new(|_| {}),
         record_delete_audio: Box::new(|_| {}),
     }
 }
@@ -204,6 +205,9 @@ fn record_view(n: usize) -> settings_window::RecordView {
         stoppable: false,
         // its audio is kept (the row says so)
         retry: true,
+        audio: true,
+        imported: false,
+        voices: 0,
         speakers: speakers.into(),
         lines,
     }
@@ -547,40 +551,58 @@ fn main() {
                 ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.get_confirm_audio()) == Some(false), "Esc closes the audio question first");
                 w(|ui| ui.invoke_record_delete_audio(ui.get_record_key()));
                 ok(asked.borrow().last() == Some(&format!("delete audio {OPENED}")), "Видалити лише аудіо asks for the open record");
-                w(|ui| ui.invoke_record_retry(ui.get_record_key()));
+                // a row's Обробити ще раз: the record's page comes with the question open
+                w(|ui| ui.set_retry_pending(OPENED.into()));
+                let mut v = record_view(4);
+                (v.retry, v.note) = (true, "Обробку зупинено; показано чернетку.".into());
+                settings_window::record_page(Some(v));
+                ok(w(|ui| ui.get_confirm_retry() && ui.get_retry_pending().is_empty()) == Some(true), "a row's Обробити ще раз opens the page with the question");
+                w(|ui| ui.invoke_go_back());
+                // Обробити ще раз asks how many voices first; Esc closes the question without asking anything
+                w(|ui| ui.invoke_record_ask_retry());
+                ok(w(|ui| ui.get_confirm_retry() && ui.get_retry_voices() == 0) == Some(true), "Обробити ще раз asks how many voices, Авто first");
+                let n = asked.borrow().len();
+                ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.get_confirm_retry()) == Some(false) && asked.borrow().len() == n, "Esc closes the question, nothing processed");
+                w(|ui| ui.invoke_record_ask_retry());
+                w(|ui| ui.set_retry_voices(3));
+            }
+            29 => {
+                // the question unfolds (animated) before it is shot
+                shot("record-retry-question");
+                w(|ui| ui.invoke_record_retry(ui.get_record_key(), ui.get_retry_voices()));
                 let mut v = record_view(4);
                 (v.busy, v.stoppable, v.retry, v.note) = (true, true, false, "Готується остаточний текст; поки що показано чернетку.".into());
                 settings_window::record_page(Some(v));
             }
-            29 => {
+            30 => {
                 shot("record-processing");
                 ok(w(|ui| ui.get_record_stoppable() && !ui.get_record_can_retry()) == Some(true), "a record in processing can be stopped");
                 w(|ui| ui.invoke_record_stop(ui.get_record_key()));
                 let n = asked.borrow().len();
-                ok(asked.borrow()[n - 2..] == [format!("retry {OPENED}"), format!("stop {OPENED}")], "Обробити ще раз and Зупинити обробку ask for the open record");
+                ok(asked.borrow()[n - 2..] == [format!("retry {OPENED} 3"), format!("stop {OPENED}")], "Обробити ще раз (3 voices) and Зупинити обробку ask for the open record");
                 settings_window::record_page(None);
                 w(|ui| ui.set_records_settings(true));
             }
-            30 => {
+            31 => {
                 shot("records-settings");
                 ok(w(|ui| ui.get_records_settings() && ui.get_records_offer()) == Some(true), "Налаштування opens the recording settings apart from the list");
                 keys(&[&key(Key::Escape)]);
             }
-            31 => {
+            32 => {
                 ok(w(|ui| !ui.get_records_settings()) == Some(true), "Esc goes back from the recording settings to the list");
                 settings_window::record_page(Some(record_view(4)));
             }
-            32 => {
+            33 => {
                 keys(&[&key(Key::Escape)]);
             }
-            33 => {
+            34 => {
                 ok(w(|ui| !ui.get_record_open()) == Some(true), "Esc goes back from a record's page to the list");
                 keys(&[&key(Key::Escape)]);
                 ok(settings_window::is_open(), "Esc on the list itself does nothing");
                 settings_window::close();
             }
-            34..=40 => whatsnew.step(i - 34, &ok),
-            41 => {
+            35..=41 => whatsnew.step(i - 35, &ok),
+            42 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

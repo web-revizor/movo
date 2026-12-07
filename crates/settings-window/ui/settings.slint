@@ -619,6 +619,16 @@ export component SettingsWindow inherits Window {
     // its processing can be stopped; its audio is there to process again
     in property <bool> record-stoppable;
     in property <bool> record-can-retry;
+    // its own audio is in its folder (only that can be deleted); made from an imported file; the voices its last pass
+    // was asked for (0: found by the pass)
+    in property <bool> record-has-audio;
+    in property <bool> record-imported;
+    in property <int> record-voices;
+    // the question before processing again: how many voices, picked here (0: found by the pass)
+    in-out property <bool> confirm-retry;
+    in-out property <int> retry-voices;
+    // a row's «process again» opens the record's page with that question
+    in-out property <string> retry-pending;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
     // the speaker being renamed (its key; "" none) and the name typed so far
@@ -667,7 +677,13 @@ export component SettingsWindow inherits Window {
     callback record-delete-audio(string);
     // stop a record's processing; process a failed or stopped one again
     callback record-stop(string);
-    callback record-retry(string);
+    callback record-retry(string, int);
+    // Імпортувати: the program asks for a file
+    callback record-import();
+    public function record-ask-retry() {
+        root.retry-voices = root.record-voices;
+        root.confirm-retry = true;
+    }
 
     in-out property <string> trigger-label;
     in-out property <bool> esc-cancels;
@@ -737,9 +753,10 @@ export component SettingsWindow inherits Window {
     // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
-        if root.confirm-delete || root.confirm-audio {
+        if root.confirm-delete || root.confirm-audio || root.confirm-retry {
             root.confirm-delete = false;
             root.confirm-audio = false;
+            root.confirm-retry = false;
             return true;
         }
         if root.page == 0 && root.record-open {
@@ -851,6 +868,11 @@ export component SettingsWindow inherits Window {
                                 }
                                 Btn {
                                     small: true;
+                                    text: @tr("Імпортувати");
+                                    clicked => { root.record-import(); }
+                                }
+                                Btn {
+                                    small: true;
                                     text: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
                                     primary: root.record-phase == 0;
                                     enabled: root.record-phase != 2;
@@ -887,7 +909,10 @@ export component SettingsWindow inherits Window {
                                                 save(f) => { root.record-save(r.key, f); }
                                                 delete => { root.record-delete(r.key); }
                                                 stop => { root.record-stop(r.key); }
-                                                retry => { root.record-retry(r.key); }
+                                                retry => {
+                                                    root.retry-pending = r.key;
+                                                    root.record-show(r.key);
+                                                }
                                             }
                                         }
                                     }
@@ -974,6 +999,7 @@ export component SettingsWindow inherits Window {
                                             root.record-finish-rename(true);
                                             root.record-open = false;
                                             root.confirm-delete = false;
+                                            root.confirm-retry = false;
                                         }
                                     }
                                 }
@@ -1031,7 +1057,7 @@ export component SettingsWindow inherits Window {
                                     clicked => { root.record-stop(root.record-key); }
                                 }
                                 // with its audio there: the arrow offers deleting only the audio
-                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && root.record-can-retry: SplitBtn {
+                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && root.record-has-audio: SplitBtn {
                                     small: true;
                                     text: @tr("Видалити");
                                     items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
@@ -1044,7 +1070,7 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
                                 }
-                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.record-can-retry: Btn {
+                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: Btn {
                                     small: true;
                                     text: @tr("Видалити");
                                     clicked => { root.confirm-delete = true; }
@@ -1070,7 +1096,7 @@ export component SettingsWindow inherits Window {
                                     clicked => { root.confirm-delete = false; }
                                 }
                                 // the rarer actions: copying the text, processing the record again
-                                if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio: IconBtn {
+                                if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
                                     icon: Icons.more;
                                     tip: @tr("Ще");
                                     items: root.record-lines.length > 0 && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз")]
@@ -1079,8 +1105,50 @@ export component SettingsWindow inherits Window {
                                         if root.record-lines.length > 0 && i == 0 {
                                             root.record-copy();
                                         } else {
-                                            root.record-retry(root.record-key);
+                                            root.record-ask-retry();
                                         }
+                                    }
+                                }
+                            }
+                            // before processing again: how many voices to split the other side into
+                            Rectangle {
+                                height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
+                                clip: true;
+                                animate height { duration: 180ms; easing: ease-out; }
+                                retry-row := HorizontalLayout {
+                                    y: 4px;
+                                    height: self.preferred-height;
+                                    padding-left: 4px;
+                                    spacing: 6px;
+                                    alignment: start;
+                                    Text {
+                                        text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
+                                        vertical-alignment: center;
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 0;
+                                        for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
+                                            small: true;
+                                            joined: i == 0 ? 1 : i == 6 ? 2 : 3;
+                                            primary: root.retry-voices == n;
+                                            text: n == 0 ? @tr("Авто") : "\{n}";
+                                            clicked => { root.retry-voices = n; }
+                                        }
+                                    }
+                                    Rectangle { width: 6px; }
+                                    Btn {
+                                        small: true;
+                                        primary: true;
+                                        text: @tr("Обробити");
+                                        clicked => {
+                                            root.confirm-retry = false;
+                                            root.record-retry(root.record-key, root.retry-voices);
+                                        }
+                                    }
+                                    Btn {
+                                        small: true;
+                                        text: @tr("Скасувати");
+                                        clicked => { root.confirm-retry = false; }
                                     }
                                 }
                             }

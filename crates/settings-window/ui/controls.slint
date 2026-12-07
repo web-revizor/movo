@@ -32,7 +32,7 @@ export component Btn inherits Rectangle {
     in property <bool> small;
     // the arrow beside a button: narrow, no label
     in property <bool> narrow;
-    // corners on one side only, for a button joined to another: 0 both, 1 left, 2 right
+    // corners on one side only, for a button joined to another: 0 both, 1 left, 2 right, 3 none (in the middle)
     in property <int> joined;
     callback clicked();
     out property <bool> has-hover: ta.has-hover;
@@ -42,10 +42,10 @@ export component Btn inherits Rectangle {
     // as wide as its label, not stretched by a layout
     preferred-width: self.min-width;
     horizontal-stretch: 0;
-    border-top-left-radius: joined == 2 ? 0 : r;
-    border-bottom-left-radius: joined == 2 ? 0 : r;
-    border-top-right-radius: joined == 1 ? 0 : r;
-    border-bottom-right-radius: joined == 1 ? 0 : r;
+    border-top-left-radius: joined == 2 || joined == 3 ? 0 : r;
+    border-bottom-left-radius: joined == 2 || joined == 3 ? 0 : r;
+    border-top-right-radius: joined == 1 || joined == 3 ? 0 : r;
+    border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : r;
     background: !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.with-alpha(0.5))
         : primary ? (ta.pressed ? Palette.accent-background.darker(0.2) : ta.has-hover ? Palette.accent-background.darker(0.1) : Palette.accent-background)
         : ta.pressed ? Palette.control-background.mix(Palette.foreground, 0.9) : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;

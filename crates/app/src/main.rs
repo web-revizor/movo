@@ -71,7 +71,7 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Some("--record" | "--record-feed" | "--record-live") => {
+        Some("--record" | "--record-feed" | "--record-live" | "--record-import") => {
             win::attach_parent_console();
             let dir = path.parent().map(|d| d.to_path_buf()).unwrap_or_default();
             return match settings::Settings::load(&path).and_then(|(s, _)| record_mode::run(&args, &s, &dir)) {

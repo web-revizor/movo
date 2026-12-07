@@ -16,6 +16,8 @@ pub struct Config {
     pub embedding: PathBuf,
     pub threshold: f32,
     pub threads: usize,
+    /// how many voices to split into; 0: found from the threshold
+    pub speakers: u32,
 }
 
 pub struct Diarizer(sherpa_onnx::OfflineSpeakerDiarization);
@@ -94,7 +96,11 @@ impl Diarizer {
                 ..Default::default()
             },
             embedding: SpeakerEmbeddingExtractorConfig { model: Some(path(&c.embedding)?), num_threads: threads, ..Default::default() },
-            clustering: FastClusteringConfig { num_clusters: -1, threshold: c.threshold, ..Default::default() },
+            clustering: FastClusteringConfig {
+                num_clusters: if c.speakers > 0 { c.speakers as i32 } else { -1 },
+                threshold: c.threshold,
+                ..Default::default()
+            },
             min_duration_on: 0.3,
             min_duration_off: 0.5,
         };
@@ -137,7 +143,7 @@ mod tests {
             println!("SKIP: models/diarize missing (tools/fetch_diarize_models.py)");
             return None;
         }
-        Some(Config { segmentation: dir.join("segmentation.onnx"), embedding: dir.join("wespeaker-campp.onnx"), threshold: 0.5, threads: 2 })
+        Some(Config { segmentation: dir.join("segmentation.onnx"), embedding: dir.join("wespeaker-campp.onnx"), threshold: 0.5, threads: 2, speakers: 0 })
     }
 
     #[test]

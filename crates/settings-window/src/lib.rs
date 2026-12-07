@@ -114,8 +114,14 @@ pub struct RecordView {
     pub busy: bool,
     /// processing now: it can be stopped
     pub stoppable: bool,
-    /// failed or stopped with its audio kept: it can be processed again
+    /// not in work and its audio there (its own or the imported file): it can be processed again
     pub retry: bool,
+    /// its own audio is in its folder: «Видалити лише аудіо»
+    pub audio: bool,
+    /// made from an imported file: no «Я», the question counts everyone
+    pub imported: bool,
+    /// the voices its last pass was asked for; 0: found by the pass
+    pub voices: u32,
     pub speakers: Vec<Speaker>,
     pub lines: Vec<TextLine>,
 }
@@ -152,8 +158,11 @@ pub struct Hooks {
     pub record_delete_audio: Box<dyn Fn(String)>,
     /// stop a record's processing (its page or row): answer with `records` / `record_page` once it has stopped
     pub record_stop: Box<dyn Fn(String)>,
-    /// process a failed or stopped record again: answer with `records` / `record_page`
-    pub record_retry: Box<dyn Fn(String)>,
+    /// (record key, voices of the other side; 0: found by the pass): process a record again; answer with `records` /
+    /// `record_page`
+    pub record_retry: Box<dyn Fn(String, u32)>,
+    /// an audio or video file chosen after Імпортувати: answer with `records` and the new record's `record_page`
+    pub record_import: Box<dyn Fn(std::path::PathBuf)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
     /// with `record_page`; the window shows a non-empty name at once
     pub record_rename: Box<dyn Fn(String, String, String)>,
@@ -308,8 +317,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     ui.on_record_stop(|key| {
         with(|o| (o.hooks.record_stop)(key.into()));
     });
-    ui.on_record_retry(|key| {
-        with(|o| (o.hooks.record_retry)(key.into()));
+    ui.on_record_retry(|key, voices| {
+        with(|o| (o.hooks.record_retry)(key.into(), voices.max(0) as u32));
+    });
+    ui.on_record_import(|| {
+        let Some(file) = open_dialog() else { return };
+        with(|o| (o.hooks.record_import)(file));
     });
     ui.on_record_rename(|speaker, name| {
         with(|o| {
@@ -452,6 +465,7 @@ pub fn record_page(view: Option<RecordView>) {
             if !same {
                 o.ui.set_confirm_delete(false);
                 o.ui.set_confirm_audio(false);
+                o.ui.set_confirm_retry(false);
                 o.ui.set_record_editing("".into());
                 o.ui.set_record_done(false);
                 o.ui.set_record_scroll(0.0);
@@ -462,8 +476,21 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_busy(v.busy);
             o.ui.set_record_stoppable(v.stoppable);
             o.ui.set_record_can_retry(v.retry);
-            if !v.retry {
+            o.ui.set_record_has_audio(v.audio);
+            o.ui.set_record_imported(v.imported);
+            o.ui.set_record_voices(v.voices as i32);
+            if !v.audio {
                 o.ui.set_confirm_audio(false); // the audio is gone already
+            }
+            if !v.retry {
+                o.ui.set_confirm_retry(false);
+            }
+            // opened by a row's «process again»: its question shows at once
+            if o.ui.get_retry_pending() == v.key.as_str() {
+                o.ui.set_retry_pending("".into());
+                if v.retry {
+                    o.ui.invoke_record_ask_retry();
+                }
             }
             let speakers = v.speakers.iter().map(|s| RecordSpeaker { key: s.key.as_str().into(), name: s.name.as_str().into(), color: s.color });
             update(&o.speakers, speakers.collect(), same);
@@ -486,6 +513,8 @@ pub fn record_page(view: Option<RecordView>) {
         None => {
             o.ui.set_record_open(false);
             o.ui.set_confirm_delete(false);
+            o.ui.set_confirm_retry(false);
+            o.ui.set_retry_pending("".into());
             o.ui.set_record_editing("".into());
             o.ui.set_record_done(false);
             o.record = None;
@@ -568,22 +597,11 @@ pub fn shown_record() -> Option<String> {
 /// (extension, name) of each file type offered, the first one chosen at the start. Runs a modal dialog on the UI
 /// thread.
 pub fn save_dialog(name: &str, types: &[(String, String)]) -> Option<std::path::PathBuf> {
-    use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH};
     use windows::core::{HSTRING, PCWSTR};
-    let owner = with(|o| {
-        o.ui.window().with_winit_window(|ww: &winit::window::Window| {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            match ww.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Win32(h)) => Some(HWND(h.hwnd.get() as *mut _)),
-                _ => None,
-            }
-        })
-    })
-    .flatten()
-    .flatten();
+    let owner = owner();
     let (first, _) = types.first()?;
     // the strings live until the dialog is gone
     let names: Vec<(HSTRING, HSTRING)> = types.iter().map(|(e, n)| (HSTRING::from(n.as_str()), HSTRING::from(format!("*.{e}")))).collect();
@@ -598,6 +616,57 @@ pub fn save_dialog(name: &str, types: &[(String, String)]) -> Option<std::path::
         d.SetFileTypeIndex(1).ok()?;
         d.SetDefaultExtension(&ext).ok()?;
         d.SetFileName(&HSTRING::from(name)).ok()?;
+        d.Show(owner).ok()?;
+        let item = d.GetResult().ok()?;
+        let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const _));
+        path.map(std::path::PathBuf::from)
+    }
+}
+
+/// The open window's own handle, to own a dialog.
+fn owner() -> Option<windows::Win32::Foundation::HWND> {
+    with(|o| {
+        o.ui.window().with_winit_window(|ww: &winit::window::Window| {
+            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            match ww.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::Win32(h)) => Some(windows::Win32::Foundation::HWND(h.hwnd.get() as *mut _)),
+                _ => None,
+            }
+        })
+    })
+    .flatten()
+    .flatten()
+}
+
+/// The audio and video files an import offers first (any other file can be chosen too).
+pub const IMPORT_TYPES: &str = "*.mp3;*.m4a;*.aac;*.wav;*.flac;*.wma;*.ogg;*.oga;*.opus;*.mp4;*.m4v;*.mov;*.wmv;*.webm;*.mkv;*.3gp;*.amr";
+
+/// Importing a record: the audio or video file the person chose (None: cancelled). Runs a modal dialog on the UI
+/// thread, owned by the window.
+fn open_dialog() -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{FileOpenDialog, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, IFileOpenDialog, SIGDN_FILESYSPATH};
+    use windows::core::{HSTRING, PCWSTR};
+    let owner = owner();
+    // the strings live until the dialog is gone
+    let names = [
+        (HSTRING::from(texts::tr("Аудіо та відео")), HSTRING::from(IMPORT_TYPES)),
+        (HSTRING::from(texts::tr("Усі файли")), HSTRING::from("*.*")),
+    ];
+    let filters: Vec<COMDLG_FILTERSPEC> =
+        names.iter().map(|(n, s)| COMDLG_FILTERSPEC { pszName: PCWSTR(n.as_ptr()), pszSpec: PCWSTR(s.as_ptr()) }).collect();
+    // SAFETY: COM calls on this thread with values that outlive them; the returned string is freed once.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // already initialised by the window: fine
+        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        d.SetFileTypes(&filters).ok()?;
+        d.SetFileTypeIndex(1).ok()?;
+        d.SetTitle(&HSTRING::from(texts::tr("Імпортувати розмову"))).ok()?;
+        let opts = d.GetOptions().ok()?;
+        d.SetOptions(opts | FOS_FILEMUSTEXIST | FOS_FORCEFILESYSTEM).ok()?;
         d.Show(owner).ok()?;
         let item = d.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;

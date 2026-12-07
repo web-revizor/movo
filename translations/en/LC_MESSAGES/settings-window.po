@@ -277,3 +277,18 @@ msgstr "Yes, delete audio"
 
 msgid "Ще"
 msgstr "More"
+
+msgid "Імпортувати"
+msgstr "Import"
+
+msgid "Скільки людей говорить?"
+msgstr "How many people are speaking?"
+
+msgid "Скільки співрозмовників, крім вас?"
+msgstr "How many others are in the call?"
+
+msgid "Авто"
+msgstr "Auto"
+
+msgid "Обробити"
+msgstr "Process"

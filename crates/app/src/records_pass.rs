@@ -75,23 +75,83 @@ fn seconds(p: &Path) -> f64 {
     std::fs::metadata(p).map_or(0.0, |m| m.len().saturating_sub(44) as f64 / 32000.0)
 }
 
+/// Why a file cannot be imported, in the user's words.
+pub fn import_error(file: &Path, e: &audio::decode::DecodeError) -> String {
+    use audio::decode::DecodeError;
+    match e {
+        DecodeError::NoAudio => texts::tr("У цьому файлі немає звуку").into(),
+        DecodeError::Unsupported => {
+            let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if ["ogg", "oga", "opus", "webm", "weba", "mka"].contains(&ext.as_str()) {
+                texts::tr("Щоб відкривати такі файли, встановіть безкоштовне розширення «Web Media Extensions» з Microsoft Store").into()
+            } else {
+                texts::tr("Windows не вміє відкривати файли такого формату").into()
+            }
+        }
+        DecodeError::Failed(why) => texts::trf("Файл не вдалося прочитати: {}", &[why]),
+    }
+}
+
+/// An imported record whose audio is not in its folder: the file decoded into `them.wav` (everyone in it is the other
+/// side). False: stopped meanwhile (the record is Stopped, nothing left behind).
+fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool) -> Result<bool, String> {
+    if rec.meta.file.is_none() || rec.has_audio() {
+        return Ok(true);
+    }
+    let src = rec.source_file().ok_or_else(|| texts::tr("Файлу, з якого імпортовано запис, уже немає").to_string())?;
+    let out = rec.dir.join("them.wav");
+    let mut w = records::WavWriter::create(&out)?;
+    let r = audio::decode::decode(&src, stop, |x| w.write(x));
+    let written = w.finish();
+    match (r, written) {
+        (Ok(audio::decode::Decoded::Done(_)), Ok(())) => Ok(true),
+        (r, written) => {
+            let _ = std::fs::remove_file(&out);
+            match r {
+                Ok(audio::decode::Decoded::Stopped) => {
+                    rec.update_meta(|m| m.state = records::State::Stopped)?;
+                    Ok(false)
+                }
+                Ok(audio::decode::Decoded::Done(_)) => Err(written.err().unwrap_or_default()),
+                Err(e) => Err(import_error(&src, &e)),
+            }
+        }
+    }
+}
+
+/// The diarizer for a pass: none without the speaker models, with speakers off (unless the user gave a number for this
+/// record) or with one voice asked for; `voices` > 1 splits into exactly that many.
+fn diarizer(s: &Settings, p: &Paths, voices: u32) -> Result<Option<Voices>, String> {
+    let models = p.seg.is_file() && p.emb.is_file();
+    if !models || voices == 1 || (voices == 0 && !s.records_speakers) {
+        return Ok(None);
+    }
+    let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices };
+    diarize::Diarizer::new(&c).map(|d| Some(Voices(d)))
+}
+
 /// The clean pass of a stopped (or interrupted) record with the settings' language, beam, threads, speakers and
-/// keep-audio choice; `stop` set ends it early (the record becomes Stopped).
+/// keep-audio choice; an imported record's file is decoded first. `stop` set ends it early (the record becomes
+/// Stopped).
 pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
+    match decode_import(rec, &stop) {
+        Ok(true) => {}
+        Ok(false) => return Ok(()),
+        Err(e) => {
+            let _ = rec.update_meta(|m| m.state = records::State::Failed);
+            return Err(e);
+        }
+    }
     let m = load(&p.model, s.cpu_threads())?;
     // without the speaker models the other side is one «Вони»
-    let speakers = s.records_speakers && p.seg.is_file() && p.emb.is_file();
-    let voices = if speakers {
-        let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads() };
-        Some(Voices(diarize::Diarizer::new(&c)?))
-    } else {
-        None
-    };
+    let voices = diarizer(s, p, rec.meta.voices)?;
+    let speakers = voices.is_some();
     let audio_s = seconds(&rec.dir.join("me.wav")).max(seconds(&rec.dir.join("them.wav")));
     let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
     let o = records::PassOptions {
         speakers,
-        keep_audio: s.records_keep_audio || rec.meta.keep_audio,
+        // an imported file is still where it was: no copy of its audio is kept
+        keep_audio: rec.meta.keep_audio || (s.records_keep_audio && rec.meta.file.is_none()),
         gain: s.auto_gain,
         stop,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),

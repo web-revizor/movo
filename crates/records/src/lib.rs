@@ -8,7 +8,7 @@ mod track;
 mod view;
 mod wav;
 
-pub use folder::{Meta, Record, State, create, list, open, root, today, write_atomic};
+pub use folder::{MAX_VOICES, Meta, Record, State, create, import, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, clock, title, to_markdown, to_text, who};
 pub use pass::{PassOptions, Recognize, Speakers, lines, run};
 pub use recorder::{Clock, DRAFT_EVERY, Recorder, Stream};

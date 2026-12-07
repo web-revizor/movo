@@ -5,8 +5,10 @@
 //!   pass.
 //! - `movo --record-live <dir> --seconds N [--app <exe>] [--no-pass]`: the microphone of the settings and the PC's
 //!   sound (with `--app`: that running program's sound only, as a call recording does) for N s.
+//! - `movo --record-import <file> [--into <root>]`: a record made from an audio or video file as Імпортувати does
+//!   (under `<root>`, else the records folder), then its pass; prints the new folder.
 //!
-//! Common options: `[--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx]
+//! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx]
 //! [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings file. `<dir>` is the record
 //! folder itself (made when missing).
 
@@ -23,6 +25,7 @@ enum Mode {
     Pass,
     Feed,
     Live,
+    Import,
 }
 
 struct Args {
@@ -34,6 +37,9 @@ struct Args {
     seconds: f64,
     app: Option<PathBuf>,
     pass: bool,
+    /// the voices the pass splits the other side into; None: as the record says
+    voices: Option<u32>,
+    file: PathBuf,
     paths: Paths,
     s: Settings,
 }
@@ -49,6 +55,8 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         seconds: 0.0,
         app: None,
         pass: true,
+        voices: None,
+        file: PathBuf::new(),
         paths: Paths::beside(&s.model_path(dir, &exe_dir)),
         s: s.clone(),
     };
@@ -60,6 +68,9 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
             "--record" => a.dir = PathBuf::from(val("--record")?),
             "--record-feed" => (a.mode, a.dir) = (Mode::Feed, PathBuf::from(val("--record-feed")?)),
             "--record-live" => (a.mode, a.dir) = (Mode::Live, PathBuf::from(val("--record-live")?)),
+            "--record-import" => (a.mode, a.file) = (Mode::Import, PathBuf::from(val("--record-import")?)),
+            "--into" => a.dir = PathBuf::from(val("--into")?),
+            "--voices" => a.voices = Some(val("--voices")?.parse().map_err(|e| format!("--voices: {e}"))?),
             "--me" => a.me = PathBuf::from(val("--me")?),
             "--them" => a.them = PathBuf::from(val("--them")?),
             "--realtime" => a.realtime = true,
@@ -86,11 +97,14 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
     }
     a.paths.seg = seg.unwrap_or(a.paths.seg);
     a.paths.emb = emb.unwrap_or(a.paths.emb);
+    if a.mode == Mode::Import && a.dir.as_os_str().is_empty() {
+        a.dir = records::root();
+    }
     let bad = a.dir.as_os_str().is_empty()
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass]; options [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }
@@ -214,8 +228,16 @@ fn live(a: &Args, rec: records::Record) -> Result<records::Record, String> {
 
 pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
     let a = parse(args, s, dir)?;
-    let mut rec = open(&a.dir)?;
-    if a.mode != Mode::Pass {
+    let mut rec = if a.mode == Mode::Import {
+        audio::decode::probe(&a.file).map_err(|e| crate::records_pass::import_error(&a.file, &e))?;
+        records::import(&a.dir, &a.file, std::time::SystemTime::now())?
+    } else {
+        open(&a.dir)?
+    };
+    if let Some(n) = a.voices {
+        rec.update_meta(|m| m.voices = n.min(records::MAX_VOICES))?;
+    }
+    if a.mode == Mode::Feed || a.mode == Mode::Live {
         let t = Instant::now();
         rec = if a.mode == Mode::Feed { feed(&a, rec)? } else { live(&a, rec)? };
         println!("recorded {:.1} s in {:.2} s", rec.meta.duration_s, t.elapsed().as_secs_f64());
@@ -225,6 +247,6 @@ pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
         crate::records_pass::run(&mut rec, &a.s, &a.paths, Default::default())?;
         println!("pass: {:.2} s for {:.1} s audio", t.elapsed().as_secs_f64(), rec.meta.duration_s);
     }
-    println!("{}", a.dir.display());
+    println!("{}", rec.dir.display());
     Ok(())
 }
