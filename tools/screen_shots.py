@@ -164,7 +164,8 @@ def main():
     p.add_argument("--pages", default=",".join(README_PAGES), help="comma-separated settings states to save, or 'all'")
     p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     a = p.parse_args()
-    states = ["button", "text", "microphone", "pill", "system", "button-learning"]
+    # in the order show.rs --screen goes through them (screen_states there)
+    states = ["records", "button", "text", "microphone", "pill", "system", "button-learning"]
     wanted = set(states) if a.pages == "all" else set(a.pages.split(","))
     langs = ["uk", "en"] if a.lang == "both" else [a.lang]
     tmp = Path(tempfile.mkdtemp(prefix="movo-screen-shots-"))
