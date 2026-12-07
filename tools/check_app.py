@@ -110,7 +110,9 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     app = folder / "movo.exe"
     quiet = {**os.environ, "MOVO_QUIET_WINDOWS": "1", "MOVO_SEPARATE": "1"}  # windows open without taking the focus
     shutil.copy2(exe, app)
-    (folder / "movo.json").write_text(json.dumps({"trigger": "key:135", "model": str(model), "ui_language": "uk"}), encoding="utf-8")
+    # this version already seen: a file without it is one from 1.0.0, which opens «Що нового» (checked further down)
+    (folder / "movo.json").write_text(json.dumps({"trigger": "key:135", "model": str(model), "ui_language": "uk",
+                                                  "last_seen_version": VERSION}), encoding="utf-8")
     proc.append(subprocess.Popen([str(app)], env=quiet))
     pid = proc[0].pid
     tray = until(lambda: windows_of(pid, "movo-tray"), 20)

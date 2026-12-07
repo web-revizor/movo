@@ -12,7 +12,6 @@ their texts are printed for reading by eye. Runs go through compare_wav.run (gua
 """
 import argparse
 import re
-import subprocess
 import sys
 import tempfile
 import wave

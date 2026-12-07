@@ -10,7 +10,6 @@ check_diarize (collar 0.25 s). Prints a Markdown table per model and the mean DE
 writes the same. RTTM outputs go to a temporary folder.
 """
 import argparse
-import os
 import re
 import subprocess
 import sys
