@@ -91,7 +91,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sy
     let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
     let o = records::PassOptions {
         speakers,
-        keep_audio: s.records_keep_audio,
+        keep_audio: s.records_keep_audio || rec.meta.keep_audio,
         gain: s.auto_gain,
         stop,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),

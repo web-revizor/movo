@@ -124,7 +124,8 @@ component RecordItem inherits Rectangle {
         if root.item.state != 1 && root.item.state != 2 && !root.confirming: HorizontalLayout {
             alignment: center;
             spacing: 6px;
-            if root.item.retry: VerticalLayout {
+            // a done one is processed again from its page
+            if root.item.retry && root.item.state != 0: VerticalLayout {
                 alignment: center;
                 Btn {
                     small: true;

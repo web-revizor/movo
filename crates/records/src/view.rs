@@ -248,6 +248,7 @@ mod tests {
             state: State::Done,
             speakers,
             audio,
+            keep_audio: false,
             names: Default::default(),
         }
     }

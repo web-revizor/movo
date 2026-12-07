@@ -372,14 +372,10 @@ impl Records {
         self.passes.stop(dir)
     }
 
-    /// Queues another pass of a failed or stopped record that still has its audio.
+    /// Queues another pass of a record that still has its audio (failed, stopped or done); the audio stays after it.
     pub fn retry(&self, dir: &Path) -> Result<(), String> {
-        let mut rec = records::open(dir, std::time::SystemTime::now())?;
-        if !rec.can_retry() {
-            return Err(tr("Аудіо цього запису вже немає").into());
-        }
         // shown as processing at once; a crash before the pass queues it again at the next start
-        rec.update_meta(|m| m.state = records::State::Processing)?;
+        records::open(dir, std::time::SystemTime::now())?.process_again()?;
         self.passes.add(dir.to_path_buf());
         Ok(())
     }

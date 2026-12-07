@@ -29,6 +29,8 @@ pub struct Meta {
     pub state: State,
     pub speakers: u32,
     pub audio: bool,
+    /// processed again at the user's request: its pass keeps the audio whatever the setting says
+    pub keep_audio: bool,
     /// names the user gave speakers of this record, by `view::speaker_key`
     pub names: std::collections::BTreeMap<String, String>,
 }
@@ -152,6 +154,7 @@ impl Meta {
             state: State::Recording,
             speakers: 0,
             audio: false,
+            keep_audio: false,
             names: Default::default(),
         }
     }
@@ -166,6 +169,7 @@ impl Meta {
             "state": self.state.name(),
             "speakers": self.speakers,
             "audio": self.audio,
+            "keep_audio": self.keep_audio,
             "names": self.names,
         });
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
@@ -182,6 +186,7 @@ impl Meta {
             state: State::from_name(v["state"].as_str()?)?,
             speakers: v["speakers"].as_u64().unwrap_or(0) as u32,
             audio: v["audio"].as_bool().unwrap_or(false),
+            keep_audio: v["keep_audio"].as_bool().unwrap_or(false),
             names: v["names"]
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
@@ -217,10 +222,22 @@ impl Record {
         matches!(self.meta.state, State::Recording | State::Processing)
     }
 
-    /// Failed or stopped with its audio still there: it can be processed again.
+    /// Not in work and its audio still there: it can be processed again.
     pub fn can_retry(&self) -> bool {
-        matches!(self.meta.state, State::Failed | State::Stopped)
-            && ["me.wav", "them.wav"].iter().any(|n| self.dir.join(n).is_file())
+        !self.unfinished() && ["me.wav", "them.wav"].iter().any(|n| self.dir.join(n).is_file())
+    }
+
+    /// Marks the record for another pass: processing, its audio kept after it, and the names given to numbered
+    /// speakers dropped (the new pass may number the voices differently); «Я» and «Вони» keep theirs.
+    pub fn process_again(&mut self) -> Result<(), String> {
+        if !self.can_retry() {
+            return Err(texts::tr("Аудіо цього запису вже немає").into());
+        }
+        self.update_meta(|m| {
+            m.state = State::Processing;
+            m.keep_audio = true;
+            m.names.retain(|k, _| !k.starts_with("speaker:"));
+        })
     }
 }
 
@@ -292,7 +309,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, names: [("speaker:1".to_string(), "Олена".to_string())].into() };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into() };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
@@ -381,4 +398,26 @@ mod tests {
         assert_eq!((refused.load(Ordering::SeqCst), torn.load(Ordering::SeqCst)), (0, 0), "saves refused, torn reads");
         assert!(after.is_some(), "meta.json left unreadable: the record disappears from the list");
     }
+
+    #[test]
+    fn a_done_record_with_audio_is_processed_again_keeping_it_and_dropping_numbered_names() {
+        let root = std::env::temp_dir().join(format!("movo-records-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut r = create(&root, std::time::SystemTime::now()).unwrap();
+        r.update_meta(|m| {
+            m.state = State::Done;
+            m.names = [("me", "Богдан"), ("them", "Клієнт"), ("speaker:1", "Олена")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        })
+        .unwrap();
+        assert!(!r.can_retry() && r.process_again().is_err(), "no audio: nothing to process");
+        std::fs::write(r.dir.join("them.wav"), b"RIFF").unwrap();
+        assert!(r.can_retry(), "a done record with its audio");
+        r.process_again().unwrap();
+        let back = open(&r.dir, std::time::SystemTime::now()).unwrap();
+        assert_eq!((back.meta.state, back.meta.keep_audio), (State::Processing, true));
+        assert_eq!(back.meta.names.keys().map(String::as_str).collect::<Vec<_>>(), ["me", "them"]);
+        assert!(!back.can_retry(), "in work: not twice");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
 }
