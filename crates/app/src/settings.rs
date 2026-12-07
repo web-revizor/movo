@@ -282,7 +282,10 @@ impl Settings {
             doc: Map::new(),
             broken: false,
         };
-        (Settings { doc, ..s }, bad)
+        // 1.0.0 had no speed setting and wrote its default 4; every later save writes last_seen_version
+        let from_1_0 = !doc.contains_key("last_seen_version");
+        let beam = if from_1_0 && s.beam == 4 { d.beam } else { s.beam };
+        (Settings { doc, beam, ..s }, bad)
     }
 
     /// The file's text: what it held, with the known keys set to the fields' values (new keys appended).
@@ -493,6 +496,19 @@ mod tests {
         s.last_seen_version = "1.1.0".into();
         assert_eq!(Settings::parse(&s.to_json()).0.last_seen_version, "1.1.0");
         assert!(!Settings::parse(r#"{"last_seen_version": 3}"#).1.is_empty(), "not a text: reported");
+    }
+
+    #[test]
+    fn a_file_from_1_0_gets_the_new_default_beam_once() {
+        // 1.0.0 had no speed setting: its 4 was the default of the time, not the user's choice
+        let (s, bad) = Settings::parse(OLD);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(s.beam, 6);
+        // a later file (it always has last_seen_version) keeps the speed picked in the settings
+        let mut fast = s;
+        fast.beam = 4;
+        assert_eq!(Settings::parse(&fast.to_json()).0.beam, 4);
+        assert_eq!(Settings::parse(r#"{"beam": 8}"#).0.beam, 8, "only the old default moves");
     }
 
     #[test]
