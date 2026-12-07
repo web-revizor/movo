@@ -369,7 +369,7 @@ fn control(
     )?;
     // no button yet (first start): the settings window opens to learn one
     let listener = if s.trigger.is_empty() { None } else { Some(listen(&s, &tx)?) };
-    let rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
+    let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
         Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records },
@@ -599,7 +599,7 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
     let old = std::mem::replace(&mut c.parts.s, new);
     let s = c.parts.s.clone();
     texts::set(texts::from_setting(&s.ui_language));
-    c.rules = Rules { click_seconds: s.click_seconds, min_seconds: s.min_seconds, trailing_space: s.trailing_space };
+    c.rules = Rules::of(&s);
     if !s.trigger.is_empty() && (s.trigger != old.trigger || s.esc_cancels != old.esc_cancels || c.parts.listener.is_none()) {
         c.parts.listener = None; // the old hooks go first
         match listen(&s, tx) {

@@ -19,6 +19,7 @@ mod records_pass;
 mod records_ui;
 mod settings;
 mod settings_form;
+mod text_edges;
 mod tray;
 mod updates;
 mod wav_mode;

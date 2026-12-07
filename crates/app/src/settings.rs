@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use crate::text_edges::{TEXT_ENDS, TEXT_STARTS};
+
 pub const FILE: &str = "movo.json";
 pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right", "top-center", "top-left", "top-right"];
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
@@ -52,6 +54,10 @@ pub struct Settings {
     pub min_seconds: f64,
     pub click_seconds: f64,
     pub trailing_space: bool,
+    /// one of `TEXT_STARTS`: the dictated text's first letter
+    pub text_start: String,
+    /// one of `TEXT_ENDS`: how the dictated text ends
+    pub text_end: String,
     /// a long text gets line and paragraph breaks
     pub paragraphs: bool,
     pub beep: bool,
@@ -103,6 +109,8 @@ impl Default for Settings {
             min_seconds: 0.3,
             click_seconds: 0.3,
             trailing_space: true,
+            text_start: "as-heard".into(),
+            text_end: "as-heard".into(),
             paragraphs: false,
             beep: false,
             overlay: true,
@@ -259,6 +267,8 @@ impl Settings {
             min_seconds: r.get("min_seconds", d.min_seconds, |v| num_in(v, 0.0, 10.0)),
             click_seconds: r.get("click_seconds", d.click_seconds, |v| num_in(v, 0.0, 2.0)),
             trailing_space: r.get("trailing_space", d.trailing_space, Value::as_bool),
+            text_start: r.get("text_start", d.text_start, |v| one_of(v, &TEXT_STARTS)),
+            text_end: r.get("text_end", d.text_end, |v| one_of(v, &TEXT_ENDS)),
             paragraphs: r.get("paragraphs", d.paragraphs, Value::as_bool),
             beep: r.get("beep", d.beep, Value::as_bool),
             overlay: r.get("overlay", d.overlay, Value::as_bool),
@@ -301,6 +311,8 @@ impl Settings {
             ("min_seconds", json!(self.min_seconds)),
             ("click_seconds", json!(self.click_seconds)),
             ("trailing_space", json!(self.trailing_space)),
+            ("text_start", json!(self.text_start)),
+            ("text_end", json!(self.text_end)),
             ("paragraphs", json!(self.paragraphs)),
             ("beep", json!(self.beep)),
             ("overlay", json!(self.overlay)),

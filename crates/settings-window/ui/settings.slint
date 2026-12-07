@@ -690,6 +690,10 @@ export component SettingsWindow inherits Window {
     in property <[string]> langs;
     in-out property <int> lang;
     in-out property <bool> trailing-space;
+    in property <[string]> text-starts;
+    in-out property <int> text-start;
+    in property <[string]> text-ends;
+    in-out property <int> text-end;
     in-out property <bool> paragraphs;
     in-out property <bool> auto-gain;
     in property <[string]> devices;
@@ -1338,6 +1342,28 @@ export component SettingsWindow inherits Window {
                                         width: 230px;
                                         model: root.langs;
                                         current-index <=> root.lang;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Перша літера");
+                                    note: @tr("Маленька — якщо часто диктуєте в середину речення");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.text-starts;
+                                        current-index <=> root.text-start;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Кінець тексту");
+                                    note: @tr("Після швидкої зупинки текст може закінчуватися трикрапкою");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.text-ends;
+                                        current-index <=> root.text-end;
                                         selected => { root.changed = true; }
                                     }
                                 }

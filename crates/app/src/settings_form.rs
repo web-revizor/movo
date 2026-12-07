@@ -4,6 +4,7 @@ use input::Trigger;
 use settings_window::Form;
 use texts::{tr, trf};
 
+use crate::text_edges::{TEXT_ENDS, TEXT_STARTS};
 use crate::settings::{AUTO_THREADS, MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
@@ -129,6 +130,10 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         langs: langs.iter().map(|l| langs_label(l)).collect(),
         lang,
         trailing_space: s.trailing_space,
+        text_starts: vec![tr("Як розпізнано").into(), tr("Велика").into(), tr("Маленька").into()],
+        text_start: TEXT_STARTS.iter().position(|v| *v == s.text_start).unwrap_or(0),
+        text_ends: vec![tr("Як розпізнано").into(), tr("Крапка").into(), tr("Без крапки").into()],
+        text_end: TEXT_ENDS.iter().position(|v| *v == s.text_end).unwrap_or(0),
         paragraphs: s.paragraphs,
         auto_gain: s.auto_gain,
         devices: devs.iter().map(|d| d.clone().unwrap_or_else(default_device)).collect(),
@@ -175,6 +180,12 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         }
     }
     s.trailing_space = f.trailing_space;
+    if let Some(v) = TEXT_STARTS.get(f.text_start) {
+        s.text_start = v.to_string();
+    }
+    if let Some(v) = TEXT_ENDS.get(f.text_end) {
+        s.text_end = v.to_string();
+    }
     s.paragraphs = f.paragraphs;
     s.auto_gain = f.auto_gain;
     if let Some(d) = lists.devices.get(f.device) {
@@ -361,6 +372,18 @@ mod tests {
         let mut back = odd.clone();
         apply(&f, &lists, &mut back);
         assert_eq!(back.click_seconds, 0.35);
+    }
+
+    #[test]
+    fn text_start_and_end_reach_the_settings() {
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!((f.text_start, f.text_end), (0, 0), "as recognized by default");
+        assert_eq!((f.text_starts.len(), f.text_ends.len()), (TEXT_STARTS.len(), TEXT_ENDS.len()));
+        (f.text_start, f.text_end) = (2, 1);
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.text_start.as_str(), back.text_end.as_str()), ("small", "period"));
     }
 
     #[test]

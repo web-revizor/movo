@@ -29,6 +29,12 @@ pub struct Form {
     pub langs: Vec<String>,
     pub lang: usize,
     pub trailing_space: bool,
+    /// the first letter's choices (as heard, capital, small) and the chosen one
+    pub text_starts: Vec<String>,
+    pub text_start: usize,
+    /// the end's choices (as heard, period, no period) and the chosen one
+    pub text_ends: Vec<String>,
+    pub text_end: usize,
     pub paragraphs: bool,
     pub auto_gain: bool,
     pub devices: Vec<String>,
@@ -391,12 +397,16 @@ pub fn language_changed(f: Form) {
         o.ui.set_threads_list(strings(&f.threads_list));
         o.ui.set_speeds(strings(&f.speeds));
         o.ui.set_click_list(strings(&f.click_list));
+        o.ui.set_text_starts(strings(&f.text_starts));
+        o.ui.set_text_ends(strings(&f.text_ends));
         o.ui.set_shortest_list(strings(&f.shortest_list));
         o.form.langs = f.langs;
         o.form.devices = f.devices;
         o.form.threads_list = f.threads_list;
         o.form.speeds = f.speeds;
         o.form.click_list = f.click_list;
+        o.form.text_starts = f.text_starts;
+        o.form.text_ends = f.text_ends;
         o.form.shortest_list = f.shortest_list;
     });
 }
@@ -725,6 +735,10 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_langs(strings(&f.langs));
     ui.set_lang(f.lang as i32);
     ui.set_trailing_space(f.trailing_space);
+    ui.set_text_starts(strings(&f.text_starts));
+    ui.set_text_start(f.text_start as i32);
+    ui.set_text_ends(strings(&f.text_ends));
+    ui.set_text_end(f.text_end as i32);
     ui.set_paragraphs(f.paragraphs);
     ui.set_auto_gain(f.auto_gain);
     ui.set_devices(strings(&f.devices));
@@ -770,6 +784,10 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         langs: f.langs.clone(),
         lang: ui.get_lang().max(0) as usize,
         trailing_space: ui.get_trailing_space(),
+        text_starts: f.text_starts.clone(),
+        text_start: ui.get_text_start().max(0) as usize,
+        text_ends: f.text_ends.clone(),
+        text_end: ui.get_text_end().max(0) as usize,
         paragraphs: ui.get_paragraphs(),
         auto_gain: ui.get_auto_gain(),
         devices: f.devices.clone(),

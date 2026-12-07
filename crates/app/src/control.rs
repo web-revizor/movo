@@ -5,6 +5,9 @@ use input::paste::Pasted;
 use input::{Action, Input, Step};
 use texts::{tr, trf};
 
+use crate::settings::Settings;
+use crate::text_edges::{TextEnd, TextStart};
+
 /// How a recording's recognition ended.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
@@ -46,6 +49,20 @@ pub struct Rules {
     pub click_seconds: f64,
     pub min_seconds: f64,
     pub trailing_space: bool,
+    pub text_start: TextStart,
+    pub text_end: TextEnd,
+}
+
+impl Rules {
+    pub fn of(s: &Settings) -> Rules {
+        Rules {
+            click_seconds: s.click_seconds,
+            min_seconds: s.min_seconds,
+            trailing_space: s.trailing_space,
+            text_start: TextStart::from_setting(&s.text_start),
+            text_end: TextEnd::from_setting(&s.text_end),
+        }
+    }
 }
 
 pub struct Controller<P: Parts> {
@@ -132,7 +149,8 @@ impl<P: Parts> Controller<P> {
                         if spoken < self.rules.min_seconds || t.is_empty() {
                             Show::Failure(nothing_heard())
                         } else {
-                            let text = if self.rules.trailing_space { format!("{t} ") } else { t.to_string() };
+                            let t = self.rules.text_end.apply(&self.rules.text_start.apply(t));
+                            let text = if self.rules.trailing_space { format!("{t} ") } else { t };
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
                                 Ok(Pasted::OnClipboard) => Show::Failure(on_clipboard()),
@@ -193,8 +211,12 @@ mod tests {
         }
     }
 
+    fn rules() -> Rules {
+        Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, text_start: TextStart::AsHeard, text_end: TextEnd::AsHeard }
+    }
+
     fn ctl() -> Controller<Fake> {
-        Controller::new(Fake::default(), Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true })
+        Controller::new(Fake::default(), Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, ..rules() })
     }
 
     #[test]
@@ -205,6 +227,15 @@ mod tests {
         c.done(Outcome::Text(" Привіт світ ".into()));
         assert_eq!(c.parts.log, ["start", "Recording", "stop", "Processing", "paste \"Привіт світ \"", "Success"]);
         assert!(c.is_idle());
+    }
+
+    #[test]
+    fn the_chosen_start_and_end_shape_the_pasted_text() {
+        let mut c = Controller::new(Fake::default(), Rules { text_start: TextStart::Small, text_end: TextEnd::Period, ..rules() });
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        c.done(Outcome::Text(" Переносимо на четвер... ".into()));
+        assert!(c.parts.log.contains(&"paste \"переносимо на четвер. \"".to_string()), "{:?}", c.parts.log);
     }
 
     #[test]
@@ -252,7 +283,7 @@ mod tests {
         c.input(Input::Release, 0.5);
         c.done(Outcome::Text("  ".into()));
         assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(nothing_heard())));
-        let mut c = Controller::new(Fake::default(), Rules { click_seconds: 0.1, min_seconds: 0.3, trailing_space: false });
+        let mut c = Controller::new(Fake::default(), Rules { click_seconds: 0.1, min_seconds: 0.3, trailing_space: false, ..rules() });
         c.input(Input::Press, 0.0);
         c.input(Input::Release, 0.2);
         c.done(Outcome::Text("так".into()));

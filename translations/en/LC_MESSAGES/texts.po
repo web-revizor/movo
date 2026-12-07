@@ -426,3 +426,18 @@ msgstr "Could not import “{}”: {}"
 
 msgid "{} с"
 msgstr "{} s"
+
+msgid "Як розпізнано"
+msgstr "As recognized"
+
+msgid "Велика"
+msgstr "Capital"
+
+msgid "Маленька"
+msgstr "Small"
+
+msgid "Крапка"
+msgstr "Period"
+
+msgid "Без крапки"
+msgstr "No period"

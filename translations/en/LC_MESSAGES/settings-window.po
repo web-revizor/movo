@@ -304,3 +304,15 @@ msgstr "Shortest recording"
 
 msgid "Коротші нічого не вставляють: випадкове натискання не друкує текст"
 msgstr "Shorter ones paste nothing, so an accidental press types no text"
+
+msgid "Перша літера"
+msgstr "First letter"
+
+msgid "Маленька — якщо часто диктуєте в середину речення"
+msgstr "Small if you often dictate into the middle of a sentence"
+
+msgid "Кінець тексту"
+msgstr "End of the text"
+
+msgid "Після швидкої зупинки текст може закінчуватися трикрапкою"
+msgstr "When you stop right after speaking, the text may end with an ellipsis"

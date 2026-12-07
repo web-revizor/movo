@@ -85,6 +85,10 @@ fn sample() -> Form {
         langs: vec![cap(uk), cap(en), cap(&texts::trf("{} й {}", &[&uk, &en]))],
         lang: 0,
         trailing_space: true,
+        text_starts: ["Як розпізнано", "Велика", "Маленька"].map(|v| texts::tr(v).to_string()).to_vec(),
+        text_start: 0,
+        text_ends: ["Як розпізнано", "Крапка", "Без крапки"].map(|v| texts::tr(v).to_string()).to_vec(),
+        text_end: 0,
         paragraphs: false,
         auto_gain: true,
         devices: vec!["Як у Windows".into(), "Гарнітура (USB)".into()],
@@ -382,6 +386,8 @@ fn main() {
                 w(|ui| {
                     ui.set_beep(true);
                     ui.set_click(2);
+                    ui.set_text_start(2);
+                    ui.set_text_end(1);
                     ui.set_shortest(0);
                     ui.set_page(4);
                     // the top left spot, then both distances
@@ -398,7 +404,7 @@ fn main() {
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
                 ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.auto_update), "the records settings come back as given");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0 && f.text_start == 2 && f.text_end == 1), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
