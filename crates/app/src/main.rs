@@ -7,6 +7,7 @@
 
 mod autostart;
 mod calls;
+mod changelog;
 mod control;
 mod live;
 mod offers;
