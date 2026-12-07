@@ -537,9 +537,28 @@ fn main() {
                 w(|ui| ui.invoke_record_stop(ui.get_record_key()));
                 let n = asked.borrow().len();
                 ok(asked.borrow()[n - 2..] == [format!("retry {OPENED}"), format!("stop {OPENED}")], "Обробити ще раз and Зупинити обробку ask for the open record");
-                settings_window::close();
+                settings_window::record_page(None);
+                w(|ui| ui.set_records_settings(true));
             }
             30 => {
+                shot("records-settings");
+                ok(w(|ui| ui.get_records_settings() && ui.get_records_offer()) == Some(true), "Налаштування opens the recording settings apart from the list");
+                keys(&[&key(Key::Escape)]);
+            }
+            31 => {
+                ok(w(|ui| !ui.get_records_settings()) == Some(true), "Esc goes back from the recording settings to the list");
+                settings_window::record_page(Some(record_view(4)));
+            }
+            32 => {
+                keys(&[&key(Key::Escape)]);
+            }
+            33 => {
+                ok(w(|ui| !ui.get_record_open()) == Some(true), "Esc goes back from a record's page to the list");
+                keys(&[&key(Key::Escape)]);
+                ok(settings_window::is_open(), "Esc on the list itself does nothing");
+                settings_window::close();
+            }
+            34 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

@@ -214,12 +214,12 @@ component SpeakerChip inherits Rectangle {
     in property <RecordSpeaker> speaker;
     in property <bool> editing;
     callback start();
-    // Enter or the field left: keep the typed name; Esc: drop it
+    // the tick, Enter or the field left: keep the typed name; Esc: drop it
     callback commit();
     callback cancel();
     callback typed(string);
     property <length> label-width: min(200px, name.preferred-width) + 40px;
-    width: root.editing ? 190px : root.label-width;
+    width: root.editing ? 218px : root.label-width;
     height: root.editing ? 32px : 26px;
     border-radius: root.editing ? 4px : 13px;
     background: root.editing ? transparent : Voices.of(root.speaker.color).with-alpha(ta.has-hover ? 0.24 : 0.14);
@@ -264,27 +264,55 @@ component SpeakerChip inherits Rectangle {
         mouse-cursor: pointer;
         clicked => { root.start(); }
     }
-    if root.editing: field := LineEdit {
-        width: parent.width;
-        height: parent.height;
-        init => {
-            self.text = root.speaker.name;
-            root.typed(self.text);
-            self.focus();
-            self.select-all();
-        }
-        edited(t) => { root.typed(t); }
-        accepted => { root.commit(); }
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                root.cancel();
-                return accept;
+    // the field and a tick beside it (Enter and leaving the field keep the name too)
+    if root.editing: HorizontalLayout {
+        spacing: 2px;
+        field := LineEdit {
+            horizontal-stretch: 1;
+            init => {
+                self.text = root.speaker.name;
+                root.typed(self.text);
+                self.focus();
+                self.select-all();
             }
-            reject
+            edited(t) => { root.typed(t); }
+            accepted => { root.commit(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.cancel();
+                    return accept;
+                }
+                reject
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    root.commit();
+                }
+            }
         }
-        changed has-focus => {
-            if !self.has-focus {
-                root.commit();
+        // a tick beside the field's own clear cross
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 4px;
+                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
+                animate background { duration: 120ms; }
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
+                    stroke: Palette.accent-background;
+                    stroke-width: 2.2px;
+                    fill: transparent;
+                }
+                tick := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.commit(); }
+                }
             }
         }
     }
@@ -580,6 +608,8 @@ export component SettingsWindow inherits Window {
     in property <[RecordRow]> records;
     in property <int> record-phase;
     in-out property <bool> record-open;
+    // the recording settings page instead of the list
+    in-out property <bool> records-settings;
     in property <string> record-title;
     in property <string> record-meta;
     in property <string> record-note;
@@ -700,685 +730,749 @@ export component SettingsWindow inherits Window {
     changed transparency => { root.pill-look(); }
     changed theme => { root.pill-look(); }
 
-    HorizontalLayout {
-        // sections
-        VerticalLayout {
-            width: 180px;
-            padding: 8px;
-            padding-top: 12px;
-            spacing: 2px;
-            alignment: start;
-            NavItem {
-                text: @tr("Записи");
-                icon: "M 4 5 h 16 v 10 h -11 l -5 4 z";
-                selected: root.page == 0;
-                clicked => { root.page = 0; }
+    // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
+    // takes it first)
+    public function go-back() -> bool {
+        if root.confirm-delete {
+            root.confirm-delete = false;
+            return true;
+        }
+        if root.page == 0 && root.record-open {
+            root.record-finish-rename(true);
+            root.record-open = false;
+            return true;
+        }
+        if root.page == 0 && root.records-settings {
+            root.records-settings = false;
+            return true;
+        }
+        false
+    }
+    forward-focus: keys;
+    // a field or button that held the focus may be gone with its page: Esc keeps working
+    changed record-open => { keys.focus(); }
+    changed records-settings => { keys.focus(); }
+    changed record-editing => {
+        if root.record-editing == "" {
+            keys.focus();
+        }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape && root.go-back() {
+                return accept;
             }
-            Rectangle {
-                height: 9px;
-                Line {
-                    width: parent.width - 16px;
+            reject
+        }
+        HorizontalLayout {
+            // sections
+            VerticalLayout {
+                width: 180px;
+                padding: 8px;
+                padding-top: 12px;
+                spacing: 2px;
+                alignment: start;
+                NavItem {
+                    text: @tr("Записи");
+                    icon: "M 4 5 h 16 v 10 h -11 l -5 4 z";
+                    selected: root.page == 0;
+                    clicked => { root.page = 0; }
+                }
+                Rectangle {
+                    height: 9px;
+                    Line {
+                        width: parent.width - 16px;
+                    }
+                }
+                NavItem {
+                    text: @tr("Кнопка");
+                    icon: "M 9 3 h 6 a 3 3 0 0 1 3 3 v 9 a 6 6 0 0 1 -12 0 v -9 a 3 3 0 0 1 3 -3 z M 12 7 v 4";
+                    selected: root.page == 1;
+                    clicked => { root.page = 1; }
+                }
+                NavItem {
+                    text: @tr("Текст");
+                    icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
+                    selected: root.page == 2;
+                    clicked => { root.page = 2; }
+                }
+                NavItem {
+                    text: @tr("Мікрофон");
+                    icon: "M 12 3 a 3 3 0 0 1 3 3 v 5 a 3 3 0 0 1 -6 0 v -5 a 3 3 0 0 1 3 -3 z M 5 11 a 7 7 0 0 0 14 0 M 12 18 v 3";
+                    selected: root.page == 3;
+                    clicked => { root.page = 3; }
+                }
+                NavItem {
+                    text: @tr("Індикатор");
+                    icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
+                    selected: root.page == 4;
+                    clicked => { root.page = 4; }
+                }
+                NavItem {
+                    text: @tr("Система");
+                    icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
+                    selected: root.page == 5;
+                    clicked => { root.page = 5; }
                 }
             }
-            NavItem {
-                text: @tr("Кнопка");
-                icon: "M 9 3 h 6 a 3 3 0 0 1 3 3 v 9 a 6 6 0 0 1 -12 0 v -9 a 3 3 0 0 1 3 -3 z M 12 7 v 4";
-                selected: root.page == 1;
-                clicked => { root.page = 1; }
-            }
-            NavItem {
-                text: @tr("Текст");
-                icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
-                selected: root.page == 2;
-                clicked => { root.page = 2; }
-            }
-            NavItem {
-                text: @tr("Мікрофон");
-                icon: "M 12 3 a 3 3 0 0 1 3 3 v 5 a 3 3 0 0 1 -6 0 v -5 a 3 3 0 0 1 3 -3 z M 5 11 a 7 7 0 0 0 14 0 M 12 18 v 3";
-                selected: root.page == 3;
-                clicked => { root.page = 3; }
-            }
-            NavItem {
-                text: @tr("Індикатор");
-                icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
-                selected: root.page == 4;
-                clicked => { root.page = 4; }
-            }
-            NavItem {
-                text: @tr("Система");
-                icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
-                selected: root.page == 5;
-                clicked => { root.page = 5; }
-            }
-        }
 
-        VerticalLayout {
-            // pages, all in one place
-            Rectangle {
-                vertical-stretch: 1;
-                    // Записи: the list and the settings, or one record's page
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 0 && !root.record-open;
-                        fill: true;
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            spacing: 8px;
-                            Text {
-                                text: @tr("Записи");
-                                font-size: 17px;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            Btn {
-                                text: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
-                                primary: root.record-phase == 0;
-                                enabled: root.record-phase != 2;
-                                clicked => { root.record-toggle(); }
-                            }
-                        }
-                        ScrollView {
-                            vertical-stretch: 1;
-                            min-height: 120px;
-                            VerticalLayout {
-                                spacing: 10px;
-                                padding-right: 6px;
-                                Card {
-                                    if root.records.length == 0: HorizontalLayout {
-                                        padding-left: 14px;
-                                        padding-right: 14px;
-                                        Text {
-                                        height: 52px;
-                                        wrap: word-wrap;
-                                        text: @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.");
-                                        vertical-alignment: center;
-                                        color: Palette.foreground.with-alpha(0.7);
-                                        }
-                                    }
-                                    for r[i] in root.records: VerticalLayout {
-                                        if i > 0: Line { }
-                                        RecordItem {
-                                            item: r;
-                                            formats: root.record-formats;
-                                            exts: root.record-format-exts;
-                                            format: root.record-format;
-                                            clicked => { root.record-show(r.key); }
-                                            save(f) => { root.record-save(r.key, f); }
-                                            delete => { root.record-delete(r.key); }
-                                            stop => { root.record-stop(r.key); }
-                                            retry => { root.record-retry(r.key); }
-                                        }
-                                    }
-                                }
+            VerticalLayout {
+                // pages, all in one place
+                Rectangle {
+                    vertical-stretch: 1;
+                        // Записи: the list, or one record's page
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 0 && !root.record-open && !root.records-settings;
+                            fill: true;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                padding-bottom: 6px;
+                                spacing: 8px;
                                 Text {
-                                    text: @tr("Налаштування запису");
-                                    font-size: 12px;
-                                    color: Palette.foreground.with-alpha(0.65);
-                                }
-                                Card {
-                                    Row {
-                                        title: @tr("Пропонувати запис, коли програма починає дзвінок");
-                                        note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
-                                        Toggle {
-                                            checked <=> root.records-offer;
-                                            toggled => { root.changed = true; }
-                                        }
-                                    }
-                                    Line { }
-                                    Row {
-                                        title: @tr("Розрізняти співрозмовників");
-                                        note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
-                                        Toggle {
-                                            checked <=> root.records-speakers;
-                                            toggled => { root.changed = true; }
-                                        }
-                                    }
-                                    Line { }
-                                    Row {
-                                        title: @tr("Зберігати аудіо");
-                                        note: @tr("Близько 230 МБ на годину. Без цього лишається тільки текст");
-                                        Toggle {
-                                            checked <=> root.records-keep-audio;
-                                            toggled => { root.changed = true; }
-                                        }
-                                    }
-                                    Line { }
-                                    Row {
-                                        title: @tr("Видаляти записи разом із програмою");
-                                        note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
-                                        Toggle {
-                                            checked <=> root.records-delete-on-uninstall;
-                                            toggled => { root.changed = true; }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 0 && root.record-open;
-                        fill: true;
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            alignment: start;
-                            Text {
-                                text: "← " + @tr("Записи");
-                                color: back.has-hover ? Palette.foreground : Palette.foreground.with-alpha(0.7);
-                                back := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.record-finish-rename(true);
-                                        root.record-open = false;
-                                        root.confirm-delete = false;
-                                    }
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            padding-left: 4px;
-                            spacing: 8px;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                alignment: center;
-                                Text {
-                                    text: root.record-title;
+                                    text: @tr("Записи");
                                     font-size: 17px;
                                     font-weight: 600;
-                                    overflow: elide;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Btn {
+                                    small: true;
+                                    text: @tr("Налаштування");
+                                    clicked => { root.records-settings = true; }
+                                }
+                                Btn {
+                                    small: true;
+                                    text: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
+                                    primary: root.record-phase == 0;
+                                    enabled: root.record-phase != 2;
+                                    clicked => { root.record-toggle(); }
+                                }
+                            }
+                            ScrollView {
+                                vertical-stretch: 1;
+                                min-height: 120px;
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 10px;
+                                    padding-right: 6px;
+                                    Card {
+                                        if root.records.length == 0: HorizontalLayout {
+                                            padding-left: 14px;
+                                            padding-right: 14px;
+                                            Text {
+                                            height: 52px;
+                                            wrap: word-wrap;
+                                            text: @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.");
+                                            vertical-alignment: center;
+                                            color: Palette.foreground.with-alpha(0.7);
+                                            }
+                                        }
+                                        for r[i] in root.records: VerticalLayout {
+                                            if i > 0: Line { }
+                                            RecordItem {
+                                                item: r;
+                                                formats: root.record-formats;
+                                                exts: root.record-format-exts;
+                                                format: root.record-format;
+                                                clicked => { root.record-show(r.key); }
+                                                save(f) => { root.record-save(r.key, f); }
+                                                delete => { root.record-delete(r.key); }
+                                                stop => { root.record-stop(r.key); }
+                                                retry => { root.record-retry(r.key); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Записи: the recording settings, apart from a long list
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 0 && root.records-settings && !root.record-open;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                alignment: start;
+                                Text {
+                                    text: "← " + @tr("Записи");
+                                    color: back-settings.has-hover ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+                                    back-settings := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.records-settings = false; }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                Text {
+                                    text: @tr("Налаштування запису");
+                                    font-size: 17px;
+                                    font-weight: 600;
+                                }
+                            }
+                            Card {
+                                Row {
+                                    title: @tr("Пропонувати запис, коли програма починає дзвінок");
+                                    note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
+                                    Toggle {
+                                        checked <=> root.records-offer;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Розрізняти співрозмовників");
+                                    note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
+                                    Toggle {
+                                        checked <=> root.records-speakers;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Зберігати аудіо");
+                                    note: @tr("Близько 230 МБ на годину. Без цього лишається тільки текст");
+                                    Toggle {
+                                        checked <=> root.records-keep-audio;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Видаляти записи разом із програмою");
+                                    note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
+                                    Toggle {
+                                        checked <=> root.records-delete-on-uninstall;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 0 && root.record-open;
+                            fill: true;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                alignment: start;
+                                Text {
+                                    text: "← " + @tr("Записи");
+                                    color: back.has-hover ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+                                    back := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.record-finish-rename(true);
+                                            root.record-open = false;
+                                            root.confirm-delete = false;
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text {
+                                        text: root.record-title;
+                                        font-size: 17px;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: root.record-meta;
+                                        font-size: 12px;
+                                        color: Palette.foreground.with-alpha(0.65);
+                                    }
                                 }
                                 Text {
-                                    text: root.record-meta;
+                                    text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
+                                    vertical-alignment: center;
+                                    color: Palette.foreground.with-alpha(0.7);
+                                    opacity: root.record-done ? 1 : 0;
+                                    animate opacity { duration: 250ms; }
+                                }
+                                Btn {
+                                    text: @tr("Копіювати");
+                                    enabled: root.record-lines.length > 0;
+                                    clicked => { root.record-copy(); }
+                                }
+                                SplitBtn {
+                                    text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
+                                    enabled: root.record-lines.length > 0;
+                                    items: root.record-formats;
+                                    current: root.record-format;
+                                    clicked => { root.record-save(root.record-key, root.record-format); }
+                                    pick(i) => { root.record-save(root.record-key, i); }
+                                }
+                                if root.record-stoppable: Btn {
+                                    text: @tr("Зупинити обробку");
+                                    clicked => { root.record-stop(root.record-key); }
+                                }
+                                if root.record-can-retry && !root.confirm-delete: Btn {
+                                    text: @tr("Обробити ще раз");
+                                    clicked => { root.record-retry(root.record-key); }
+                                }
+                                if !root.record-busy && !root.confirm-delete: Btn {
+                                    text: @tr("Видалити");
+                                    clicked => { root.confirm-delete = true; }
+                                }
+                                if !root.record-busy && root.confirm-delete: Btn {
+                                    text: @tr("Так, видалити");
+                                    clicked => { root.record-delete(root.record-key); }
+                                }
+                                if !root.record-busy && root.confirm-delete: Btn {
+                                    text: @tr("Ні");
+                                    clicked => { root.confirm-delete = false; }
+                                }
+                            }
+                            // who speaks; a chip is clicked to rename them
+                            Rectangle {
+                                height: root.record-speakers.length > 0 ? 32px : 0;
+                                clip: true;
+                                animate height { duration: 180ms; easing: ease-out; }
+                                HorizontalLayout {
+                                    y: 0;
+                                    height: 32px;
+                                    padding-left: 4px;
+                                    spacing: 6px;
+                                    alignment: start;
+                                    for s in root.record-speakers: VerticalLayout {
+                                        alignment: center;
+                                        SpeakerChip {
+                                            speaker: s;
+                                            editing: root.record-editing == s.key;
+                                            start => {
+                                                root.record-finish-rename(true);
+                                                root.record-editing = s.key;
+                                            }
+                                            typed(t) => {
+                                                if root.record-editing == s.key {
+                                                    root.record-edit-text = t;
+                                                }
+                                            }
+                                            commit => {
+                                                if root.record-editing == s.key {
+                                                    root.record-finish-rename(true);
+                                                }
+                                            }
+                                            cancel => {
+                                                if root.record-editing == s.key {
+                                                    root.record-finish-rename(false);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                vertical-stretch: 1;
+                                if root.record-note != "": HorizontalLayout {
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    Text {
+                                    height: 34px;
+                                    text: root.record-note;
                                     font-size: 12px;
-                                    color: Palette.foreground.with-alpha(0.65);
+                                    vertical-alignment: center;
+                                    color: Palette.foreground.with-alpha(0.75);
+                                    }
+                                }
+                                if root.record-note != "": Line { }
+                                lines := ScrollView {
+                                    vertical-stretch: 1;
+                                    content-y <=> root.record-scroll;
+                                    VerticalLayout {
+                                        alignment: start;
+                                        padding-top: 6px;
+                                        padding-bottom: 6px;
+                                        for l in root.record-lines: TranscriptLine {
+                                            line: l;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 1;
+                            Card {
+                                Row {
+                                    title: @tr("Кнопка диктування");
+                                    note: @tr("Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.");
+                                    // each press of the same button while listening lights a dot
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        alignment: center;
+                                        opacity: root.learning ? 1 : 0;
+                                        animate opacity { duration: 200ms; }
+                                        for i in 2: VerticalLayout {
+                                            alignment: center;
+                                            Rectangle {
+                                                width: 22px;
+                                                height: 22px;
+                                                border-radius: 11px;
+                                                border-width: 1.5px;
+                                                border-color: i < root.presses ? Palette.accent-background : i == root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.25);
+                                                background: i < root.presses ? Palette.accent-background : transparent;
+                                                animate background, border-color { duration: 150ms; }
+                                                Text {
+                                                    text: i < root.presses ? "✓" : "\{i + 1}";
+                                                    font-size: 12px;
+                                                    font-weight: 600;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: i < root.presses ? Palette.accent-foreground : i == root.presses ? Palette.foreground : Palette.foreground.with-alpha(0.45);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Keycap {
+                                        text: root.learning ? (root.learn-key == "" ? @tr("Натисніть…") : root.learn-key) : root.trigger-label == "" ? @tr("Не обрано") : root.trigger-label;
+                                        listening: root.learning;
+                                        down: root.key-down;
+                                    }
+                                    Btn {
+                                        text: @tr("Змінити…");
+                                        enabled: !root.learning;
+                                        clicked => { root.learn(); }
+                                    }
+                                }
+                                // what to do now while listening, and a way out
+                                Rectangle {
+                                    height: root.learning ? 50px : 0;
+                                    clip: true;
+                                    animate height { duration: 200ms; easing: ease-out; }
+                                    HorizontalLayout {
+                                        y: 0;
+                                        height: 44px;
+                                        padding-left: 14px;
+                                        padding-right: 14px;
+                                        spacing: 10px;
+                                        cross-axis-alignment: center;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.learn-text;
+                                            vertical-alignment: center;
+                                            wrap: word-wrap;
+                                            color: Palette.foreground.with-alpha(0.8);
+                                        }
+                                        Btn {
+                                            text: @tr("Скасувати");
+                                            clicked => { root.learn-cancel(); }
+                                        }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Esc скасовує запис");
+                                    note: @tr("Нічого не вставляється");
+                                    Toggle {
+                                        checked <=> root.esc-cancels;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 2;
+                            Card {
+                                Row {
+                                    title: @tr("Мова диктування");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.langs;
+                                        current-index <=> root.lang;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Пробіл після тексту");
+                                    Toggle {
+                                        checked <=> root.trailing-space;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Довгий текст ділити на абзаци");
+                                    Toggle {
+                                        checked <=> root.paragraphs;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Підсилювати тихий голос");
+                                    Toggle {
+                                        checked <=> root.auto-gain;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 3;
+                            Card {
+                                Row {
+                                    title: @tr("Мікрофон");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.devices;
+                                        current-index <=> root.device;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Вмикати мікрофон лише під час запису");
+                                    note: @tr("Перше слово може трохи обрізатися");
+                                    Toggle {
+                                        checked <=> root.mic-only;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Звук на початку й у кінці запису");
+                                    Toggle {
+                                        checked <=> root.beep;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 4;
+                            Card {
+                                Row {
+                                    title: @tr("Показувати індикатор запису");
+                                    Toggle {
+                                        checked <=> root.overlay;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 14px;
+                                Stage {
+                                    width: 440px;
+                                    screen-w: root.screen-w;
+                                    screen-h: root.screen-h;
+                                    position: root.position;
+                                    margin: root.margin;
+                                    side: root.side-margin;
+                                    size: root.size;
+                                    transparency: root.transparency;
+                                    light: root.theme == 1 || (root.theme == 0 && Palette.color-scheme == ColorScheme.light);
+                                    enabled: root.overlay;
+                                    picked(i) => { root.pick(i); }
+                                }
+                                VerticalLayout {
+                                    alignment: start;
+                                    spacing: 4px;
+                                    opacity: root.overlay ? 1 : 0.45;
+                                    Text {
+                                        text: @tr("Тема");
+                                        color: Palette.foreground;
+                                    }
+                                    Choice {
+                                        enabled: root.overlay;
+                                        model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
+                                        current-index <=> root.theme;
+                                        selected => { root.changed = true; }
+                                    }
+                                    Rectangle { height: 8px; }
+                                    HorizontalLayout {
+                                        Text {
+                                            text: root.position < 3 ? @tr("Відступ згори") : @tr("Відступ знизу");
+                                            color: Palette.foreground;
+                                        }
+                                        Text {
+                                            horizontal-alignment: right;
+                                            text: @tr("{} пкс", root.margin);
+                                            color: Palette.foreground.with-alpha(0.75);
+                                        }
+                                    }
+                                    Range {
+                                        enabled: root.overlay;
+                                        minimum: 0;
+                                        maximum: 600;
+                                        value: root.margin;
+                                        changed(v) => {
+                                            root.margin = Math.round(v / 10) * 10;
+                                            root.changed = true;
+                                        }
+                                    }
+                                    Rectangle { height: 4px; }
+                                    HorizontalLayout {
+                                        opacity: Math.mod(root.position, 3) == 1 ? 0.45 : 1;
+                                        animate opacity { duration: 150ms; }
+                                        Text {
+                                            text: @tr("Відступ збоку");
+                                            color: Palette.foreground;
+                                        }
+                                        Text {
+                                            horizontal-alignment: right;
+                                            text: @tr("{} пкс", root.side-margin);
+                                            color: Palette.foreground.with-alpha(0.75);
+                                        }
+                                    }
+                                    Range {
+                                        enabled: root.overlay && Math.mod(root.position, 3) != 1;
+                                        minimum: 0;
+                                        maximum: 600;
+                                        value: root.side-margin;
+                                        changed(v) => {
+                                            root.side-margin = Math.round(v / 10) * 10;
+                                            root.changed = true;
+                                        }
+                                    }
+                                }
+                            }
+                            Card {
+                                Row {
+                                    title: @tr("Розмір");
+                                    enabled: root.overlay;
+                                    Range {
+                                        width: 200px;
+                                        enabled: root.overlay;
+                                        minimum: 70;
+                                        maximum: 160;
+                                        value: root.size;
+                                        changed(v) => {
+                                            root.size = Math.round(v / 10) * 10;
+                                            root.changed = true;
+                                        }
+                                    }
+                                    Text {
+                                        width: 56px;
+                                        horizontal-alignment: right;
+                                        text: root.size + " %";
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Прозорість фону");
+                                    enabled: root.overlay;
+                                    Range {
+                                        width: 200px;
+                                        enabled: root.overlay;
+                                        minimum: 0;
+                                        maximum: 100;
+                                        step: 5;
+                                        value: root.transparency;
+                                        changed(v) => {
+                                            root.transparency = Math.round(v / 5) * 5;
+                                            root.changed = true;
+                                        }
+                                    }
+                                    Text {
+                                        width: 56px;
+                                        horizontal-alignment: right;
+                                        text: root.transparency + " %";
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 5;
+                            Card {
+                                Row {
+                                    title: @tr("Мова програми");
+                                    Choice {
+                                        width: 230px;
+                                        // the languages by their own names
+                                        model: [@tr("Як у Windows"), "Українська", "English"];
+                                        current-index <=> root.ui-lang;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Запускати разом із Windows");
+                                    Toggle {
+                                        checked <=> root.autostart;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Оновлюватися автоматично");
+                                    note: @tr("Нова версія встановиться під час наступного запуску");
+                                    Toggle {
+                                        checked <=> root.auto-update;
+                                        toggled => { root.changed = true; }
+                                    }
                                 }
                             }
                             Text {
-                                text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
-                                vertical-alignment: center;
-                                color: Palette.foreground.with-alpha(0.7);
-                                opacity: root.record-done ? 1 : 0;
-                                animate opacity { duration: 250ms; }
-                            }
-                            Btn {
-                                text: @tr("Копіювати");
-                                enabled: root.record-lines.length > 0;
-                                clicked => { root.record-copy(); }
-                            }
-                            SplitBtn {
-                                text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
-                                enabled: root.record-lines.length > 0;
-                                items: root.record-formats;
-                                current: root.record-format;
-                                clicked => { root.record-save(root.record-key, root.record-format); }
-                                pick(i) => { root.record-save(root.record-key, i); }
-                            }
-                            if root.record-stoppable: Btn {
-                                text: @tr("Зупинити обробку");
-                                clicked => { root.record-stop(root.record-key); }
-                            }
-                            if root.record-can-retry && !root.confirm-delete: Btn {
-                                text: @tr("Обробити ще раз");
-                                clicked => { root.record-retry(root.record-key); }
-                            }
-                            if !root.record-busy && !root.confirm-delete: Btn {
-                                text: @tr("Видалити");
-                                clicked => { root.confirm-delete = true; }
-                            }
-                            if !root.record-busy && root.confirm-delete: Btn {
-                                text: @tr("Так, видалити");
-                                clicked => { root.record-delete(root.record-key); }
-                            }
-                            if !root.record-busy && root.confirm-delete: Btn {
-                                text: @tr("Ні");
-                                clicked => { root.confirm-delete = false; }
-                            }
-                        }
-                        // who speaks; a chip is clicked to rename them
-                        Rectangle {
-                            height: root.record-speakers.length > 0 ? 32px : 0;
-                            clip: true;
-                            animate height { duration: 180ms; easing: ease-out; }
-                            HorizontalLayout {
-                                y: 0;
-                                height: 32px;
-                                padding-left: 4px;
-                                spacing: 6px;
-                                alignment: start;
-                                for s in root.record-speakers: VerticalLayout {
-                                    alignment: center;
-                                    SpeakerChip {
-                                        speaker: s;
-                                        editing: root.record-editing == s.key;
-                                        start => {
-                                            root.record-finish-rename(true);
-                                            root.record-editing = s.key;
-                                        }
-                                        typed(t) => {
-                                            if root.record-editing == s.key {
-                                                root.record-edit-text = t;
-                                            }
-                                        }
-                                        commit => {
-                                            if root.record-editing == s.key {
-                                                root.record-finish-rename(true);
-                                            }
-                                        }
-                                        cancel => {
-                                            if root.record-editing == s.key {
-                                                root.record-finish-rename(false);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        Card {
-                            vertical-stretch: 1;
-                            if root.record-note != "": HorizontalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                Text {
-                                height: 34px;
-                                text: root.record-note;
+                                text: @tr("Швидкодія");
                                 font-size: 12px;
-                                vertical-alignment: center;
-                                color: Palette.foreground.with-alpha(0.75);
-                                }
+                                color: Palette.foreground.with-alpha(0.65);
                             }
-                            if root.record-note != "": Line { }
-                            lines := ScrollView {
-                                vertical-stretch: 1;
-                                content-y <=> root.record-scroll;
-                                VerticalLayout {
-                                    alignment: start;
-                                    padding-top: 6px;
-                                    padding-bottom: 6px;
-                                    for l in root.record-lines: TranscriptLine {
-                                        line: l;
+                            Card {
+                                Row {
+                                    title: @tr("Ядра процесора");
+                                    note: @tr("Більше — швидше, але іншим програмам лишається менше");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.threads-list;
+                                        current-index <=> root.threads;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Розпізнавання");
+                                    note: @tr("Точніше — трохи довше чекати на текст");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.speeds;
+                                        current-index <=> root.speed;
+                                        selected => { root.changed = true; }
                                     }
                                 }
                             }
                         }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 1;
-                        Card {
-                            Row {
-                                title: @tr("Кнопка диктування");
-                                note: @tr("Натисніть, щоб почати, і ще раз, щоб вставити текст. Або тримайте, поки говорите.");
-                                // each press of the same button while listening lights a dot
-                                HorizontalLayout {
-                                    spacing: 5px;
-                                    alignment: center;
-                                    opacity: root.learning ? 1 : 0;
-                                    animate opacity { duration: 200ms; }
-                                    for i in 2: VerticalLayout {
-                                        alignment: center;
-                                        Rectangle {
-                                            width: 22px;
-                                            height: 22px;
-                                            border-radius: 11px;
-                                            border-width: 1.5px;
-                                            border-color: i < root.presses ? Palette.accent-background : i == root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.25);
-                                            background: i < root.presses ? Palette.accent-background : transparent;
-                                            animate background, border-color { duration: 150ms; }
-                                            Text {
-                                                text: i < root.presses ? "✓" : "\{i + 1}";
-                                                font-size: 12px;
-                                                font-weight: 600;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
-                                                color: i < root.presses ? Palette.accent-foreground : i == root.presses ? Palette.foreground : Palette.foreground.with-alpha(0.45);
-                                            }
-                                        }
-                                    }
-                                }
-                                Keycap {
-                                    text: root.learning ? (root.learn-key == "" ? @tr("Натисніть…") : root.learn-key) : root.trigger-label == "" ? @tr("Не обрано") : root.trigger-label;
-                                    listening: root.learning;
-                                    down: root.key-down;
-                                }
-                                Btn {
-                                    text: @tr("Змінити…");
-                                    enabled: !root.learning;
-                                    clicked => { root.learn(); }
-                                }
-                            }
-                            // what to do now while listening, and a way out
-                            Rectangle {
-                                height: root.learning ? 50px : 0;
-                                clip: true;
-                                animate height { duration: 200ms; easing: ease-out; }
-                                HorizontalLayout {
-                                    y: 0;
-                                    height: 44px;
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    spacing: 10px;
-                                    cross-axis-alignment: center;
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: root.learn-text;
-                                        vertical-alignment: center;
-                                        wrap: word-wrap;
-                                        color: Palette.foreground.with-alpha(0.8);
-                                    }
-                                    Btn {
-                                        text: @tr("Скасувати");
-                                        clicked => { root.learn-cancel(); }
-                                    }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Esc скасовує запис");
-                                note: @tr("Нічого не вставляється");
-                                Toggle {
-                                    checked <=> root.esc-cancels;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                        }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 2;
-                        Card {
-                            Row {
-                                title: @tr("Мова диктування");
-                                Choice {
-                                    width: 230px;
-                                    model: root.langs;
-                                    current-index <=> root.lang;
-                                    selected => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Пробіл після тексту");
-                                Toggle {
-                                    checked <=> root.trailing-space;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Довгий текст ділити на абзаци");
-                                Toggle {
-                                    checked <=> root.paragraphs;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Підсилювати тихий голос");
-                                Toggle {
-                                    checked <=> root.auto-gain;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                        }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 3;
-                        Card {
-                            Row {
-                                title: @tr("Мікрофон");
-                                Choice {
-                                    width: 230px;
-                                    model: root.devices;
-                                    current-index <=> root.device;
-                                    selected => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Вмикати мікрофон лише під час запису");
-                                note: @tr("Перше слово може трохи обрізатися");
-                                Toggle {
-                                    checked <=> root.mic-only;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Звук на початку й у кінці запису");
-                                Toggle {
-                                    checked <=> root.beep;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                        }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 4;
-                        Card {
-                            Row {
-                                title: @tr("Показувати індикатор запису");
-                                Toggle {
-                                    checked <=> root.overlay;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: 14px;
-                            Stage {
-                                width: 440px;
-                                screen-w: root.screen-w;
-                                screen-h: root.screen-h;
-                                position: root.position;
-                                margin: root.margin;
-                                side: root.side-margin;
-                                size: root.size;
-                                transparency: root.transparency;
-                                light: root.theme == 1 || (root.theme == 0 && Palette.color-scheme == ColorScheme.light);
-                                enabled: root.overlay;
-                                picked(i) => { root.pick(i); }
-                            }
-                            VerticalLayout {
-                                alignment: start;
-                                spacing: 4px;
-                                opacity: root.overlay ? 1 : 0.45;
-                                Text {
-                                    text: @tr("Тема");
-                                    color: Palette.foreground;
-                                }
-                                Choice {
-                                    enabled: root.overlay;
-                                    model: [@tr("Як у Windows"), @tr("Світла"), @tr("Темна")];
-                                    current-index <=> root.theme;
-                                    selected => { root.changed = true; }
-                                }
-                                Rectangle { height: 8px; }
-                                HorizontalLayout {
-                                    Text {
-                                        text: root.position < 3 ? @tr("Відступ згори") : @tr("Відступ знизу");
-                                        color: Palette.foreground;
-                                    }
-                                    Text {
-                                        horizontal-alignment: right;
-                                        text: @tr("{} пкс", root.margin);
-                                        color: Palette.foreground.with-alpha(0.75);
-                                    }
-                                }
-                                Range {
-                                    enabled: root.overlay;
-                                    minimum: 0;
-                                    maximum: 600;
-                                    value: root.margin;
-                                    changed(v) => {
-                                        root.margin = Math.round(v / 10) * 10;
-                                        root.changed = true;
-                                    }
-                                }
-                                Rectangle { height: 4px; }
-                                HorizontalLayout {
-                                    opacity: Math.mod(root.position, 3) == 1 ? 0.45 : 1;
-                                    animate opacity { duration: 150ms; }
-                                    Text {
-                                        text: @tr("Відступ збоку");
-                                        color: Palette.foreground;
-                                    }
-                                    Text {
-                                        horizontal-alignment: right;
-                                        text: @tr("{} пкс", root.side-margin);
-                                        color: Palette.foreground.with-alpha(0.75);
-                                    }
-                                }
-                                Range {
-                                    enabled: root.overlay && Math.mod(root.position, 3) != 1;
-                                    minimum: 0;
-                                    maximum: 600;
-                                    value: root.side-margin;
-                                    changed(v) => {
-                                        root.side-margin = Math.round(v / 10) * 10;
-                                        root.changed = true;
-                                    }
-                                }
-                            }
-                        }
-                        Card {
-                            Row {
-                                title: @tr("Розмір");
-                                enabled: root.overlay;
-                                Range {
-                                    width: 200px;
-                                    enabled: root.overlay;
-                                    minimum: 70;
-                                    maximum: 160;
-                                    value: root.size;
-                                    changed(v) => {
-                                        root.size = Math.round(v / 10) * 10;
-                                        root.changed = true;
-                                    }
-                                }
-                                Text {
-                                    width: 56px;
-                                    horizontal-alignment: right;
-                                    text: root.size + " %";
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Прозорість фону");
-                                enabled: root.overlay;
-                                Range {
-                                    width: 200px;
-                                    enabled: root.overlay;
-                                    minimum: 0;
-                                    maximum: 100;
-                                    step: 5;
-                                    value: root.transparency;
-                                    changed(v) => {
-                                        root.transparency = Math.round(v / 5) * 5;
-                                        root.changed = true;
-                                    }
-                                }
-                                Text {
-                                    width: 56px;
-                                    horizontal-alignment: right;
-                                    text: root.transparency + " %";
-                                }
-                            }
-                        }
-                    }
-                    Page {
-                        width: parent.width;
-                        height: parent.height;
-                        shown: root.page == 5;
-                        Card {
-                            Row {
-                                title: @tr("Мова програми");
-                                Choice {
-                                    width: 230px;
-                                    // the languages by their own names
-                                    model: [@tr("Як у Windows"), "Українська", "English"];
-                                    current-index <=> root.ui-lang;
-                                    selected => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Запускати разом із Windows");
-                                Toggle {
-                                    checked <=> root.autostart;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Оновлюватися автоматично");
-                                note: @tr("Нова версія встановиться під час наступного запуску");
-                                Toggle {
-                                    checked <=> root.auto-update;
-                                    toggled => { root.changed = true; }
-                                }
-                            }
-                        }
-                        Text {
-                            text: @tr("Швидкодія");
-                            font-size: 12px;
-                            color: Palette.foreground.with-alpha(0.65);
-                        }
-                        Card {
-                            Row {
-                                title: @tr("Ядра процесора");
-                                note: @tr("Більше — швидше, але іншим програмам лишається менше");
-                                Choice {
-                                    width: 230px;
-                                    model: root.threads-list;
-                                    current-index <=> root.threads;
-                                    selected => { root.changed = true; }
-                                }
-                            }
-                            Line { }
-                            Row {
-                                title: @tr("Розпізнавання");
-                                note: @tr("Точніше — трохи довше чекати на текст");
-                                Choice {
-                                    width: 230px;
-                                    model: root.speeds;
-                                    current-index <=> root.speed;
-                                    selected => { root.changed = true; }
-                                }
-                            }
-                        }
-                    }
-            }
-            HorizontalLayout {
-                padding: 12px;
-                padding-right: 16px;
-                spacing: 8px;
-                alignment: end;
-                Text {
-                    text: @tr("Збережено");
-                    vertical-alignment: center;
-                    color: Palette.foreground.with-alpha(0.7);
-                    opacity: root.saved ? 1 : 0;
-                    animate opacity { duration: 250ms; }
                 }
-                Rectangle { width: 4px; }
-                Btn {
-                    text: root.changed ? @tr("Скасувати") : @tr("Закрити");
-                    clicked => { root.cancel(); }
-                }
-                Btn {
-                    text: @tr("Зберегти");
-                    primary: true;
-                    enabled: root.changed && !root.learning;
-                    clicked => { root.save(); }
+                HorizontalLayout {
+                    padding: 12px;
+                    padding-right: 16px;
+                    spacing: 8px;
+                    alignment: end;
+                    Text {
+                        text: @tr("Збережено");
+                        vertical-alignment: center;
+                        color: Palette.foreground.with-alpha(0.7);
+                        opacity: root.saved ? 1 : 0;
+                        animate opacity { duration: 250ms; }
+                    }
+                    Rectangle { width: 4px; }
+                    Btn {
+                        text: root.changed ? @tr("Скасувати") : @tr("Закрити");
+                        clicked => { root.cancel(); }
+                    }
+                    Btn {
+                        text: @tr("Зберегти");
+                        primary: true;
+                        enabled: root.changed && !root.learning;
+                        clicked => { root.save(); }
+                    }
                 }
             }
         }
