@@ -802,10 +802,10 @@ mod tour {
             .enumerate()
             .map(|(i, (key, text))| {
                 let s = 3 + i * 8;
-                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0.into(), color: who(key).1, text: (*text).into(), speaker: (*key).into() }
+                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into() }
             })
             .collect();
-        let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
+        let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1 });
         settings_window::RecordView {
             key: NEWEST.into(),
             title: "Telegram".into(),
@@ -832,7 +832,7 @@ mod tour {
             presses: PRESSES,
             at: Box::new(move |f| {
                 let letters: Vec<char> = name.chars().collect();
-                if f < TYPE_FROM || (f - TYPE_FROM) % TYPE_STEP != 0 {
+                if f < TYPE_FROM || !(f - TYPE_FROM).is_multiple_of(TYPE_STEP) {
                     return;
                 }
                 let i = ((f - TYPE_FROM) / TYPE_STEP) as usize;

@@ -1,5 +1,22 @@
 # What's new in Movo
 
+## 1.2.0 — 2026-12-07
+
+### New
+- Audio and video files can be added to records and turned into text.
+- When you process a record again, you can say how many people speak in it.
+- The first letter of dictated text can be capital, small or automatic: capital at the start of a sentence, small in
+  the middle of one.
+- The end of dictated text can have a period, none, or be automatic: no period when you dictate into the middle of a
+  sentence.
+- The Button section lets you set how short a press starts a recording that runs until the next press, and the
+  shortest recording that gets pasted.
+
+### Fixed
+- Quiet calls in records are now turned into text in full, and noise in long pauses is no longer made louder.
+- Buttons pressed while the Movo window is active can now be learned, and their names are easier to read.
+- At the first start Movo opens the Button section while it waits for your button.
+
 ## 1.1.1 — 2026-12-07
 
 ### New

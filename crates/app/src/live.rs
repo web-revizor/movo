@@ -34,7 +34,7 @@ enum Event {
     Done(Outcome),
     Menu(usize),
     /// Зберегти in the settings window, with the lists its choices point into
-    Save(Form, Lists),
+    Save(Box<Form>, Lists),
     /// the settings window asks to listen for a new button
     LearnStart,
     LearnCancel,
@@ -431,7 +431,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         let hooks = Hooks {
             // the lists travel with this window's hooks: an open window keeps its own
             save: Box::new(move |f| {
-                let _ = a.send(Event::Save(f, lists.clone()));
+                let _ = a.send(Event::Save(Box::new(f), lists.clone()));
             }),
             learn: Box::new(move || {
                 let _ = b.send(Event::LearnStart);
