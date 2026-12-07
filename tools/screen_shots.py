@@ -1,17 +1,18 @@
 """Screenshots for the READMEs taken from the screen, as Windows draws the windows: rounded corners, frame, shadow
 and the pill's glass, all the same on every picture.
 
-python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--out docs/screenshots]
+python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--only settings|pill] [--out docs/screenshots]
 
 Takes the screen for about a minute: covers every monitor with a plain backdrop window, then shows the settings window
 on screen (show.exe --screen, active, at 200,150) state by state and the pill (probe.exe --screen, let into screen
 capture) at recording, processing, success, failure, the call prompt (offer) and a conversation being recorded. Each
 state is cut from the screen with a margin around the window, its corners rounded, and saved as <out>/<lang>/<page>.png
-and <out>/pill/<state>.png. Before each picture the backdrop goes right under the window, and the picture is refused
+and <out>/pill/<lang>/<state>.png (the pill's texts are in that language too). Before each picture the backdrop goes right under the window, and the picture is refused
 (nothing written, exit 1) when another program's window is between them or the margin is not the backdrop: no foreign
 screen content gets into a picture. Run it when nobody is
 working at the PC: the backdrop and the windows take the focus. Sample values only, no real data. By default only the
-settings pages the READMEs show are saved (README_PAGES); --pages all saves every state. Needs Pillow and the built
+settings pages the READMEs show are saved (README_PAGES); --pages all saves every state; --only takes just the settings
+window or just the pill. Needs Pillow and the built
 examples (cargo build --release -p pill -p settings-window --examples). Everything it starts is closed at the end, also
 on failure.
 """
@@ -239,6 +240,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--lang", default="both", choices=["uk", "en", "both"])
     p.add_argument("--pages", default=",".join(README_PAGES), help="comma-separated settings states to save, or 'all'")
+    p.add_argument("--only", choices=["settings", "pill"], help="take only the settings window or only the pill")
     p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     a = p.parse_args()
     # in the order show.rs --screen goes through them (screen_states there)
@@ -248,7 +250,7 @@ def main():
     tmp = Path(tempfile.mkdtemp(prefix="movo-screen-shots-"))
     bd = Backdrop()
     try:
-        for lang in langs:
+        for lang in langs if a.only != "pill" else []:
             d = tmp / lang
             d.mkdir()
             suffix = "-en" if lang == "en" else ""
@@ -261,16 +263,18 @@ def main():
 
             cmd = [str(EXAMPLES / "show.exe"), "--screen", str(d)] + (["--lang", "en"] if lang == "en" else [])
             drive(bd, cmd, d, [s + suffix for s in states], take_page)
-        d = tmp / "pill"
-        d.mkdir()
+        for lang in langs if a.only != "settings" else []:
+            d = tmp / f"pill-{lang}"
+            d.mkdir()
 
-        def take_pill(_pid, s):
-            h = u.FindWindowW(None, "movo-offer" if s == "offer" else "tinyasr-pill")
-            if h:
-                bd.under(h)
-                card(h, a.out / "pill" / f"{s}.png", bd.hwnd)
+            def take_pill(_pid, s, lang=lang):
+                h = u.FindWindowW(None, "movo-offer" if s == "offer" else "tinyasr-pill")
+                if h:
+                    bd.under(h)
+                    card(h, a.out / "pill" / lang / f"{s}.png", bd.hwnd)
 
-        drive(bd, [str(EXAMPLES / "probe.exe"), "--screen", str(d)], d, list(PILL_STATES), take_pill)
+            cmd = [str(EXAMPLES / "probe.exe"), "--screen", str(d)] + (["--lang", "en"] if lang == "en" else [])
+            drive(bd, cmd, d, list(PILL_STATES), take_pill)
     finally:
         bd.close()
         shutil.rmtree(tmp, ignore_errors=True)

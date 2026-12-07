@@ -71,8 +71,8 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Record a conversation, Change button, Quit.
 4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to rename them in that record.
 
-![A call starts: record it?](docs/screenshots/pill/offer.png)
-![Recording a conversation: your side and theirs](docs/screenshots/pill/conversation.png)
+![A call starts: record it?](docs/screenshots/pill/en/offer.png)
+![Recording a conversation: your side and theirs](docs/screenshots/pill/en/conversation.png)
 
 ![Recordings: the list of recorded conversations](docs/screenshots/en/records.png)
 
@@ -97,10 +97,10 @@ Open the tray menu, **Settings**.
 
 The indicator in each state: recording, recognizing, pasted, nothing heard.
 
-![Recording](docs/screenshots/pill/recording.png)
-![Recognizing](docs/screenshots/pill/processing.png)
-![Pasted](docs/screenshots/pill/success.png)
-![Nothing heard](docs/screenshots/pill/failure.png)
+![Recording](docs/screenshots/pill/en/recording.png)
+![Recognizing](docs/screenshots/pill/en/processing.png)
+![Pasted](docs/screenshots/pill/en/success.png)
+![Nothing heard](docs/screenshots/pill/en/failure.png)
 
 Settings live in `movo.json`: for the installed copy in `%AppData%\Movo` (kept through updates, a reinstall and uninstalling), for the portable zip next to the program. The window writes it; you may edit it by hand too.
 

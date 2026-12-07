@@ -153,6 +153,7 @@ fn placed_as(h: HWND, screen: (RECT, f32), look: &pill::Look) -> (bool, String) 
 }
 
 const SAMPLE: &str = "Нову версію вже встановлено, налаштування збережено, а зауваження з минулої зустрічі виправлено. Завтра покажу результат команді";
+const SAMPLE_EN: &str = "The new version is already installed, the settings are saved and the notes from the last meeting are fixed. Tomorrow I will show the team";
 
 /// The pill's states one by one for screenshots, let into screen capture.
 fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::PathBuf) {
@@ -160,8 +161,10 @@ fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::Path
     // takes them at once; then the call prompt and a conversation being recorded
     const STATES: [(&str, u32); 6] =
         [("recording", 25), ("processing", 6), ("success", 1), ("failure", 2), ("offer", 8), ("conversation", 25)];
-    let words: Vec<&str> = SAMPLE.split(' ').collect();
-    let (me, them): (Vec<&str>, Vec<&str>) = (ME.split(' ').collect(), THEM.split(' ').collect());
+    let en = texts::current() == texts::Lang::En;
+    let (sample, me, them) = if en { (SAMPLE_EN, ME_EN, THEM_EN) } else { (SAMPLE, ME, THEM) };
+    let words: Vec<&str> = sample.split(' ').collect();
+    let (me, them): (Vec<&str>, Vec<&str>) = (me.split(' ').collect(), them.split(' ').collect());
     let at = Rc::new(Cell::new((0usize, 0u32)));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
@@ -184,7 +187,7 @@ fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::Path
                 "recording" => p.recording(),
                 "processing" => p.processing(),
                 "success" => p.success(),
-                "failure" => p.failure("Нічого не почуто"),
+                "failure" => p.failure(texts::tr("Нічого не почуто")),
                 "offer" => p.offer("Telegram"),
                 _ => p.offer_end(),
             }
