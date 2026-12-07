@@ -53,9 +53,29 @@ pub struct Lists {
     pub threads: Vec<usize>,
     /// `beam` values: faster, usual, more accurate
     pub beams: Vec<usize>,
+    /// `click_seconds` values, ms
+    pub clicks: Vec<usize>,
+    /// `min_seconds` values, ms
+    pub shortest: Vec<usize>,
 }
 
 const BEAMS: [usize; 3] = [4, 6, 8];
+const CLICKS_MS: [usize; 4] = [200, 300, 500, 800];
+const SHORTEST_MS: [usize; 4] = [100, 300, 500, 1000];
+
+/// `ms` as seconds in the window's language: «0,3 с», «0.3 s».
+fn secs(ms: usize) -> String {
+    let n = if ms % 100 == 0 { format!("{:.1}", ms as f64 / 1000.0) } else { format!("{:.2}", ms as f64 / 1000.0) };
+    let n = if texts::current() == texts::Lang::Uk { n.replace('.', ",") } else { n };
+    trf("{} с", &[&n])
+}
+
+/// `values` (ms) with `current` among them, labelled in seconds.
+fn ms_choices(values: &[usize], current: f64) -> (Vec<usize>, Vec<String>, usize) {
+    let (values, _, i) = with_current(values.to_vec(), vec![String::new(); values.len()], (current * 1000.0).round() as usize);
+    let labels = values.iter().map(|v| secs(*v)).collect();
+    (values, labels, i)
+}
 
 /// The choices with `current` among them: added at the end, labelled by its number, when the file holds another value.
 fn with_current(mut values: Vec<usize>, mut labels: Vec<String>, current: usize) -> (Vec<usize>, Vec<String>, usize) {
@@ -92,7 +112,13 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         s.threads,
     );
     let (beams, speeds, speed) = with_current(BEAMS.to_vec(), vec![tr("Швидше").into(), tr("Звичайно").into(), tr("Точніше").into()], s.beam);
+    let (clicks, click_list, click) = ms_choices(&CLICKS_MS, s.click_seconds);
+    let (shortest, shortest_list, shortest_i) = ms_choices(&SHORTEST_MS, s.min_seconds);
     let f = Form {
+        click_list,
+        click,
+        shortest_list,
+        shortest: shortest_i,
         threads_list,
         threads: thread,
         speeds,
@@ -129,7 +155,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_delete_on_uninstall: s.records_delete_on_uninstall,
         auto_update: s.auto_update,
     };
-    (f, Lists { langs, devices: devs, threads, beams })
+    (f, Lists { langs, devices: devs, threads, beams, clicks, shortest })
 }
 
 /// `s` changed to what the form holds (the start-with-Windows choice is not a setting: the caller applies it).
@@ -181,6 +207,12 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     }
     if let Some(b) = lists.beams.get(f.speed) {
         s.beam = *b;
+    }
+    if let Some(c) = lists.clicks.get(f.click) {
+        s.click_seconds = *c as f64 / 1000.0;
+    }
+    if let Some(m) = lists.shortest.get(f.shortest) {
+        s.min_seconds = *m as f64 / 1000.0;
     }
 }
 
@@ -310,6 +342,25 @@ mod tests {
         let mut back = odd.clone();
         apply(&f, &lists, &mut back);
         assert_eq!((back.threads, back.beam), (cores + 8, 12));
+    }
+
+    #[test]
+    fn press_timings_reach_the_settings_and_odd_values_stay() {
+        texts::set(texts::Lang::Uk);
+        let s = settings(|_| {});
+        let (mut f, lists) = form(&s, &model(), &[], false);
+        assert_eq!((f.click_list[f.click].as_str(), f.shortest_list[f.shortest].as_str()), ("0,3 с", "0,3 с"), "the defaults");
+        (f.click, f.shortest) = (2, 3);
+        let mut back = s.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!((back.click_seconds, back.min_seconds), (0.5, 1.0));
+        // a value set in the file is offered as it is and kept on save
+        let odd = settings(|s| s.click_seconds = 0.35);
+        let (f, lists) = form(&odd, &model(), &[], false);
+        assert_eq!(f.click_list[f.click], "0,35 с", "its own label, not the same as 0,3 с");
+        let mut back = odd.clone();
+        apply(&f, &lists, &mut back);
+        assert_eq!(back.click_seconds, 0.35);
     }
 
     #[test]

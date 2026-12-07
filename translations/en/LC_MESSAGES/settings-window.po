@@ -292,3 +292,15 @@ msgstr "Auto"
 
 msgid "Обробити"
 msgstr "Process"
+
+msgid "Коротке натискання"
+msgstr "Short press"
+
+msgid "Коротше — запис іде до наступного натискання, довше — поки тримаєте"
+msgstr "Shorter: recording runs until the next press. Longer: while you hold it"
+
+msgid "Найкоротший запис"
+msgstr "Shortest recording"
+
+msgid "Коротші нічого не вставляють: випадкове натискання не друкує текст"
+msgstr "Shorter ones paste nothing, so an accidental press types no text"

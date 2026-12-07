@@ -72,10 +72,16 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
 fn sample() -> Form {
     let cap = |s: &str| s.chars().take(1).flat_map(char::to_uppercase).chain(s.chars().skip(1)).collect::<String>();
     let (uk, en) = (texts::tr("українська"), texts::tr("англійська"));
+    // seconds as the program labels them: «0,3 с», «0.3 s»
+    let secs = |n: &str| texts::trf("{} с", &[&if texts::current() == texts::Lang::Uk { n.replace('.', ",") } else { n.into() }]);
     Form {
         trigger: "mouse:x2".into(),
         trigger_label: texts::tr("Бокова кнопка миші X2 (Вперед)").into(),
         esc_cancels: true,
+        click_list: ["0.2", "0.3", "0.5", "0.8"].map(secs).to_vec(),
+        click: 1,
+        shortest_list: ["0.1", "0.3", "0.5", "1.0"].map(secs).to_vec(),
+        shortest: 1,
         langs: vec![cap(uk), cap(en), cap(&texts::trf("{} й {}", &[&uk, &en]))],
         lang: 0,
         trailing_space: true,
@@ -375,6 +381,8 @@ fn main() {
                 ok(w(|ui| ui.get_trigger_label() == "Миша X1" && ui.get_changed() && !ui.get_learning()) == Some(true), "the new button shows, Зберегти is on");
                 w(|ui| {
                     ui.set_beep(true);
+                    ui.set_click(2);
+                    ui.set_shortest(0);
                     ui.set_page(4);
                     // the top left spot, then both distances
                     ui.invoke_pick(0);
@@ -390,7 +398,7 @@ fn main() {
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
                 ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.auto_update), "the records settings come back as given");
-                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0), "with the new button and the changed values");
+                ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
                 ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");

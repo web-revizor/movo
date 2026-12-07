@@ -20,6 +20,12 @@ pub struct Form {
     pub trigger: String,
     pub trigger_label: String,
     pub esc_cancels: bool,
+    /// press lengths up to which a press is a click (start, then stop with the next one), as labels
+    pub click_list: Vec<String>,
+    pub click: usize,
+    /// shortest recordings that are kept, as labels
+    pub shortest_list: Vec<String>,
+    pub shortest: usize,
     pub langs: Vec<String>,
     pub lang: usize,
     pub trailing_space: bool,
@@ -384,10 +390,14 @@ pub fn language_changed(f: Form) {
         o.ui.set_devices(strings(&f.devices));
         o.ui.set_threads_list(strings(&f.threads_list));
         o.ui.set_speeds(strings(&f.speeds));
+        o.ui.set_click_list(strings(&f.click_list));
+        o.ui.set_shortest_list(strings(&f.shortest_list));
         o.form.langs = f.langs;
         o.form.devices = f.devices;
         o.form.threads_list = f.threads_list;
         o.form.speeds = f.speeds;
+        o.form.click_list = f.click_list;
+        o.form.shortest_list = f.shortest_list;
     });
 }
 
@@ -708,6 +718,10 @@ fn strings(v: &[String]) -> ModelRc<SharedString> {
 fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_trigger_label(f.trigger_label.as_str().into());
     ui.set_esc_cancels(f.esc_cancels);
+    ui.set_click_list(strings(&f.click_list));
+    ui.set_click(f.click as i32);
+    ui.set_shortest_list(strings(&f.shortest_list));
+    ui.set_shortest(f.shortest as i32);
     ui.set_langs(strings(&f.langs));
     ui.set_lang(f.lang as i32);
     ui.set_trailing_space(f.trailing_space);
@@ -749,6 +763,10 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         trigger: f.trigger.clone(),
         trigger_label: ui.get_trigger_label().into(),
         esc_cancels: ui.get_esc_cancels(),
+        click_list: f.click_list.clone(),
+        click: ui.get_click().max(0) as usize,
+        shortest_list: f.shortest_list.clone(),
+        shortest: ui.get_shortest().max(0) as usize,
         langs: f.langs.clone(),
         lang: ui.get_lang().max(0) as usize,
         trailing_space: ui.get_trailing_space(),

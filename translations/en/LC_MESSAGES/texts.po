@@ -423,3 +423,6 @@ msgstr "The file this record was imported from is no longer there"
 
 msgid "Не вдалося імпортувати «{}»: {}"
 msgstr "Could not import “{}”: {}"
+
+msgid "{} с"
+msgstr "{} s"

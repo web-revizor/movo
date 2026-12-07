@@ -712,6 +712,10 @@ export component SettingsWindow inherits Window {
     in property <[string]> threads-list;
     in-out property <int> threads;
     in property <[string]> speeds;
+    in property <[string]> click-list;
+    in-out property <int> click;
+    in property <[string]> shortest-list;
+    in-out property <int> shortest;
     in-out property <int> speed;
     in-out property <bool> auto-update;
     // the work area of the screen the pill shows on, logical pixels
@@ -1297,6 +1301,28 @@ export component SettingsWindow inherits Window {
                                     Toggle {
                                         checked <=> root.esc-cancels;
                                         toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Коротке натискання");
+                                    note: @tr("Коротше — запис іде до наступного натискання, довше — поки тримаєте");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.click-list;
+                                        current-index <=> root.click;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Найкоротший запис");
+                                    note: @tr("Коротші нічого не вставляють: випадкове натискання не друкує текст");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.shortest-list;
+                                        current-index <=> root.shortest;
+                                        selected => { root.changed = true; }
                                     }
                                 }
                             }
