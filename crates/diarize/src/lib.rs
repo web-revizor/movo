@@ -48,7 +48,7 @@ fn dll_dir(exe: &std::path::Path, has_dlls: impl Fn(&std::path::Path) -> bool) -
 }
 
 /// The DLLs sherpa-onnx needs, loaded once by full path from the program's folder.
-fn load_dlls() -> Result<(), String> {
+pub fn load_dlls() -> Result<(), String> {
     use std::sync::OnceLock;
     static DONE: OnceLock<Result<(), String>> = OnceLock::new();
     DONE.get_or_init(|| {
