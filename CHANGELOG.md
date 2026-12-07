@@ -1,5 +1,14 @@
 # What's new in Movo
 
+## 1.1.1 — 2026-12-07
+
+### New
+- The list of records has Process again and Delete buttons.
+- The buttons on a record's page are smaller. Copy and Process again are now in the ⋯ menu.
+
+### Fixed
+- The settings window's content is no longer cut off on the right.
+
 ## 1.1.0 — 2026-12-07
 
 ### New
