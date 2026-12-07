@@ -366,3 +366,6 @@ msgstr "Could not process again"
 
 msgid "Обробку зупинено; показано чернетку."
 msgstr "Processing stopped; the draft is shown."
+
+msgid "Що нового: {}"
+msgstr "What's new: {}"

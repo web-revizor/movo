@@ -1,0 +1,170 @@
+// The «Що нового» window: what a downloaded version brings (before, with Оновити й перезапустити / Пізніше) or what
+// changed since the version seen last (after, with Гаразд). The program fills it (crates/settings-window/src/whatsnew.rs).
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Btn } from "controls.slint";
+
+export struct WhatsNewVersion {
+    name: string,
+    date: string,
+    new: [string],
+    fixed: [string],
+}
+
+component Bullet inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 8px;
+    Text { text: "•"; color: Palette.foreground.with-alpha(0.55); vertical-alignment: top; }
+    Text { text: root.text; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
+}
+
+component Group inherits Text {
+    color: Palette.accent-background;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+// a version: its name and date, then its items; an older one opens and closes under a click on its name
+component VersionBlock inherits VerticalLayout {
+    in property <WhatsNewVersion> v;
+    in property <bool> collapsible;
+    in-out property <bool> open: true;
+    spacing: 6px;
+    Rectangle {
+        height: 28px;
+        HorizontalLayout {
+            spacing: 8px;
+            if root.collapsible: Path {
+                width: 12px;
+                height: 12px;
+                y: (28px - 12px) / 2;
+                viewbox-width: 12;
+                viewbox-height: 12;
+                commands: root.open ? "M 2 4 L 6 8 L 10 4" : "M 4 2 L 8 6 L 4 10";
+                stroke: Palette.foreground.with-alpha(0.7);
+                stroke-width: 1.4px;
+                fill: transparent;
+            }
+            Text { text: root.v.name; font-size: 15px; font-weight: 600; color: Palette.foreground; vertical-alignment: center; }
+            if root.v.date != "": Text { text: root.v.date; color: Palette.foreground.with-alpha(0.6); vertical-alignment: center; }
+            Rectangle {}
+        }
+        if root.collapsible: TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open = !root.open; }
+        }
+    }
+    Rectangle {
+        clip: true;
+        height: root.open ? body.preferred-height : 0px;
+        animate height { duration: 200ms; easing: ease-out; }
+        body := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            spacing: 6px;
+            padding-left: root.collapsible ? 20px : 0px;
+            padding-bottom: 4px;
+            if root.v.new.length > 0: Group { text: @tr("Нове"); }
+            for t in root.v.new: Bullet { text: t; }
+            if root.v.fixed.length > 0: Group { text: @tr("Виправлено"); }
+            for t in root.v.fixed: Bullet { text: t; }
+        }
+    }
+}
+
+export component WhatsNewWindow inherits Window {
+    title: "Movo";
+    icon: @image-url("icon.png");
+    preferred-width: 480px;
+    preferred-height: 540px;
+    min-width: 400px;
+    min-height: 360px;
+    background: Palette.background;
+    // before an update (its buttons) or after one
+    in property <bool> before;
+    // the version it is about, and the one it counts from (shown when several versions are listed)
+    in property <string> version;
+    in property <string> from;
+    // newest first
+    in property <[WhatsNewVersion]> versions;
+    // a conversation record runs: no update now
+    in property <bool> busy;
+    callback update();
+    callback dismiss();
+    property <bool> several: root.versions.length > 1 && root.from != "";
+    VerticalLayout {
+        VerticalLayout {
+            vertical-stretch: 0;
+            padding: 20px;
+            padding-bottom: 12px;
+            spacing: 4px;
+            Text {
+                text: root.before ? @tr("Є нова версія Movo") : @tr("Movo оновлено до {}", root.version);
+                font-size: 20px;
+                font-weight: 600;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.before
+                    ? (root.versions.length == 0 ? @tr("Версія {}.", root.version)
+                        : root.several ? @tr("Версія {}. Що зміниться після версії {}, яка у вас зараз:", root.version, root.from)
+                        : @tr("Версія {}. Що зміниться:", root.version))
+                    : (root.several ? @tr("Що змінилося після версії {}:", root.from) : @tr("Що змінилося:"));
+                color: Palette.foreground.with-alpha(0.7);
+                wrap: word-wrap;
+            }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-bottom: 12px;
+                spacing: 10px;
+                for v[i] in root.versions: VersionBlock {
+                    v: v;
+                    collapsible: root.versions.length > 1;
+                    open: i == 0;
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+        VerticalLayout {
+            vertical-stretch: 0;
+            padding: 16px;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                if root.before: Btn {
+                    text: @tr("Пізніше");
+                    clicked => { root.dismiss(); }
+                }
+                Btn {
+                    text: !root.before ? @tr("Гаразд") : root.busy ? @tr("Оновити після запису") : @tr("Оновити й перезапустити");
+                    primary: true;
+                    enabled: !root.before || !root.busy;
+                    clicked => {
+                        if root.before {
+                            root.update();
+                        } else {
+                            root.dismiss();
+                        }
+                    }
+                }
+            }
+            if root.before: Text {
+                text: root.busy ? @tr("Іде запис розмови: оновлення можна буде запустити, коли він завершиться.")
+                    : @tr("Якщо відкласти, Movo оновиться під час наступного запуску.");
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.6);
+                horizontal-alignment: right;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

@@ -220,3 +220,48 @@ msgstr "Process again"
 
 msgid "Налаштування"
 msgstr "Settings"
+
+msgid "Нове"
+msgstr "New"
+
+msgid "Виправлено"
+msgstr "Fixed"
+
+msgid "Є нова версія Movo"
+msgstr "A new version of Movo is available"
+
+msgid "Movo оновлено до {}"
+msgstr "Movo has been updated to {}"
+
+msgid "Версія {}."
+msgstr "Version {}."
+
+msgid "Версія {}. Що зміниться після версії {}, яка у вас зараз:"
+msgstr "Version {}. What changes since version {}, the one you have now:"
+
+msgid "Версія {}. Що зміниться:"
+msgstr "Version {}. What changes:"
+
+msgid "Що змінилося після версії {}:"
+msgstr "What has changed since version {}:"
+
+msgid "Що змінилося:"
+msgstr "What has changed:"
+
+msgid "Пізніше"
+msgstr "Later"
+
+msgid "Гаразд"
+msgstr "OK"
+
+msgid "Оновити після запису"
+msgstr "Update after the recording"
+
+msgid "Оновити й перезапустити"
+msgstr "Update and restart"
+
+msgid "Іде запис розмови: оновлення можна буде запустити, коли він завершиться."
+msgstr "A conversation is being recorded: you can update once it ends."
+
+msgid "Якщо відкласти, Movo оновиться під час наступного запуску."
+msgstr "If you put it off, Movo will update the next time it starts."

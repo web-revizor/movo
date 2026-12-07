@@ -10,6 +10,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 slint::include_modules!();
 
+pub mod whatsnew;
+
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
 /// right, 3 bottom left, 4 bottom centre, 5 bottom right; `theme`: 0 as Windows, 1 light, 2 dark.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -299,6 +299,7 @@ fn main() {
         slint::run_event_loop_until_quit().unwrap();
         return;
     };
+    let whatsnew = whatsnew_check::Check::new(dir.clone(), suffix);
     let shot = move |name: &str| {
         if let Some((w, h, px)) = settings_window::snapshot() {
             let mut b = w.to_le_bytes().to_vec();
@@ -558,7 +559,8 @@ fn main() {
                 ok(settings_window::is_open(), "Esc on the list itself does nothing");
                 settings_window::close();
             }
-            34 => {
+            34..=40 => whatsnew.step(i - 34, &ok),
+            41 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -692,5 +694,93 @@ mod tour {
             }
         });
         slint::run_event_loop_until_quit().unwrap();
+    }
+}
+
+/// The «Що нового» window: both modes, the busy state, its buttons.
+mod whatsnew_check {
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    use settings_window::whatsnew::{self, Hooks, Notes, WhatsNew};
+    use slint::{ComponentHandle, Model};
+
+    pub struct Check {
+        dir: PathBuf,
+        suffix: &'static str,
+        busy: Rc<Cell<bool>>,
+        updates: Rc<RefCell<u32>>,
+    }
+
+    fn notes(n: usize) -> Vec<Notes> {
+        let all = [
+            Notes { name: "1.2.0".into(), date: "7 грудня 2026".into(), new: vec!["Обробку запису можна зупинити й запустити знову.".into(), "Точніше розпізнавання за замовчуванням.".into()], fixed: vec!["Запис, що не обробився, можна обробити ще раз.".into()] },
+            Notes { name: "1.1.0".into(), date: "1 грудня 2026".into(), new: vec!["Імена співрозмовників можна змінити.".into()], fixed: vec![] },
+            Notes { name: "1.0.1".into(), date: "24 листопада 2026".into(), new: vec![], fixed: vec!["Програма запускається з вимкненим мікрофоном.".into()] },
+        ];
+        all.into_iter().take(n).collect()
+    }
+
+    impl Check {
+        pub fn new(dir: PathBuf, suffix: &'static str) -> Self {
+            Check { dir, suffix, busy: Rc::default(), updates: Rc::default() }
+        }
+
+        fn hooks(&self) -> Hooks {
+            let (busy, updates) = (self.busy.clone(), self.updates.clone());
+            Hooks { busy: Box::new(move || busy.get()), update: Box::new(move || *updates.borrow_mut() += 1) }
+        }
+
+        fn shot(&self, name: &str) {
+            if let Some((w, h, px)) = whatsnew::snapshot() {
+                let mut b = w.to_le_bytes().to_vec();
+                b.extend(h.to_le_bytes());
+                b.extend(px);
+                let _ = std::fs::write(self.dir.join(format!("{name}{}.rgba", self.suffix)), b);
+            }
+        }
+
+        pub fn step(&self, i: i32, ok: &dyn Fn(bool, &str)) {
+            use whatsnew::with_window as w;
+            match i {
+                0 => {
+                    let before = WhatsNew { before: true, version: "1.2.0".into(), from: "1.0.0".into(), notes: notes(3) };
+                    whatsnew::open(before, self.hooks(), true).unwrap();
+                }
+                1 => {
+                    self.shot("whatsnew-before");
+                    ok(whatsnew::is_open() && w(|ui| ui.get_before() && ui.get_versions().row_count() == 3 && !ui.get_busy()) == Some(true), "Що нового before an update lists the versions");
+                    ok(w(|ui| ui.get_versions().row_data(0).is_some_and(|v| v.new.row_count() == 2 && v.fixed.row_count() == 1)) == Some(true), "with their groups");
+                    w(|ui| ui.invoke_update());
+                    ok(*self.updates.borrow() == 1, "Оновити й перезапустити asks the program once");
+                    self.busy.set(true);
+                }
+                3 => {
+                    ok(w(|ui| ui.get_busy()) == Some(true), "while a record runs the update waits");
+                    self.shot("whatsnew-busy");
+                    let after = WhatsNew { before: false, version: "1.2.0".into(), from: String::new(), notes: notes(1) };
+                    whatsnew::open(after, self.hooks(), false).unwrap();
+                }
+                4 => {
+                    self.shot("whatsnew-after");
+                    ok(w(|ui| !ui.get_before() && !ui.get_busy() && ui.get_versions().row_count() == 1) == Some(true), "opened again it shows the new content: after the update");
+                    w(|ui| ui.invoke_dismiss());
+                }
+                5 => {
+                    ok(!whatsnew::is_open(), "Гаразд closes it");
+                    self.busy.set(false);
+                    let empty = WhatsNew { before: true, version: "1.3.0".into(), from: "1.2.0".into(), notes: vec![] };
+                    whatsnew::open(empty, self.hooks(), false).unwrap();
+                }
+                6 => {
+                    self.shot("whatsnew-empty");
+                    ok(w(|ui| ui.get_versions().row_count() == 0 && ui.window().is_visible()) == Some(true), "an update without notes still opens");
+                    whatsnew::close();
+                    ok(!whatsnew::is_open(), "closed");
+                }
+                _ => {}
+            }
+        }
     }
 }
