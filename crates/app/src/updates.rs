@@ -229,7 +229,10 @@ mod tests {
         let day = Duration::from_secs(10);
         let (_flag, kick, looks, got) = run(false, None, day, day);
         kick.send(Kick::Now).unwrap();
-        std::thread::sleep(100 * MS);
+        let t0 = std::time::Instant::now();
+        while looks.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(5 * MS);
+        }
         assert_eq!(looks.load(Ordering::SeqCst), 1, "looked once when asked, the setting off");
         kick.send(Kick::On).unwrap();
         std::thread::sleep(100 * MS);
