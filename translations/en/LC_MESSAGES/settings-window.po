@@ -308,11 +308,11 @@ msgstr "Shorter ones paste nothing, so an accidental press types no text"
 msgid "Перша літера"
 msgstr "First letter"
 
-msgid "Маленька — якщо часто диктуєте в середину речення"
-msgstr "Small if you often dictate into the middle of a sentence"
+msgid "Автоматично — велика на початку речення, маленька в середині"
+msgstr "Automatic: capital at the start of a sentence, small in the middle of one"
 
 msgid "Кінець тексту"
 msgstr "End of the text"
 
-msgid "Після швидкої зупинки текст може закінчуватися трикрапкою"
-msgstr "When you stop right after speaking, the text may end with an ellipsis"
+msgid "Автоматично — крапка в кінці речення, без неї посеред речення"
+msgstr "Automatic: a period at the end of a sentence, none in the middle of one"

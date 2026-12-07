@@ -150,6 +150,10 @@ impl Parts for Live {
         self.tray.set(Icon::Idle, &tip(&self.s));
     }
 
+    fn around(&mut self) -> Option<input::caret::Around> {
+        input::caret::read()
+    }
+
     fn paste(&mut self, text: &str) -> Result<input::paste::Pasted, String> {
         input::paste::paste(text)
     }

@@ -1348,7 +1348,7 @@ export component SettingsWindow inherits Window {
                                 Line { }
                                 Row {
                                     title: @tr("Перша літера");
-                                    note: @tr("Маленька — якщо часто диктуєте в середину речення");
+                                    note: @tr("Автоматично — велика на початку речення, маленька в середині");
                                     Choice {
                                         width: 230px;
                                         model: root.text-starts;
@@ -1359,7 +1359,7 @@ export component SettingsWindow inherits Window {
                                 Line { }
                                 Row {
                                     title: @tr("Кінець тексту");
-                                    note: @tr("Після швидкої зупинки текст може закінчуватися трикрапкою");
+                                    note: @tr("Автоматично — крапка в кінці речення, без неї посеред речення");
                                     Choice {
                                         width: 230px;
                                         model: root.text-ends;

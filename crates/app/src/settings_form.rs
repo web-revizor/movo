@@ -66,7 +66,7 @@ const SHORTEST_MS: [usize; 4] = [100, 300, 500, 1000];
 
 /// `ms` as seconds in the window's language: «0,3 с», «0.3 s».
 fn secs(ms: usize) -> String {
-    let n = if ms % 100 == 0 { format!("{:.1}", ms as f64 / 1000.0) } else { format!("{:.2}", ms as f64 / 1000.0) };
+    let n = if ms.is_multiple_of(100) { format!("{:.1}", ms as f64 / 1000.0) } else { format!("{:.2}", ms as f64 / 1000.0) };
     let n = if texts::current() == texts::Lang::Uk { n.replace('.', ",") } else { n };
     trf("{} с", &[&n])
 }
@@ -130,9 +130,9 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         langs: langs.iter().map(|l| langs_label(l)).collect(),
         lang,
         trailing_space: s.trailing_space,
-        text_starts: vec![tr("Як розпізнано").into(), tr("Велика").into(), tr("Маленька").into()],
+        text_starts: vec![tr("Як розпізнано").into(), tr("Автоматично").into(), tr("Велика").into(), tr("Маленька").into()],
         text_start: TEXT_STARTS.iter().position(|v| *v == s.text_start).unwrap_or(0),
-        text_ends: vec![tr("Як розпізнано").into(), tr("Крапка").into(), tr("Без крапки").into()],
+        text_ends: vec![tr("Як розпізнано").into(), tr("Автоматично").into(), tr("Крапка").into(), tr("Без крапки").into()],
         text_end: TEXT_ENDS.iter().position(|v| *v == s.text_end).unwrap_or(0),
         paragraphs: s.paragraphs,
         auto_gain: s.auto_gain,
@@ -380,10 +380,12 @@ mod tests {
         let (mut f, lists) = form(&s, &model(), &[], false);
         assert_eq!((f.text_start, f.text_end), (0, 0), "as recognized by default");
         assert_eq!((f.text_starts.len(), f.text_ends.len()), (TEXT_STARTS.len(), TEXT_ENDS.len()));
-        (f.text_start, f.text_end) = (2, 1);
-        let mut back = s.clone();
-        apply(&f, &lists, &mut back);
-        assert_eq!((back.text_start.as_str(), back.text_end.as_str()), ("small", "period"));
+        for (start, end, want) in [(3, 2, ("small", "period")), (1, 1, ("auto", "auto")), (0, 3, ("as-heard", "none"))] {
+            (f.text_start, f.text_end) = (start, end);
+            let mut back = s.clone();
+            apply(&f, &lists, &mut back);
+            assert_eq!((back.text_start.as_str(), back.text_end.as_str()), want);
+        }
     }
 
     #[test]

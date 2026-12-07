@@ -1,6 +1,7 @@
 //! What happens on the trigger's presses and when the text is ready: one recording at a time, in order. The side
 //! effects (microphone, recognition, paste, what the user sees) go through `Parts`, so the rules are checked with fakes.
 
+use input::caret::Around;
 use input::paste::Pasted;
 use input::{Action, Input, Step};
 use texts::{tr, trf};
@@ -33,6 +34,8 @@ pub trait Parts {
     fn start(&mut self) -> Result<(), String>;
     /// Ends the recording; `cancel`: its text is not wanted (recognition stops early, nothing is pasted).
     fn stop(&mut self, cancel: bool);
+    /// The text around the caret where the text will go (read only for the «Auto» start or end).
+    fn around(&mut self) -> Option<Around>;
     fn paste(&mut self, text: &str) -> Result<Pasted, String>;
     fn show(&mut self, s: Show);
 }
@@ -149,8 +152,14 @@ impl<P: Parts> Controller<P> {
                         if spoken < self.rules.min_seconds || t.is_empty() {
                             Show::Failure(nothing_heard())
                         } else {
-                            let t = self.rules.text_end.apply(&self.rules.text_start.apply(t));
-                            let text = if self.rules.trailing_space { format!("{t} ") } else { t };
+                            let r = &self.rules;
+                            let auto = r.text_start == TextStart::Auto || r.text_end == TextEnd::Auto;
+                            let around = if auto { self.parts.around() } else { None };
+                            let around = around.as_ref();
+                            let t = r.text_end.resolve(around).apply(&r.text_start.resolve(around).apply(t));
+                            // a space already follows the caret: a second one would double it
+                            let spaced = around.is_some_and(|a| a.after.starts_with(char::is_whitespace));
+                            let text = if r.trailing_space && !spaced { format!("{t} ") } else { t };
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
                                 Ok(Pasted::OnClipboard) => Show::Failure(on_clipboard()),
@@ -183,11 +192,12 @@ mod tests {
         log: Vec<String>,
         start_fails: bool,
         pasted: Pasted,
+        around: Option<Around>,
     }
 
     impl Default for Fake {
         fn default() -> Fake {
-            Fake { log: vec![], start_fails: false, pasted: Pasted::Done }
+            Fake { log: vec![], start_fails: false, pasted: Pasted::Done, around: None }
         }
     }
 
@@ -201,6 +211,10 @@ mod tests {
         }
         fn stop(&mut self, cancel: bool) {
             self.log.push(if cancel { "stop cancel" } else { "stop" }.into());
+        }
+        fn around(&mut self) -> Option<Around> {
+            self.log.push("around".into());
+            self.around.clone()
         }
         fn paste(&mut self, text: &str) -> Result<Pasted, String> {
             self.log.push(format!("paste {text:?}"));
@@ -236,6 +250,32 @@ mod tests {
         c.input(Input::Release, 2.0);
         c.done(Outcome::Text(" Переносимо на четвер... ".into()));
         assert!(c.parts.log.contains(&"paste \"переносимо на четвер. \"".to_string()), "{:?}", c.parts.log);
+    }
+
+    #[test]
+    fn auto_shapes_the_text_by_what_is_around_the_caret() {
+        let auto = || Rules { text_start: TextStart::Auto, text_end: TextEnd::Auto, ..rules() };
+        let pasted = |around: Option<Around>| {
+            let mut c = Controller::new(Fake { around, ..Fake::default() }, auto());
+            c.input(Input::Press, 0.0);
+            c.input(Input::Release, 2.0);
+            c.done(Outcome::Text("Переносимо на четвер...".into()));
+            c.parts.log.iter().find(|l| l.starts_with("paste")).cloned().unwrap_or_default()
+        };
+        let at = |b: &str, a: &str| Some(Around { before: b.into(), after: a.into() });
+        assert_eq!(pasted(at("", "")), "paste \"Переносимо на четвер. \"", "empty field");
+        assert_eq!(pasted(at("Добре, ", " і повідомимо")), "paste \"переносимо на четвер\"", "middle of a sentence");
+        assert_eq!(pasted(at("Добре, ", "")), "paste \"переносимо на четвер. \"");
+        assert_eq!(pasted(None), "paste \"Переносимо на четвер... \"", "the field gives nothing: as recognized");
+    }
+
+    #[test]
+    fn fixed_choices_do_not_read_around_the_caret() {
+        let mut c = Controller::new(Fake::default(), rules());
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        c.done(Outcome::Text("так".into()));
+        assert!(!c.parts.log.contains(&"around".to_string()), "{:?}", c.parts.log);
     }
 
     #[test]

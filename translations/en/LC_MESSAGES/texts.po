@@ -430,6 +430,9 @@ msgstr "{} s"
 msgid "Як розпізнано"
 msgstr "As recognized"
 
+msgid "Автоматично"
+msgstr "Automatic"
+
 msgid "Велика"
 msgstr "Capital"
 

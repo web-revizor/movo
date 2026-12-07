@@ -1,13 +1,17 @@
 //! How a dictated text starts and ends. Its first letter: as recognized, capital or small (dictating into the middle
 //! of a sentence). Its end: as recognized, closed with a period, or with no period (stopping right after the last
-//! word often leaves «...»: the recognizer heard no end of the sentence).
+//! word often leaves «...»: the recognizer heard no end of the sentence). «Auto» picks both from the text around the
+//! caret: a capital letter at the start of a sentence, no period when the text goes into the middle of one.
+
+use input::caret::Around;
 
 /// `text_start` values in the settings file, in the window's order.
-pub const TEXT_STARTS: [&str; 3] = ["as-heard", "capital", "small"];
+pub const TEXT_STARTS: [&str; 4] = ["as-heard", "auto", "capital", "small"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextStart {
     AsHeard,
+    Auto,
     Capital,
     Small,
 }
@@ -15,20 +19,33 @@ pub enum TextStart {
 impl TextStart {
     pub fn from_setting(v: &str) -> TextStart {
         match v {
+            "auto" => TextStart::Auto,
             "capital" => TextStart::Capital,
             "small" => TextStart::Small,
             _ => TextStart::AsHeard,
         }
     }
 
-    /// `t` with its first letter changed (marks and quotes before it stay).
+    /// Auto made concrete by the text around the caret; without it the text stays as recognized.
+    pub fn resolve(self, around: Option<&Around>) -> TextStart {
+        match (self, around) {
+            (TextStart::Auto, None) => TextStart::AsHeard,
+            (TextStart::Auto, Some(a)) => match a.before.trim_end().chars().last() {
+                None | Some('.' | '?' | '!' | '…') => TextStart::Capital,
+                Some(_) => TextStart::Small,
+            },
+            (s, _) => s,
+        }
+    }
+
+    /// `t` with its first letter changed (marks and quotes before it stay); Auto must be resolved first.
     pub fn apply(self, t: &str) -> String {
         // the first letter or digit; a text starting with a number is left as it is
         let Some((i, c)) = t.char_indices().find(|(_, c)| c.is_alphanumeric()).filter(|(_, c)| c.is_alphabetic()) else {
             return t.to_string();
         };
         let first: String = match self {
-            TextStart::AsHeard => return t.to_string(),
+            TextStart::AsHeard | TextStart::Auto => return t.to_string(),
             TextStart::Capital => c.to_uppercase().collect(),
             TextStart::Small => c.to_lowercase().collect(),
         };
@@ -37,11 +54,12 @@ impl TextStart {
 }
 
 /// `text_end` values in the settings file, in the window's order.
-pub const TEXT_ENDS: [&str; 3] = ["as-heard", "period", "none"];
+pub const TEXT_ENDS: [&str; 4] = ["as-heard", "auto", "period", "none"];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextEnd {
     AsHeard,
+    Auto,
     Period,
     NoPeriod,
 }
@@ -49,15 +67,30 @@ pub enum TextEnd {
 impl TextEnd {
     pub fn from_setting(v: &str) -> TextEnd {
         match v {
+            "auto" => TextEnd::Auto,
             "period" => TextEnd::Period,
             "none" => TextEnd::NoPeriod,
             _ => TextEnd::AsHeard,
         }
     }
 
-    /// `t` (already trimmed) with its end changed; «?» and «!» always stay.
+    /// Auto made concrete by the text after the caret: a period at the end of the line or before the next sentence,
+    /// none in the middle of one; without that text the end stays as recognized.
+    pub fn resolve(self, around: Option<&Around>) -> TextEnd {
+        match (self, around) {
+            (TextEnd::Auto, None) => TextEnd::AsHeard,
+            (TextEnd::Auto, Some(a)) => match a.after.trim_start().chars().next() {
+                None => TextEnd::Period,
+                Some(c) if c.is_uppercase() => TextEnd::Period,
+                Some(_) => TextEnd::NoPeriod,
+            },
+            (e, _) => e,
+        }
+    }
+
+    /// `t` (already trimmed) with its end changed; «?» and «!» always stay. Auto must be resolved first.
     pub fn apply(self, t: &str) -> String {
-        if self == TextEnd::AsHeard {
+        if matches!(self, TextEnd::AsHeard | TextEnd::Auto) {
             return t.to_string();
         }
         let open = t.strip_suffix("...").or_else(|| t.strip_suffix('…')).unwrap_or(t).trim_end();
@@ -108,9 +141,36 @@ mod tests {
     #[test]
     fn every_setting_value_has_its_choice() {
         let starts: Vec<TextStart> = TEXT_STARTS.iter().map(|v| TextStart::from_setting(v)).collect();
-        assert_eq!(starts, [TextStart::AsHeard, TextStart::Capital, TextStart::Small]);
+        assert_eq!(starts, [TextStart::AsHeard, TextStart::Auto, TextStart::Capital, TextStart::Small]);
         let ends: Vec<TextEnd> = TEXT_ENDS.iter().map(|v| TextEnd::from_setting(v)).collect();
-        assert_eq!(ends, [TextEnd::AsHeard, TextEnd::Period, TextEnd::NoPeriod]);
+        assert_eq!(ends, [TextEnd::AsHeard, TextEnd::Auto, TextEnd::Period, TextEnd::NoPeriod]);
         assert_eq!(TextEnd::from_setting("odd"), TextEnd::AsHeard);
+    }
+
+    fn at(before: &str, after: &str) -> Around {
+        Around { before: before.into(), after: after.into() }
+    }
+
+    #[test]
+    fn auto_follows_the_text_around_the_caret() {
+        let start = |b: &str| TextStart::Auto.resolve(Some(&at(b, "")));
+        assert_eq!(start(""), TextStart::Capital, "empty field");
+        assert_eq!(start("Перше речення. "), TextStart::Capital);
+        assert_eq!(start("Справді?"), TextStart::Capital);
+        assert_eq!(start("Отже…  "), TextStart::Capital);
+        assert_eq!(start("Я думаю, що "), TextStart::Small);
+        assert_eq!(start("Список:"), TextStart::Small);
+        let end = |a: &str| TextEnd::Auto.resolve(Some(&at("", a)));
+        assert_eq!(end(""), TextEnd::Period, "end of the line");
+        assert_eq!(end("   "), TextEnd::Period);
+        assert_eq!(end(" Наступне речення."), TextEnd::Period);
+        assert_eq!(end(" і далі"), TextEnd::NoPeriod);
+        assert_eq!(end(", а потім"), TextEnd::NoPeriod);
+        assert_eq!(end("."), TextEnd::NoPeriod, "the period is already there");
+        assert_eq!(end("2026"), TextEnd::NoPeriod);
+        assert_eq!(TextStart::Auto.resolve(None), TextStart::AsHeard, "no text around the caret");
+        assert_eq!(TextEnd::Auto.resolve(None), TextEnd::AsHeard);
+        assert_eq!(TextStart::Small.resolve(Some(&at("", ""))), TextStart::Small, "a fixed choice stays");
+        assert_eq!(TextEnd::Period.resolve(Some(&at("", " і далі"))), TextEnd::Period);
     }
 }
