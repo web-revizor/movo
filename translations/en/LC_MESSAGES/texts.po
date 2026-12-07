@@ -169,6 +169,24 @@ msgstr "Space"
 msgid "клавіша 0x{}"
 msgstr "key 0x{}"
 
+msgid "Стрілка вліво"
+msgstr "Left arrow"
+
+msgid "Стрілка вгору"
+msgstr "Up arrow"
+
+msgid "Стрілка вправо"
+msgstr "Right arrow"
+
+msgid "Стрілка вниз"
+msgstr "Down arrow"
+
+msgid "Клавіша меню"
+msgstr "Menu key"
+
+msgid "Зупинити відтворення"
+msgstr "Stop playback"
+
 # the pill
 msgid "Слухаю…"
 msgstr "Listening…"

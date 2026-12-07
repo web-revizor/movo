@@ -216,6 +216,43 @@ fn keyboard_trigger_with_modifiers() {
     assert_eq!(c.take(), vec![s("key:124", true), s("key:124", false), s("key:162", true), s("key:162", false)], "F13 swallowed only with Ctrl; Ctrl passes");
 }
 
+/// Runs `learn` (two presses to confirm) while `seq` is injected; the learned trigger and every step it reported.
+fn learn_from(seq: &[INPUT]) -> (Option<Trigger>, Vec<crate::trigger::LearnEvent>) {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let st = stop.clone();
+    let t = std::thread::spawn(move || {
+        crate::hooks::learn(2, Some(Duration::from_secs(3)), &st, |l| {
+            if let crate::hooks::LearnLine::Step(e) = l {
+                let _ = tx.send(e.clone());
+            }
+        })
+    });
+    std::thread::sleep(Duration::from_millis(300)); // the hooks start on their thread
+    send(seq);
+    std::thread::sleep(Duration::from_millis(200));
+    stop.store(true, Ordering::SeqCst);
+    let r = t.join().unwrap().unwrap();
+    (r, rx.try_iter().collect())
+}
+
+#[test]
+fn learn_takes_any_side_button_and_key_combinations() {
+    let _g = serial();
+    let c = Catcher::start();
+    let x1 = [xbutton(1, false, TEST_MARK), xbutton(1, true, TEST_MARK)];
+    assert_eq!(learn_from(&[x1, x1].concat()).0, Some(Trigger::parse("mouse:x1").unwrap()));
+    let ctrl_alt_d = [key(0xA2, false), key(0xA4, false), key(0x44, false), key(0x44, true), key(0xA4, true), key(0xA2, true)];
+    assert_eq!(learn_from(&[ctrl_alt_d, ctrl_alt_d].concat()).0, Some(Trigger::parse("ctrl+alt+key:68").unwrap()));
+    let f13 = [key(0x7C, false), key(0x7C, true)];
+    assert_eq!(learn_from(&[f13, f13].concat()).0, Some(Trigger::parse("key:124").unwrap()));
+    let a = [key(0x41, false), key(0x41, true)];
+    let (r, steps) = learn_from(&a);
+    assert_eq!(r, None);
+    assert_eq!(steps, vec![crate::trigger::LearnEvent::Typing(crate::trigger::Part::Key(0x41))]);
+    drop(c);
+}
+
 /// Restores the user's clipboard however the check ends.
 struct KeepClipboard(Vec<paste::Saved>);
 

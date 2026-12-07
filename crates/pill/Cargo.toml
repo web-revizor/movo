@@ -30,3 +30,10 @@ windows = { version = "=0.62.2", features = [
 
 [build-dependencies]
 slint-build = "=1.19.0"
+
+[dev-dependencies]
+windows = { version = "=0.62.2", features = ["Win32_UI_Input"] }
+
+[[test]]
+name = "raw_input"
+harness = false

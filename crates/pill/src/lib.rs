@@ -67,7 +67,15 @@ pub fn select_backend() -> Result<(), String> {
 pub fn run(on_close: impl Fn() + 'static) -> Result<(), String> {
     ON_CLOSE.with(|c| *c.borrow_mut() = Some(Box::new(on_close)));
     slint::Timer::single_shot(Duration::ZERO, catch_close);
+    slint::Timer::single_shot(Duration::ZERO, no_raw_input);
     slint::run_event_loop_until_quit().map_err(|e| format!("Slint: {e}"))
+}
+
+/// winit registers the process for raw keyboard and mouse input. While one of our windows has the focus, Windows then
+/// skips our own low-level keyboard hook: no key could be learned or used as a trigger inside our windows. Slint does
+/// not use those device events.
+fn no_raw_input() {
+    let _ = slint::winit_030::invoke_from_active_event_loop(|el| el.listen_device_events(winit::event_loop::DeviceEvents::Never));
 }
 
 thread_local! {

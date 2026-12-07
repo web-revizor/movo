@@ -220,8 +220,33 @@ fn key_label(vk: u32) -> String {
         0x1B => "Esc".into(),
         0x09 => "Tab".into(),
         0x08 => "Backspace".into(),
-        _ => trf("клавіша 0x{}", &[&format!("{vk:02X}")]),
+        0x25 => tr("Стрілка вліво").into(),
+        0x26 => tr("Стрілка вгору").into(),
+        0x27 => tr("Стрілка вправо").into(),
+        0x28 => tr("Стрілка вниз").into(),
+        0x14 => "Caps Lock".into(),
+        0x90 => "Num Lock".into(),
+        0x5D => tr("Клавіша меню").into(),
+        0xB2 => tr("Зупинити відтворення").into(),
+        0x60..=0x69 => format!("Num {}", vk - 0x60),
+        0x6A => "Num *".into(),
+        0x6B => "Num +".into(),
+        0x6D => "Num -".into(),
+        0x6E => "Num .".into(),
+        0x6F => "Num /".into(),
+        _ => layout_char(vk).unwrap_or_else(|| trf("клавіша 0x{}", &[&format!("{vk:02X}")])),
     }
+}
+
+/// The character a punctuation key types in the current keyboard layout (";", "[", "Ж"…).
+fn layout_char(vk: u32) -> Option<String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MapVirtualKeyW};
+    if !((0xBA..=0xC0).contains(&vk) || (0xDB..=0xDF).contains(&vk) || vk == 0xE2) {
+        return None;
+    }
+    // SAFETY: a plain lookup; the high bit marks a dead key, the low word is the character.
+    let c = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) } & 0xFFFF;
+    char::from_u32(c).filter(|c| !c.is_control()).map(|c| c.to_uppercase().collect())
 }
 
 /// Alone (without a modifier) these would break typing, so they are not accepted as a trigger.
@@ -404,6 +429,9 @@ mod tests {
         assert_eq!(t("mouse:x2").describe(), "Бокова кнопка миші X2 (Вперед)");
         assert_eq!(t("ctrl+win").describe(), "Ctrl + Win");
         assert_eq!(t("key:255").describe(), "клавіша 0xFF");
+        assert_eq!(t("ctrl+key:39").describe(), "Ctrl + Стрілка вправо");
+        assert_eq!(t("alt+key:101").describe(), "Alt + Num 5");
+        assert!(!t("ctrl+key:186").describe().contains("0x"), "a punctuation key is named by its character");
     }
 
     #[test]
