@@ -1,7 +1,9 @@
 r"""Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
 window), waits for it to end, copies the exe over, starts it again.
 
-python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>]
+python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>] [--stale-ok]
+
+Refuses an exe older than any file under crates/, translations/, vendor/ or Cargo.toml / Cargo.lock (build first).
 
 The daily copy is the one installed by Setup.exe (%LocalAppData%\movo\current; --dest names another).
 Touches only the daily copy's exe, and adds what it is missing of the paragraph model (models/tinypar.tpar), the
@@ -88,14 +90,33 @@ def add_missing(exe_dir: Path, dest: Path) -> list[Path]:
     return added
 
 
+SOURCES = ("crates", "translations", "vendor", "Cargo.toml", "Cargo.lock")
+
+
+def newer_sources(exe: Path) -> list[Path]:
+    """Source files changed after `exe` was built (a stale build would go in unnoticed)."""
+    built = exe.stat().st_mtime
+    found = []
+    for top in SOURCES:
+        p = ROOT / top
+        files = [p] if p.is_file() else (f for f in p.rglob("*") if f.is_file() and "target" not in f.parts)
+        found += [f for f in files if f.stat().st_mtime > built]
+    return found
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "movo.exe")
     a.add_argument("--dest", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "movo" / "current")
+    a.add_argument("--stale-ok", action="store_true", help="put in a build older than the sources")
     args = a.parse_args()
     app = args.dest / "movo.exe"
     if missing := sources_missing(args.exe.parent):
         sys.exit("missing, nothing replaced: " + ", ".join(missing))
+    if not args.stale_ok and (newer := newer_sources(args.exe)):
+        names = ", ".join(str(f.relative_to(ROOT)) for f in newer[:5]) + (" …" if len(newer) > 5 else "")
+        sys.exit(f"{args.exe.name} is older than the sources ({names}); build it first "
+                 "(pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo); nothing replaced")
     for hwnd, pid in daily_trays(app):
         u.PostMessageW(hwnd, 0x0111, QUIT_ITEM, 0)
         end = time.monotonic() + 10
