@@ -154,14 +154,19 @@ const OPENED: &str = "2026-12-05_16-30-00";
 /// can be processed again).
 fn show_records() {
     use settings_window::{RecordPhase, Row, RowState};
-    let row = |key: &str, when: &str, title: &str, meta: &str, state| Row { key: key.into(), when: when.into(), title: title.into(), meta: meta.into(), state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped) };
+    use texts::{tr, trf};
+    let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped) };
+    // in the words the program writes them in the window's language (records::view)
+    let (today, yesterday) = (|t: &str| trf("Сьогодні, {}", &[&t]), |t: &str| trf("Вчора, {}", &[&t]));
+    let meta = |parts: &[String]| parts.join(" · ");
+    let talk = tr("Розмова");
     settings_window::records(
         &[
-            row("2026-12-06_14-05-00", "Сьогодні, 14:05", "Розмова", "12 хв", RowState::Recording),
-            row("2026-12-06_11-00-00", "Сьогодні, 11:00", "Zoom", "48 хв · 4 учасники", RowState::Processing),
-            row(OPENED, "Вчора, 16:30", "Teams", "32 хв · 3 учасники · є аудіо", RowState::Done),
-            row("2026-12-05_10-00-00", "Вчора, 10:00", "Telegram", "", RowState::Stopped),
-            row("2026-12-04_09-00-00", "4 грудня, 09:00", "Розмова", "", RowState::Failed),
+            row("2026-12-06_14-05-00", today("14:05"), &talk, trf("{} хв", &[&12]), RowState::Recording),
+            row("2026-12-06_11-00-00", today("11:00"), "Zoom", meta(&[trf("{} хв", &[&48]), trf("{} учасники", &[&4])]), RowState::Processing),
+            row(OPENED, yesterday("16:30"), "Teams", meta(&[trf("{} хв", &[&32]), trf("{} учасники", &[&3]), tr("є аудіо").to_string()]), RowState::Done),
+            row("2026-12-05_10-00-00", yesterday("10:00"), "Telegram", String::new(), RowState::Stopped),
+            row("2026-12-04_09-00-00", format!("4 {}", tr("грудня")), &talk, String::new(), RowState::Failed),
         ],
         RecordPhase::Recording,
     );
@@ -193,7 +198,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
     settings_window::RecordView {
         key: OPENED.into(),
         title: "Teams".into(),
-        meta: "Вчора, 16:30 · 32 хв".into(),
+        meta: format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&32])),
         note: String::new(),
         busy: false,
         stoppable: false,

@@ -11,8 +11,9 @@
 //!   glass included, as live-glass.rgba.
 //!   --size <factor>: the pill at that size (1.0 = usual), checked to be drawn and sized so.
 //!   --screen <folder>: for screenshots from the screen (tools/screen_shots.py), no checks: the pill, let into screen
-//!   capture, at recording (with text), processing, success and failure; writes <folder>/<state>.ready at each and
-//!   waits for <folder>/<state>.done (success and failure only for a moment, as they hide by themselves).
+//!   capture, at recording (with text), processing, success and failure, then the call prompt (offer) and a
+//!   conversation being recorded; writes <folder>/<state>.ready at each and waits for <folder>/<state>.done (success
+//!   and failure only for a moment, as they hide by themselves).
 //!   --conversation <folder>: the conversation look instead (dark, then light, solid background) with checks: size and
 //!   place, clicks through outside its stop button, a posted click reaches the conversation stop (not the dictation
 //!   one), hidden after `conversation_end`, a dictation replacing it takes the dictation size; saves conv-dark.rgba
@@ -151,17 +152,20 @@ const SAMPLE: &str = "Нову версію вже встановлено, на�
 /// The pill's states one by one for screenshots, let into screen capture.
 fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::PathBuf) {
     // (state, ticks of 100 ms before it is ready); success and failure hide by themselves soon after, so the tool
-    // takes them at once
-    const STATES: [(&str, u32); 4] = [("recording", 25), ("processing", 6), ("success", 1), ("failure", 2)];
+    // takes them at once; then the call prompt and a conversation being recorded
+    const STATES: [(&str, u32); 6] =
+        [("recording", 25), ("processing", 6), ("success", 1), ("failure", 2), ("offer", 8), ("conversation", 25)];
     let words: Vec<&str> = SAMPLE.split(' ').collect();
+    let (me, them): (Vec<&str>, Vec<&str>) = (ME.split(' ').collect(), THEM.split(' ').collect());
     let at = Rc::new(Cell::new((0usize, 0u32)));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
         let (i, t) = at.get();
-        let h = pill_hwnd();
-        if !h.is_invalid() {
-            // SAFETY: capture setting of our own window.
-            let _ = unsafe { SetWindowDisplayAffinity(h, WDA_NONE) };
+        for h in [pill_hwnd(), offer_hwnd()] {
+            if !h.is_invalid() {
+                // SAFETY: capture setting of our own windows.
+                let _ = unsafe { SetWindowDisplayAffinity(h, WDA_NONE) };
+            }
         }
         let Some(&(name, ticks)) = STATES.get(i) else {
             if t > 15 {
@@ -175,13 +179,25 @@ fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::Path
                 "recording" => p.recording(),
                 "processing" => p.processing(),
                 "success" => p.success(),
-                _ => p.failure("Нічого не почуто"),
+                "failure" => p.failure("Нічого не почуто"),
+                "offer" => p.offer("Telegram"),
+                _ => p.offer_end(),
             }
         }
         if name == "recording" {
             level.set(0.02 + 0.05 * ((t as f32 * 0.7).sin().abs()));
             let n = (t as usize * words.len() / 20).min(words.len());
             p.text(&words[..n.saturating_sub(2)].join(" "), &words[n.saturating_sub(2)..n].join(" "));
+        }
+        if name == "conversation" {
+            let (k, n) = (t as f32 * 0.6, t as usize);
+            p.conversation(pill::Conversation {
+                seconds: 754 + t as u64 / 10,
+                me_level: 0.01 + 0.06 * k.sin().abs(),
+                them_level: 0.004 + 0.02 * (k * 0.7).cos().abs(),
+                me: me[..n.min(me.len())].join(" "),
+                them: them[..n.min(them.len())].join(" "),
+            });
         }
         let ready = dir.join(format!("{name}.ready"));
         if t == ticks {

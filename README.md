@@ -71,6 +71,11 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Record a conversation, Change button, Quit.
 4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to rename them in that record.
 
+![A call starts: record it?](docs/screenshots/pill/offer.png)
+![Recording a conversation: your side and theirs](docs/screenshots/pill/conversation.png)
+
+![Recordings: the list of recorded conversations](docs/screenshots/en/records.png)
+
 ![Settings: the button](docs/screenshots/en/button.png)
 
 ## Settings

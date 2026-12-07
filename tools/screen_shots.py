@@ -5,8 +5,11 @@ python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--out do
 
 Takes the screen for about a minute: covers every monitor with a plain backdrop window, then shows the settings window
 on screen (show.exe --screen, active, at 200,150) state by state and the pill (probe.exe --screen, let into screen
-capture) at recording, processing, success and failure. Each state is cut from the screen with a margin around the
-window, its corners rounded, and saved as <out>/<lang>/<page>.png and <out>/pill/<state>.png. Run it when nobody is
+capture) at recording, processing, success, failure, the call prompt (offer) and a conversation being recorded. Each
+state is cut from the screen with a margin around the window, its corners rounded, and saved as <out>/<lang>/<page>.png
+and <out>/pill/<state>.png. Before each picture the backdrop goes right under the window, and the picture is refused
+(nothing written, exit 1) when another program's window is between them or the margin is not the backdrop: no foreign
+screen content gets into a picture. Run it when nobody is
 working at the PC: the backdrop and the windows take the focus. Sample values only, no real data. By default only the
 settings pages the READMEs show are saved (README_PAGES); --pages all saves every state. Needs Pillow and the built
 examples (cargo build --release -p pill -p settings-window --examples). Everything it starts is closed at the end, also
@@ -26,8 +29,9 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / "target" / "release" / "examples"
-README_PAGES = ("button", "text", "pill")
-PILL_STATES = ("recording", "processing", "success", "failure")
+README_PAGES = ("records", "button", "text", "pill")
+# in the order probe.rs --screen shows them; the call prompt is a window of its own
+PILL_STATES = ("recording", "processing", "success", "failure", "offer", "conversation")
 BACKDROP = "#c9ced6"  # plain light grey: the dark windows and their shadow stand out on it
 MARGIN = 40  # around the window, at 100 % screen scale: room for the shadow
 RADIUS = 14  # of the picture's own corners, at 100 %
@@ -53,6 +57,14 @@ g.DeleteObject.argtypes = [wt.HGDIOBJ]
 g.DeleteDC.argtypes = [wt.HDC]
 u.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
 dwm.DwmGetWindowAttribute.argtypes = [wt.HWND, wt.DWORD, ctypes.c_void_p, wt.DWORD]
+u.GetWindow.argtypes = [wt.HWND, wt.UINT]
+u.GetWindow.restype = wt.HWND
+u.GetAncestor.argtypes = [wt.HWND, wt.UINT]
+u.GetAncestor.restype = wt.HWND
+u.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.UINT]
+u.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+u.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+u.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
 
 
 class BMI(ctypes.Structure):
@@ -85,12 +97,63 @@ def screen(box: tuple[int, int, int, int]) -> Image.Image:
     return Image.frombuffer("RGBA", (w, hh), buf, "raw", "BGRA", 0, 1).convert("RGB")
 
 
-def card(h, path: Path):
-    """The window with a margin of backdrop around it, the picture's corners rounded."""
+def window_title(h) -> str:
+    buf = ctypes.create_unicode_buffer(256)
+    u.GetWindowTextW(h, buf, 256)
+    return buf.value
+
+
+def foreign_between(h, backdrop, box: tuple[int, int, int, int]) -> list[str]:
+    """Visible windows of other processes stacked between `h` and the backdrop and reaching into `box`: they would
+    show in the picture (through the pill's glass too). Empty when only the backdrop is behind."""
+    mine = wt.DWORD()
+    u.GetWindowThreadProcessId(h, ctypes.byref(mine))
+    found, w = [], u.GetWindow(h, 2)  # GW_HWNDNEXT: the next window below
+    while w and w != backdrop:
+        p, cloaked = wt.DWORD(), wt.DWORD()
+        u.GetWindowThreadProcessId(w, ctypes.byref(p))
+        dwm.DwmGetWindowAttribute(w, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))  # DWMWA_CLOAKED
+        if p.value != mine.value and u.IsWindowVisible(w) and not cloaked.value:
+            x0, y0, x1, y1 = visible_rect(w)
+            if x1 > box[0] and x0 < box[2] and y1 > box[1] and y0 < box[3] and x1 > x0 and y1 > y0:
+                cls = ctypes.create_unicode_buffer(256)
+                u.GetClassNameW(w, cls, 256)
+                top = " topmost" if u.GetWindowLongW(w, -20) & 0x8 else ""
+                found.append(f"{window_title(w) or '(no title)'} [{cls.value}{top} {x0},{y0},{x1},{y1}] (process {p.value})")
+        w = u.GetWindow(w, 2)
+    return found
+
+
+def edge_off_backdrop(im: Image.Image, corner: int, band: int) -> float:
+    """The share of the picture's outer ring `band` pixels wide (corners left out) that is not the backdrop: its
+    colour, or the same colour darkened at most by half (the window's shadow reaches the lower edge)."""
+    want = tuple(int(BACKDROP[i:i + 2], 16) for i in (1, 3, 5))
+
+    def foreign(c) -> bool:
+        k = sum(c[:3]) / sum(want)
+        return not 0.5 <= k <= 1.03 or max(abs(a - k * b) for a, b in zip(c[:3], want)) > 8
+
+    px, w, hh = im.load(), im.width, im.height
+    rows = [*range(band), *range(hh - band, hh)]
+    cols = [*range(band), *range(w - band, w)]
+    ring = [(x, y) for x in range(corner, w - corner) for y in rows]
+    ring += [(x, y) for y in range(corner, hh - corner) for x in cols]
+    off = sum(1 for p in ring if foreign(px[p]))
+    return off / max(len(ring), 1)
+
+
+def card(h, path: Path, backdrop):
+    """The window with a margin of backdrop around it, the picture's corners rounded. Refuses (no file written) when
+    anything but the backdrop would show around or through the window."""
     scale = u.GetDpiForWindow(h) / 96
     m = round(MARGIN * scale)
     x0, y0, x1, y1 = visible_rect(h)
-    im = screen((x0 - m, y0 - m, x1 + m, y1 + m)).convert("RGBA")
+    box = (x0 - m, y0 - m, x1 + m, y1 + m)
+    if others := foreign_between(h, backdrop, box):
+        raise SystemExit(f"{path.name}: other windows between it and the backdrop, not saved: {others}")
+    im = screen(box).convert("RGBA")
+    if (off := edge_off_backdrop(im, round(RADIUS * scale) + 2, round(10 * scale))) > 0.002:
+        raise SystemExit(f"{path.name}: {off:.0%} of the margin is not the backdrop, not saved")
     mask = Image.new("L", im.size, 0)
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, im.width - 1, im.height - 1), radius=round(RADIUS * scale), fill=255)
     im.putalpha(mask)
@@ -127,6 +190,19 @@ class Backdrop:
         self.tk.configure(bg=BACKDROP)
         self.tk.geometry(f"{w}x{h}+{x}+{y}")
         self.pump(0.5)
+        self.hwnd = u.GetAncestor(self.tk.winfo_id(), 2)  # GA_ROOT: the top-level window Windows stacks
+
+    def lift(self):
+        """Back above every ordinary window (one activated meanwhile would show around or through the next ones)."""
+        u.SetWindowPos(self.hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)  # HWND_TOP; NOSIZE | NOMOVE | NOACTIVATE
+        self.pump(0.2)
+
+    def under(self, h):
+        """Right under `h` again: a window activated since the last picture (above a topmost pill too) is covered."""
+        flags = 0x0001 | 0x0002 | 0x0010  # NOSIZE | NOMOVE | NOACTIVATE
+        u.SetWindowPos(h, 0, 0, 0, 0, 0, flags)  # HWND_TOP
+        u.SetWindowPos(self.hwnd, h, 0, 0, 0, 0, flags)
+        self.pump(0.3)
 
     def pump(self, seconds: float):
         end = time.monotonic() + seconds
@@ -140,6 +216,7 @@ class Backdrop:
 
 def drive(bd: Backdrop, cmd: list, tmp: Path, states: list[str], take, timeout: float = 60):
     """Runs an example in --screen mode and takes each state it reports ready."""
+    bd.lift()
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         end = time.monotonic() + timeout
@@ -179,7 +256,8 @@ def main():
             def take_page(pid, s, lang=lang):
                 h = window_of(pid)
                 if h and s.removesuffix("-en") in wanted:
-                    card(h, a.out / lang / f"{s.removesuffix('-en')}.png")
+                    bd.under(h)
+                    card(h, a.out / lang / f"{s.removesuffix('-en')}.png", bd.hwnd)
 
             cmd = [str(EXAMPLES / "show.exe"), "--screen", str(d)] + (["--lang", "en"] if lang == "en" else [])
             drive(bd, cmd, d, [s + suffix for s in states], take_page)
@@ -187,9 +265,10 @@ def main():
         d.mkdir()
 
         def take_pill(_pid, s):
-            h = u.FindWindowW(None, "tinyasr-pill")
+            h = u.FindWindowW(None, "movo-offer" if s == "offer" else "tinyasr-pill")
             if h:
-                card(h, a.out / "pill" / f"{s}.png")
+                bd.under(h)
+                card(h, a.out / "pill" / f"{s}.png", bd.hwnd)
 
         drive(bd, [str(EXAMPLES / "probe.exe"), "--screen", str(d)], d, list(PILL_STATES), take_pill)
     finally:
