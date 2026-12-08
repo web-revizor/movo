@@ -98,11 +98,15 @@ fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) 
         Err(e) => return Outcome::Failed(e),
     };
     let mut shown = (String::new(), String::new());
+    let mut keep = crate::keep::Keeper::from_env(job.rate);
     loop {
         match job.audio.recv() {
             Ok(Msg::Audio(x)) => {
                 if job.cancel.load(Ordering::SeqCst) {
                     continue; // the channel closes soon; nothing more to hear
+                }
+                if let Some(k) = keep.as_mut() {
+                    k.push(&x);
                 }
                 if let Some(u) = p.push(&x, gain.as_deref_mut()) {
                     let (sure, draft) = u.parts();
@@ -119,7 +123,11 @@ fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) 
     if job.cancel.load(Ordering::SeqCst) {
         return Outcome::Cancelled;
     }
-    Outcome::Text(p.finish(gain))
+    let text = p.finish(gain);
+    if let Some(k) = keep {
+        k.save(&job.langs, &text);
+    }
+    Outcome::Text(text)
 }
 
 #[cfg(test)]
