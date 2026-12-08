@@ -1,5 +1,14 @@
 # What's new in Movo
 
+## 1.2.2 — 2026-12-08
+
+### New
+- In About, you can turn on saving the audio of your dictations, to help find out why a text came out wrong. The audio stays on your computer.
+
+### Fixed
+- When dictating in Ukrainian and English, a short phrase no longer turns into English.
+- Clicking or moving the mouse while the text is being pasted no longer shows a Ctrl+V error when the text was pasted.
+
 ## 1.2.1 — 2026-12-07
 
 ### New
