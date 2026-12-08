@@ -127,6 +127,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         trigger: s.trigger.clone(),
         trigger_label: Trigger::parse(&s.trigger).map(|t| t.describe()).unwrap_or_default(),
         esc_cancels: s.esc_cancels,
+        keep_dictations: s.keep_dictations,
         langs: langs.iter().map(|l| langs_label(l)).collect(),
         lang,
         trailing_space: s.trailing_space,
@@ -169,6 +170,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         s.trigger = f.trigger.clone();
     }
     s.esc_cancels = f.esc_cancels;
+    s.keep_dictations = f.keep_dictations;
     if let Some(l) = lists.langs.get(f.lang) {
         // the same languages keep the order the file gives them
         let mut now: Vec<&str> = s.langs();

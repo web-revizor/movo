@@ -78,6 +78,7 @@ fn sample() -> Form {
         trigger: "mouse:x2".into(),
         trigger_label: texts::tr("Бокова кнопка миші X2 (Вперед)").into(),
         esc_cancels: true,
+        keep_dictations: false,
         click_list: ["0.2", "0.3", "0.5", "0.8"].map(secs).to_vec(),
         click: 1,
         shortest_list: ["0.1", "0.3", "0.5", "1.0"].map(secs).to_vec(),
@@ -164,6 +165,7 @@ fn quiet_hooks() -> Hooks {
         update_notes: Box::new(|| {}),
         update_apply: Box::new(|| {}),
         open_site: Box::new(|| {}),
+        open_dictations: Box::new(|| {}),
     }
 }
 

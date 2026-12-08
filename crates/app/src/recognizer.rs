@@ -24,6 +24,8 @@ pub struct Job {
     pub gain: bool,
     /// line and paragraph breaks in a long text (when the paragraph model was found)
     pub paragraphs: bool,
+    /// where to save the dictation's audio and text (diagnostics; `keep::folder`)
+    pub keep: Option<std::path::PathBuf>,
 }
 
 pub type OnText = Box<dyn Fn(&str, &str) + Send>;
@@ -98,7 +100,7 @@ fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) 
         Err(e) => return Outcome::Failed(e),
     };
     let mut shown = (String::new(), String::new());
-    let mut keep = crate::keep::Keeper::from_env(job.rate);
+    let mut keep = job.keep.clone().map(|d| crate::keep::Keeper::new(d, job.rate));
     loop {
         match job.audio.recv() {
             Ok(Msg::Audio(x)) => {
@@ -186,7 +188,7 @@ mod tests {
         let (x, rate) = engine::wav::read(wav).unwrap();
         let (tx, rx) = channel();
         let c = Arc::new(AtomicBool::new(cancel));
-        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, threads: 4, gain: true, paragraphs: false }, tx, x)
+        (Job { rate, audio: rx, cancel: c, langs: vec!["uk".into()], beam: 4, threads: 4, gain: true, paragraphs: false, keep: None }, tx, x)
     }
 
     #[test]

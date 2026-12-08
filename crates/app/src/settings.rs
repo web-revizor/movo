@@ -87,6 +87,8 @@ pub struct Settings {
     pub records_format: String,
     /// Uninstalling Movo deletes the records too (else they stay, like the settings).
     pub records_delete_on_uninstall: bool,
+    /// Save each dictation's audio and text for diagnostics (`keep`).
+    pub keep_dictations: bool,
     /// New versions are looked for, downloaded and installed at a start (off: none of it).
     pub auto_update: bool,
     /// The version whose changes were shown last («Що нового» after an update); empty: none yet.
@@ -129,6 +131,7 @@ impl Default for Settings {
             records_keep_audio: false,
             records_format: "md".into(),
             records_delete_on_uninstall: false,
+            keep_dictations: false,
             auto_update: true,
             last_seen_version: String::new(),
             doc: Map::new(),
@@ -287,6 +290,7 @@ impl Settings {
             records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
+            keep_dictations: r.get("keep_dictations", d.keep_dictations, Value::as_bool),
             auto_update: r.get("auto_update", d.auto_update, Value::as_bool),
             last_seen_version: r.get("last_seen_version", d.last_seen_version, |v| v.as_str().map(str::to_string)),
             doc: Map::new(),
@@ -331,6 +335,7 @@ impl Settings {
             ("records_keep_audio", json!(self.records_keep_audio)),
             ("records_format", json!(self.records_format)),
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
+            ("keep_dictations", json!(self.keep_dictations)),
             ("auto_update", json!(self.auto_update)),
             ("last_seen_version", json!(self.last_seen_version)),
         ];

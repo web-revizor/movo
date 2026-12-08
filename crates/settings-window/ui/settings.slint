@@ -677,6 +677,7 @@ export component SettingsWindow inherits Window {
     callback update-notes();
     callback update-apply();
     callback open-site();
+    callback open-dictations();
     callback record-toggle();
     callback record-show(string);
     callback record-copy();
@@ -696,6 +697,7 @@ export component SettingsWindow inherits Window {
 
     in-out property <string> trigger-label;
     in-out property <bool> esc-cancels;
+    in-out property <bool> keep-dictations;
     in property <[string]> langs;
     in-out property <int> lang;
     in-out property <bool> trailing-space;
@@ -1672,6 +1674,19 @@ export component SettingsWindow inherits Window {
                                     Btn {
                                         text: @tr("Відкрити");
                                         clicked => { root.open-site(); }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Зберігати аудіо диктовок");
+                                    note: @tr("Допоможе з'ясувати, чому текст розпізнано неправильно. Лишається на цьому комп'ютері, останні 50 диктовок");
+                                    Btn {
+                                        text: @tr("Відкрити папку");
+                                        clicked => { root.open-dictations(); }
+                                    }
+                                    Toggle {
+                                        checked <=> root.keep-dictations;
+                                        toggled => { root.changed = true; }
                                     }
                                 }
                             }

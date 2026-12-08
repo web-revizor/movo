@@ -20,6 +20,8 @@ pub struct Form {
     pub trigger: String,
     pub trigger_label: String,
     pub esc_cancels: bool,
+    /// save each dictation's audio and text (diagnostics)
+    pub keep_dictations: bool,
     /// press lengths up to which a press is a click (start, then stop with the next one), as labels
     pub click_list: Vec<String>,
     pub click: usize,
@@ -186,6 +188,8 @@ pub struct Hooks {
     pub update_apply: Box<dyn Fn()>,
     /// the program's page (new versions, source, licences)
     pub open_site: Box<dyn Fn()>,
+    /// the folder saved dictations go to
+    pub open_dictations: Box<dyn Fn()>,
 }
 
 /// Where this copy's updates stand, as the window shows them.
@@ -347,6 +351,9 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     ui.on_open_site(|| {
         with(|o| (o.hooks.open_site)());
+    });
+    ui.on_open_dictations(|| {
+        with(|o| (o.hooks.open_dictations)());
     });
     ui.on_record_toggle(|| {
         with(|o| (o.hooks.record_toggle)());
@@ -787,6 +794,7 @@ fn strings(v: &[String]) -> ModelRc<SharedString> {
 fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_trigger_label(f.trigger_label.as_str().into());
     ui.set_esc_cancels(f.esc_cancels);
+    ui.set_keep_dictations(f.keep_dictations);
     ui.set_click_list(strings(&f.click_list));
     ui.set_click(f.click as i32);
     ui.set_shortest_list(strings(&f.shortest_list));
@@ -836,6 +844,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         trigger: f.trigger.clone(),
         trigger_label: ui.get_trigger_label().into(),
         esc_cancels: ui.get_esc_cancels(),
+        keep_dictations: ui.get_keep_dictations(),
         click_list: f.click_list.clone(),
         click: ui.get_click().max(0) as usize,
         shortest_list: f.shortest_list.clone(),

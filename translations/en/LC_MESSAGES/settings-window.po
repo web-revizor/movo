@@ -358,3 +358,12 @@ msgstr "Version {} is available"
 
 msgid "Оновити…"
 msgstr "Update…"
+
+msgid "Зберігати аудіо диктовок"
+msgstr "Save dictation audio"
+
+msgid "Допоможе з'ясувати, чому текст розпізнано неправильно. Лишається на цьому комп'ютері, останні 50 диктовок"
+msgstr "Helps find out why a text came out wrong. Stays on this computer, the last 50 dictations"
+
+msgid "Відкрити папку"
+msgstr "Open folder"

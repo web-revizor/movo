@@ -112,6 +112,21 @@ fn open_site() {
     }
 }
 
+fn open_dictations() {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    let dir = crate::keep::folder(true).unwrap_or_else(crate::keep::default_dir);
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        eprintln!("{}: {e}", dir.display());
+        return;
+    }
+    // SAFETY: plain call with strings that outlive it.
+    unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(dir.as_os_str()), None, None, SW_SHOWNORMAL);
+    }
+}
+
 fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_secs_f64()
@@ -151,7 +166,7 @@ impl Parts for Live {
         opened.map_err(|e| trf("Мікрофон не відкрився: {}", &[&e]))?;
         let (rate, audio) = self.feed.begin();
         self.cancel = Arc::new(AtomicBool::new(false));
-        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs_for_job(), beam: self.s.beam, threads: self.s.cpu_threads(), gain: self.s.auto_gain, paragraphs: self.s.paragraphs });
+        self.rec.submit(Job { rate, audio, cancel: self.cancel.clone(), langs: self.s.langs_for_job(), beam: self.s.beam, threads: self.s.cpu_threads(), gain: self.s.auto_gain, paragraphs: self.s.paragraphs, keep: crate::keep::folder(self.s.keep_dictations) });
         self.recording = true;
         if let Some(l) = &self.listener {
             l.set_recording(true);
@@ -511,6 +526,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = apply.send(Event::Menu(UPDATE_NOW));
             }),
             open_site: Box::new(open_site),
+            open_dictations: Box::new(open_dictations),
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
