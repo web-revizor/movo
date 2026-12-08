@@ -5,16 +5,20 @@
 //! rebuilds from DIB).
 //!
 //! The text is offered by delayed rendering: Windows asks our window for it when a program reads it, which tells that
-//! the target got it. A target that never reads it (a program run as administrator ignores our keys, no text field has
+//! the target got it. The target is the program with the foreground when the paste starts; other programs read the
+//! clipboard too (clipboard managers and remote-desktop clipboard sync on every change, racing the target) and get
+//! nothing: rendered for them, the text would sit on the clipboard and the target's own read go unseen. A read by
+//! the target itself before Ctrl+V (many programs look at the clipboard when activated) has the text offered afresh. A target that never reads it (a program run as administrator ignores our keys, no text field has
 //! the focus) leaves the text on the clipboard, for the user to paste by hand.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner, GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -23,7 +27,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, MSG, PM_REMOVE, PeekMessageW, RegisterClassW, WINDOW_EX_STYLE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_REMOVE,
+    PeekMessageW, RegisterClassW, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
 };
 use windows::core::{PCWSTR, w};
@@ -32,6 +37,8 @@ use windows::core::{PCWSTR, w};
 pub const READ_WAIT: Duration = Duration::from_millis(1500);
 /// After the target read the text, before the old clipboard goes back (a program may read more than one format).
 const AFTER_READ: Duration = Duration::from_millis(200);
+/// For checks, whose target is this process: the process whose read counts (0: the one with the foreground).
+pub static TARGET_PROCESS: AtomicU32 = AtomicU32::new(0);
 
 /// How a paste ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,14 +76,18 @@ pub fn paste(text: &str) -> Result<Pasted, String> {
 /// An error means the text could not even be put on the clipboard (another program holds it).
 pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
     let old = snapshot().unwrap_or_default(); // an unreadable clipboard is not a reason to lose the text
-    let owner = Owner::new(text_item(text))?;
+    let owner = Owner::new(text_item(text), target_process())?;
     owner.offer()?;
     owner.pump_for(Duration::from_millis(30));
     while held() {
         owner.pump_for(Duration::from_millis(10));
     }
-    // a read before this point is a clipboard monitor, not the target (one that ignores the private marks renders
-    // the text early: the target's read then goes unseen and the paste ends as OnClipboard, the text kept)
+    // a read before this point is not the target's (a clipboard monitor, or a program that looks at the clipboard
+    // when it is clicked or activated): the text it rendered would sit on the clipboard and the target's own read go
+    // unseen, so it is offered afresh
+    if RENDER.with(|r| r.borrow().early) {
+        owner.offer()?;
+    }
     RENDER.with(|r| r.borrow_mut().keys_sent = true);
     if send_ctrl_v().is_err() {
         owner.render_now();
@@ -107,7 +118,11 @@ pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result
 struct Render {
     text: Option<Saved>,
     keys_sent: bool,
-    /// read after Ctrl+V was sent
+    /// the process Ctrl+V goes to
+    target: u32,
+    /// read by the target before Ctrl+V: rendered, so it is offered afresh before the keys
+    early: bool,
+    /// read by the target after Ctrl+V was sent
     read: bool,
     /// another program took the clipboard
     lost: bool,
@@ -123,11 +138,17 @@ unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
         WM_RENDERFORMAT if w.0 as u32 == CF_UNICODETEXT => {
             RENDER.with(|r| {
                 let mut r = r.borrow_mut();
-                if let Some(t) = r.text.clone()
+                // a reader that opened the clipboard with no window cannot be told apart: taken for the target
+                let by_target = reader_process().is_none_or(|p| p == r.target);
+                if by_target
+                    && let Some(t) = r.text.clone()
                     && set_data(&t).is_ok()
-                    && r.keys_sent
                 {
-                    r.read = true;
+                    if r.keys_sent {
+                        r.read = true;
+                    } else {
+                        r.early = true;
+                    }
                 }
             });
             LRESULT(0)
@@ -162,7 +183,7 @@ struct Owner {
 }
 
 impl Owner {
-    fn new(text: Saved) -> Result<Owner, String> {
+    fn new(text: Saved, target: u32) -> Result<Owner, String> {
         static CLASS: OnceLock<bool> = OnceLock::new();
         let class = w!("MovoPasteOwner");
         CLASS.get_or_init(|| {
@@ -177,7 +198,7 @@ impl Owner {
                 RegisterClassW(&wc) != 0
             }
         });
-        RENDER.with(|r| *r.borrow_mut() = Render { text: Some(text), ..Render::default() });
+        RENDER.with(|r| *r.borrow_mut() = Render { text: Some(text), target, ..Render::default() });
         // SAFETY: a message-only window of the class above, destroyed in drop.
         let hwnd = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), class, PCWSTR::null(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }
             .map_err(|e| format!("clipboard window: {e}"))?;
@@ -354,6 +375,28 @@ pub fn read_text() -> Result<Option<String>, String> {
         let w: Vec<u16> = s.data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|&c| c != 0).collect();
         String::from_utf16_lossy(&w)
     }))
+}
+
+/// The process whose window has the foreground (where Ctrl+V goes), or the one a check set.
+fn target_process() -> u32 {
+    match TARGET_PROCESS.load(Ordering::SeqCst) {
+        0 => {
+            let mut pid = 0;
+            // SAFETY: plain queries.
+            unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+            pid
+        }
+        p => p,
+    }
+}
+
+/// The process that has the clipboard open now (asked during its read), if it opened it with a window.
+fn reader_process() -> Option<u32> {
+    // SAFETY: plain queries.
+    let w = unsafe { GetOpenClipboardWindow() }.ok()?;
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+    (pid != 0).then_some(pid)
 }
 
 fn send_ctrl_v() -> Result<(), String> {

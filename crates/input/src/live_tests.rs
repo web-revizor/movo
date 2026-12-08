@@ -25,6 +25,8 @@ use crate::trigger::Trigger;
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 fn serial() -> MutexGuard<'static, ()> {
+    // the target of these checks is this process (its hook thread reads the clipboard on V), not the foreground window
+    paste::TARGET_PROCESS.store(std::process::id(), Ordering::SeqCst);
     ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -341,4 +343,56 @@ fn a_slow_target_gets_the_dictation_not_the_old_clipboard() {
     assert_eq!(r, Ok(Pasted::Done));
     assert_eq!(LATE.lock().unwrap().as_deref(), Some("продиктований текст"));
     assert_eq!(paste::read_text().unwrap().as_deref(), Some("до вставки"), "the old contents are back");
+}
+
+/// A program that reads the clipboard before Ctrl+V (many check it when their window is clicked or activated) must
+/// not hide the target's own read: the paste still counts as done and the old contents come back.
+#[test]
+fn a_read_before_ctrl_v_does_not_hide_the_paste() {
+    let _g = serial();
+    let _keep = KeepClipboard(paste::snapshot().unwrap());
+    paste::put(&[paste::text_item("до вставки")], true).unwrap();
+    let c = Catcher::start();
+    let early = Arc::new(Mutex::new(None));
+    let e = early.clone();
+    READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
+    let r = paste::paste_with(
+        "продиктований текст",
+        &move || {
+            let mut e = e.lock().unwrap();
+            if e.is_none() {
+                *e = Some(paste::read_text().unwrap());
+            }
+            false
+        },
+        paste::READ_WAIT,
+    );
+    READ_CLIPBOARD_ON_V.store(false, Ordering::SeqCst);
+    let seen = SEEN.lock().unwrap().clone();
+    drop(c);
+    assert_eq!(*early.lock().unwrap(), Some(Some("продиктований текст".to_string())), "the early reader got the text");
+    assert_eq!(seen[1].1.as_deref(), Some("продиктований текст"), "the clipboard holds the text when V goes down");
+    assert_eq!(r, Ok(Pasted::Done));
+    assert_eq!(paste::read_text().unwrap().as_deref(), Some("до вставки"), "the old contents are back");
+}
+
+/// Another program reading the clipboard during the paste (a clipboard manager, remote-desktop clipboard sync) gets
+/// nothing and is not taken for the target: the paste ends with the text left on the clipboard for the user.
+#[test]
+fn another_programs_read_is_not_the_paste() {
+    let _g = serial();
+    let _keep = KeepClipboard(paste::snapshot().unwrap());
+    paste::put(&[paste::text_item("до вставки")], true).unwrap();
+    // the target is some other process: this one's reads on V are a stranger's
+    paste::TARGET_PROCESS.store(4, Ordering::SeqCst);
+    let c = Catcher::start();
+    READ_CLIPBOARD_ON_V.store(true, Ordering::SeqCst);
+    let r = paste::paste_with("продиктований текст", &|| false, Duration::from_millis(300));
+    READ_CLIPBOARD_ON_V.store(false, Ordering::SeqCst);
+    let seen = SEEN.lock().unwrap().clone();
+    drop(c);
+    paste::TARGET_PROCESS.store(std::process::id(), Ordering::SeqCst);
+    assert_eq!(seen[1].1.as_deref(), Some(""), "the stranger got no text");
+    assert_eq!(r, Ok(Pasted::OnClipboard));
+    assert_eq!(paste::read_text().unwrap().as_deref(), Some("продиктований текст"), "the dictation is not lost");
 }
