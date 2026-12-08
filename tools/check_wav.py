@@ -31,6 +31,10 @@ CASES = [  # (sample, --wav options)
     # the estimated clock, as from the microphone and the same on every run.
     ("samples/tg-2026-12-03.wav", {"gain": "on", "lang": "uk,en", "realtime": None, "clock": "estimated"}),
     ("samples/tg-2026-12-03.wav", {"gain": "on", "lang": "en,uk", "realtime": None, "clock": "estimated"}),
+    # a short dictation from the microphone (3 s, 48 kHz): by the mean confidence of the written tokens alone the
+    # English guess "Yeah, I hope it could achieve the power banker." beat the Ukrainian text at the last re-decode
+    ("samples/live-powerbank-48k.wav", {"gain": "on", "lang": "uk,en", "beam": "8", "realtime": None, "clock": "estimated"}),
+    ("samples/live-powerbank-48k.wav", {"gain": "on", "lang": "en,uk", "beam": "8", "realtime": None, "clock": "estimated"}),
 ]
 
 

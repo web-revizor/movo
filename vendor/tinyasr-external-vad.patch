@@ -38,7 +38,7 @@ index 75f99ec..64381b8 100644
          Transcription {
              m, audio: a, vf, lang: langs[0], langs, beam: beam.max(1), open0: 0, ctx: 0, ended: true, last_end: 0.0,
 diff --git a/src/lib.rs b/src/lib.rs
-index 22bf503..b471592 100644
+index 22bf503..51ef9a9 100644
 --- a/src/lib.rs
 +++ b/src/lib.rs
 @@ -114,14 +114,15 @@ pub struct Files<'a> {
@@ -68,7 +68,36 @@ index 22bf503..b471592 100644
              para: None,
              #[cfg(feature = "std")]
              exec: None,
-@@ -229,10 +230,13 @@ pub struct Options {
+@@ -188,16 +189,24 @@ impl Models {
+         (self.asr.chunk * 20) as u32
+     }
+ 
+-    /// The full-context pass in the one of `langs` the model is most sure of (mean token log-probability): (tokens,
+-    /// that language; None if it wrote nothing). `serial_dec`: as `model::Model::full`.
++    /// The full-context pass in the one of `langs` the model is most sure of: (tokens, that language; None if it wrote
++    /// nothing). `serial_dec`: as `model::Model::full`. Beam search compares the best hypothesis' total
++    /// log-probability over the whole audio, blanks included, per written token: the mean of the written tokens alone
++    /// let a confident wrong-language guess win (a beam keeps paths through single tokens as low as -10, and dropped
++    /// words cost nothing), the bare total let a language that writes next to nothing win. Greedy, which has no total,
++    /// compares the tokens' mean.
+     fn full(&self, x: &[f32], langs: &[usize], beam: usize, serial_dec: bool) -> (Vec<crate::model::Token>, Option<usize>) {
+         if let [l] = langs {
+             return (self.asr.full(x, *l, beam, serial_dec), Some(*l));
+         }
+         let mut best: Option<(f32, Vec<crate::model::Token>, usize)> = None;
+         for &l in langs {
+-            let t = self.asr.full(x, l, beam, serial_dec);
+-            let sc = if t.is_empty() { -1e9 } else { t.iter().map(|k| k.logp).sum::<f32>() / t.len() as f32 };
++            let (t, total) = self.asr.full_scored(x, l, beam, serial_dec);
++            let sc = match total {
++                _ if t.is_empty() => -1e9,
++                Some(total) => total / t.len() as f32,
++                None => t.iter().map(|k| k.logp).sum::<f32>() / t.len() as f32,
++            };
+             if best.as_ref().is_none_or(|b| sc > b.0) {
+                 best = Some((sc, t, l));
+             }
+@@ -229,10 +238,13 @@ pub struct Options {
      /// Save CPU in live sessions (for low/mid-range devices): run the end-of-turn head once per pause on a shorter
      /// window, count its time against the re-decode budget, and space out periodic re-decodes.
      pub low_cpu: bool,
@@ -83,6 +112,91 @@ index 22bf503..b471592 100644
 +        Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false, vad: None }
      }
  }
+diff --git a/src/model.rs b/src/model.rs
+index 9928948..26f9e95 100644
+--- a/src/model.rs
++++ b/src/model.rs
+@@ -1924,7 +1924,7 @@ impl Model {
+         }
+     }
+ 
+-    fn beam_tdt(&self, dur: &Linear, enc: &[f32], t: usize, lang: usize, beam: usize) -> Vec<Token> {
++    fn beam_tdt(&self, dur: &Linear, enc: &[f32], t: usize, lang: usize, beam: usize) -> (Vec<Token>, f32) {
+         let ep = self.joiner.enc.apply(enc, t);
+         let mut ihc = IhCache::default();
+         let (out, ids) = &self.joiner.out[lang];
+@@ -1946,7 +1946,7 @@ impl Model {
+         let mut buckets: Vec<Vec<Hyp>> = (0..t).map(|_| Vec::new()).collect();
+         let mut done: Vec<Hyp> = Vec::new();
+         if t == 0 {
+-            return Vec::new();
++            return (Vec::new(), 0.0);
+         }
+         buckets[0] = self.start_beam(lang);
+         for i in 0..t {
+@@ -2021,8 +2021,9 @@ impl Model {
+         vec![Hyp { dec: Decoding::new(self, lang), logp: 0.0, toks: Vec::new(), pending: false }]
+     }
+ 
+-    fn best(hyps: &[Hyp]) -> Vec<Token> {
+-        hyps.iter().max_by(|a, b| a.logp.total_cmp(&b.logp)).map(|h| h.toks.clone()).unwrap_or_default()
++    /// The most likely hypothesis: its tokens and its total log-probability (all frames, blanks included).
++    fn best(hyps: &[Hyp]) -> (Vec<Token>, f32) {
++        hyps.iter().max_by(|a, b| a.logp.total_cmp(&b.logp)).map_or((Vec::new(), 0.0), |h| (h.toks.clone(), h.logp))
+     }
+ 
+     /// TDT greedy (tdt_decode.py): after a token or blank the frame pointer moves on by the predicted duration (a blank
+@@ -2072,9 +2073,14 @@ impl Model {
+     /// instead of spinning between them (live re-decodes on a phone: ~10% fewer cycles, words ~7 ms later). The same
+     /// results either way.
+     pub fn full(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool) -> Vec<Token> {
++        self.full_scored(audio, lang, beam, serial_dec).0
++    }
++
++    /// `full` with the beam search's total log-probability of the text (None for greedy).
++    pub fn full_scored(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool) -> (Vec<Token>, Option<f32>) {
+         match self.encode_audio(audio, lang) {
+-            Some((enc, te)) => self.search(&enc, te, lang, beam, serial_dec),
+-            None => Vec::new(),
++            Some((enc, te)) => self.search_scored(&enc, te, lang, beam, serial_dec),
++            None => (Vec::new(), None),
+         }
+     }
+ 
+@@ -2090,17 +2096,26 @@ impl Model {
+ 
+     /// The decoding of an encoder output (`te` frames): beam search, or greedy for `beam` 1.
+     pub fn search(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool) -> Vec<Token> {
++        self.search_scored(enc, te, lang, beam, serial_dec).0
++    }
++
++    /// `search` with the total log-probability of the best hypothesis over all frames, blanks included (beam search
++    /// only; None for greedy).
++    pub fn search_scored(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool) -> (Vec<Token>, Option<f32>) {
+         let search = || {
+             if beam > 1 {
+-                if let Some(dur) = &self.dur {
+-                    return self.beam_tdt(dur, enc, te, lang, beam);
+-                }
+-                let mut hyps = self.start_beam(lang);
+-                self.beam_rnnt(enc, te, lang, &mut hyps, 0, beam);
+-                return Model::best(&hyps);
++                let (t, sc) = match &self.dur {
++                    Some(dur) => self.beam_tdt(dur, enc, te, lang, beam),
++                    None => {
++                        let mut hyps = self.start_beam(lang);
++                        self.beam_rnnt(enc, te, lang, &mut hyps, 0, beam);
++                        Model::best(&hyps)
++                    }
++                };
++                return (t, Some(sc));
+             }
+             let mut dec = Decoding::new(self, lang);
+-            self.greedy(enc, te, lang, &mut dec, 0)
++            (self.greedy(enc, te, lang, &mut dec, 0), None)
+         };
+         if serial_dec { crate::par::serial(search) } else { search() }
+     }
 diff --git a/src/session.rs b/src/session.rs
 index 616d65e..fdfc87b 100644
 --- a/src/session.rs
