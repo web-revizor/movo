@@ -97,8 +97,12 @@ export component PillWindow inherits Window {
 
     property <length> pad: 16px;
     property <length> header: 30px;
-    property <length> cy: pad + header / 2;
-    property <length> dx: pad + 6px;
+    // the compact conversation look folds into a dot: the dot goes to the middle, the rest fades out first
+    in property <bool> compact;
+    in property <float> fold;
+    property <float> shown-k: max(0, 1 - root.fold * 2);
+    property <length> cy: pad + header / 2 + (root.height / 2 - pad - header / 2) * root.fold;
+    property <length> dx: pad + 6px + (root.width / 2 - pad - 6px) * root.fold;
     property <length> button: 24px;
     property <length> button-gap: 8px;
     property <length> mark-x: root.width - pad - button;
@@ -132,6 +136,7 @@ export component PillWindow inherits Window {
     }
 
     state := Text {
+        visible: !(root.conv && root.compact);
         x: pad + 22px;
         y: cy - self.height / 2;
         text: root.state-text;
@@ -139,8 +144,9 @@ export component PillWindow inherits Window {
         font-size: root.state-font-px;
     }
     Text {
-        x: state.x + state.width + 10px;
+        x: state.visible ? state.x + state.width + 10px : state.x;
         y: cy - self.height / 2;
+        opacity: root.shown-k;
         text: root.timer;
         color: root.timer-color;
         font-size: root.state-font-px;
@@ -276,6 +282,7 @@ export component PillWindow inherits Window {
         { label: root.meter-them, w: root.meter-them-w, c: root.them-color },
     ]: Rectangle {
         visible: root.conv;
+        opacity: root.shown-k;
         x: meter-x - 48px;
         y: cy - 13px + i * 14px;
         width: 48px + meter-w;
@@ -308,6 +315,18 @@ export component PillWindow inherits Window {
         }
     }
 
+    // the conversation look moves with the mouse (the stop above it keeps its click)
+    callback drag(int);
+    TouchArea {
+        enabled: root.conv;
+        mouse-cursor: root.conv ? move : default;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.drag(0); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.drag(2); }
+        }
+        moved => { root.drag(1); }
+    }
+
     cstop := Rectangle {
         x: snap(mark-x);
         y: btn-y;
@@ -315,6 +334,7 @@ export component PillWindow inherits Window {
         height: btn;
         border-radius: 4px;
         visible: root.conv;
+        opacity: root.shown-k;
         background: cstop-ta.pressed ? root.stop-hover.with-alpha(0.2) : cstop-ta.has-hover ? root.stop-hover.with-alpha(0.3) : transparent;
         animate background { duration: 120ms; }
         Text {
@@ -329,7 +349,7 @@ export component PillWindow inherits Window {
             animate color { duration: 120ms; }
         }
         cstop-ta := TouchArea {
-            enabled: root.conv;
+            enabled: root.conv && root.fold < 0.5;
             mouse-cursor: pointer;
             clicked => { root.conversation-stop-clicked(); }
         }
@@ -339,7 +359,7 @@ export component PillWindow inherits Window {
         { label: root.label-me, c: root.me-color, ell: root.ellipsis-me },
         { label: root.label-them, c: root.them-color, ell: root.ellipsis-them },
     ]: Rectangle {
-        visible: root.conv;
+        visible: root.conv && !root.compact;
         x: pad;
         y: pad + header + 6px + i * 23px;
         width: root.width - 2 * pad;
@@ -361,7 +381,7 @@ export component PillWindow inherits Window {
     }
     // the words of both lines, cut off at the text column's edges
     Rectangle {
-        visible: root.conv;
+        visible: root.conv && !root.compact;
         x: pad + root.label-w;
         y: pad + header + 6px;
         width: root.width - 2 * pad - root.label-w;

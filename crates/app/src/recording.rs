@@ -85,6 +85,8 @@ pub struct Active {
     started: Instant,
     /// the ticker runs while this is true
     ticking: Arc<AtomicBool>,
+    /// both sides are recognized live (the pill shows their lines)
+    text: bool,
 }
 
 /// Both sides start now: what either stream kept from before is dropped (else one side starts early and the two
@@ -151,13 +153,13 @@ impl Active {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out, started: Instant::now(), ticking })
+        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out, started: Instant::now(), ticking, text: s.records_live_text })
     }
 
     /// What the pill shows now.
     pub fn conversation(&self) -> pill::Conversation {
         let (me, them) = self.recorder.draft();
-        pill::Conversation { seconds: self.started.elapsed().as_secs(), me_level: self.mic_feed.level(), them_level: self.out_feed.level(), me, them }
+        pill::Conversation { seconds: self.started.elapsed().as_secs(), me_level: self.mic_feed.level(), them_level: self.out_feed.level(), me, them, text: self.text }
     }
 
     /// A side that stopped recording, and why (each once).

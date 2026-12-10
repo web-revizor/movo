@@ -205,6 +205,7 @@ fn screen_states(p: pill::PillHandle, level: Rc<Cell<f32>>, dir: std::path::Path
                 them_level: 0.004 + 0.02 * (k * 0.7).cos().abs(),
                 me: me[..n.min(me.len())].join(" "),
                 them: them[..n.min(them.len())].join(" "),
+                text: true,
             });
         }
         let ready = dir.join(format!("{name}.ready"));
@@ -244,7 +245,7 @@ fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32
         if focus_is_ours() && !pr.fails.iter().any(|f| f.starts_with("focus")) {
             pr.check(false, "focus never comes to the pill");
         }
-        let send = |k: usize, n: usize| {
+        let send_text = |k: usize, n: usize, text: bool| {
             let t = k as f32 * 0.6;
             p.conversation(pill::Conversation {
                 seconds: 754 + k as u64 / 10,
@@ -252,8 +253,10 @@ fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32
                 them_level: 0.004 + 0.02 * (t * 0.7).cos().abs(),
                 me: me[..n.min(me.len())].join(" "),
                 them: them[..n.min(them.len())].join(" "),
+                text,
             });
         };
+        let send = |k: usize, n: usize| send_text(k, n, true);
         let shot = |name: &str| {
             if let Some((w, h, px)) = pill::snapshot() {
                 let mut b = w.to_le_bytes().to_vec();
@@ -275,17 +278,13 @@ fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32
                     let mut wr = RECT::default();
                     // SAFETY: plain query on our own window.
                     let _ = unsafe { GetWindowRect(h, &mut wr) };
-                    let size = pill::pill_size(true);
-                    let (x, y, w, hh) = pill::place_sized(work, scale, &look, size);
+                    let size = pill::pill_size(true, false);
+                    let (x, y, w, hh) = pill::conv_place(work, scale, &look, size);
                     pr.check(visible(h), "conversation shown");
                     pr.check(
                         (wr.left, wr.top) == (x, y) && (wr.right - wr.left - w).abs() <= 2 && (wr.bottom - wr.top - hh).abs() <= 2,
                         &format!("conversation placed and sized: want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top),
                     );
-                    let line = POINT { x: wr.left + (wr.right - wr.left) / 2, y: wr.top + (90.0 * scale * look.size) as i32 };
-                    let meters = POINT { x: wr.left + (380.0 * scale * look.size) as i32, y: wr.top + (31.0 * scale * look.size) as i32 };
-                    // SAFETY: plain queries.
-                    pr.check(unsafe { WindowFromPoint(line) } != h && unsafe { WindowFromPoint(meters) } != h, "clicks pass through the lines and the meters");
                     click(h, scale * look.size, 452.0);
                 }
                 if i == 24 {
@@ -303,15 +302,52 @@ fn conversation_states(p: pill::PillHandle, look: pill::Look, stops: Rc<Cell<i32
             34..=50 => send(i + 40, me.len()),
             51 => {
                 shot("conv-light");
-                shown_on.set(cursor_screen());
-                p.recording();
+                send_text(i, 0, false);
             }
-            55 => {
+            52..=118 => {
+                send_text(i, 0, false);
+                let (work, scale) = shown_on.get();
+                let size = pill::pill_size(true, true);
+                let (x, y, w, hh) = pill::conv_place(work, scale, &look, size);
+                let mut wr = RECT::default();
+                // SAFETY: plain query on our own window.
+                let _ = unsafe { GetWindowRect(h, &mut wr) };
+                let mut cur = POINT::default();
+                // SAFETY: plain query.
+                let _ = unsafe { GetCursorPos(&mut cur) };
+                // the person at the PC may rest the cursor on it, which keeps it open
+                let near = cur.x >= x - 60 && cur.x < x + w + 60 && cur.y >= y - 60 && cur.y < y + hh + 60;
+                if i == 56 {
+                    pr.check(
+                        (wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top) == (x, y, w, hh),
+                        &format!("without text: one row in the top right corner, want {x},{y} {w}×{hh}, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top),
+                    );
+                    shot("conv-compact-light");
+                }
+                if i == 112 {
+                    let d = (36.0 * scale * look.size).round() as i32;
+                    if near {
+                        println!("SKIP folding into a dot: the cursor rests on the pill");
+                    } else {
+                        pr.check(
+                            (wr.right - wr.left - d).abs() <= 1 && (wr.bottom - wr.top - d).abs() <= 1 && wr.right == x + w && wr.top == y,
+                            &format!("folded into a {d} px dot in its corner after 5 s, is {},{} {}×{}", wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top),
+                        );
+                        shot("conv-folded-light");
+                    }
+                }
+                if i == 118 {
+                    p.conversation_end();
+                    shown_on.set(cursor_screen());
+                    p.recording();
+                }
+            }
+            122 => {
                 let (good, how) = placed_as(h, shown_on.get(), &pill::Look { theme: "light".into(), ..look.clone() });
                 pr.check(visible(h) && good, &format!("a dictation replacing it takes the dictation size ({how})"));
                 p.cancelled();
             }
-            65 => {
+            132 => {
                 pr.check(!visible(h), "hidden after the dictation");
                 if !pr.fails.iter().any(|f| f.starts_with("focus")) {
                     println!("PASS focus never comes to the pill");
@@ -536,6 +572,7 @@ fn record_frames(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf)
                     them_level: if k >= 70 { 0.004 + 0.03 * (t * 0.7).cos().abs() } else { 0.003 },
                     me: words(&me, 4),
                     them: words(&them, 70),
+                    text: true,
                 });
                 save(dir.join("conversation").join(format!("{k:04}.rgba")), pill::snapshot());
             }

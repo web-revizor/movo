@@ -174,11 +174,14 @@ pub struct Look {
     pub side: f32,
     /// of the glass background: 0 opaque, 0.5 usual, 1 the bare blur (text and buttons stay opaque)
     pub transparency: f32,
+    /// where the conversation look sits, as the user dragged it: its corner's share (0..1) of the room the work area
+    /// leaves (x, y); None: the top right corner
+    pub conv_at: Option<(f32, f32)>,
 }
 
 impl Default for Look {
     fn default() -> Look {
-        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5 }
+        Look { position: "bottom-center".into(), theme: "auto".into(), size: 1.0, margin: scene::EDGE_MARGIN, side: scene::SIDE_OFFSET, transparency: 0.5, conv_at: None }
     }
 }
 
@@ -192,6 +195,8 @@ pub struct Conversation {
     /// each side's whole text so far; the pill shows the end that fits
     pub me: String,
     pub them: String,
+    /// show the lines; false: one row (dot, timer, meters, stop) that folds into a dot while the cursor is away
+    pub text: bool,
 }
 
 /// Where the dictation pill goes and its size, physical pixels (x, y, width, height): inside the work area `work` of a
@@ -201,9 +206,39 @@ pub fn place(work: RECT, dpi: f32, look: &Look) -> (i32, i32, i32, i32) {
     place_sized(work, dpi, look, (WIDTH, HEIGHT))
 }
 
-/// The logical size of the pill's look: the dictation one, or the conversation one.
-pub fn pill_size(conversation: bool) -> (f32, f32) {
-    if conversation { (WIDTH, talk::CONV_HEIGHT) } else { (WIDTH, HEIGHT) }
+/// The logical size of the pill's look: the dictation one, or the conversation one (with its lines, or `compact`).
+pub fn pill_size(conversation: bool, compact: bool) -> (f32, f32) {
+    match (conversation, compact) {
+        (true, true) => (scene::COMPACT_W, scene::COMPACT_H),
+        (true, false) => (WIDTH, talk::CONV_HEIGHT),
+        _ => (WIDTH, HEIGHT),
+    }
+}
+
+/// From the top right corner of the work area to the conversation look, logical pixels.
+pub const CONV_EDGE: f32 = 16.0;
+
+/// Where the conversation look of logical `size` goes, physical pixels (x, y, width, height): `look.conv_at` inside
+/// the work area, else its top right corner. Its own place, apart from the dictation pill's.
+pub fn conv_place(work: RECT, dpi: f32, look: &Look, size: (f32, f32)) -> (i32, i32, i32, i32) {
+    let s = dpi * look.size;
+    let (w, h) = ((size.0 * s).round() as i32, (size.1 * s).round() as i32);
+    let (room_x, room_y) = ((work.right - work.left - w).max(0), (work.bottom - work.top - h).max(0));
+    let (x, y) = match look.conv_at {
+        Some((fx, fy)) => (work.left + (fx.clamp(0.0, 1.0) * room_x as f32).round() as i32, work.top + (fy.clamp(0.0, 1.0) * room_y as f32).round() as i32),
+        None => {
+            let e = (CONV_EDGE * dpi).round() as i32;
+            ((work.right - w - e).max(work.left), (work.top + e).min(work.top + room_y))
+        }
+    };
+    (x, y, w, h)
+}
+
+/// The share (0..1) of the room the work area leaves that a pill at physical (x, y) of size (w, h) sits at: what
+/// `conv_place` reads back from `Look::conv_at`.
+pub fn conv_share(work: RECT, x: i32, y: i32, w: i32, h: i32) -> (f32, f32) {
+    let share = |at: i32, start: i32, room: i32| if room > 0 { ((at - start) as f32 / room as f32).clamp(0.0, 1.0) } else { 0.0 };
+    (share(x, work.left, work.right - work.left - w), share(y, work.top, work.bottom - work.top - h))
 }
 
 /// As `place`, for a pill of logical `size`.
@@ -269,8 +304,18 @@ struct PillUi {
     preview: bool,
     /// the configured look while a preview shows another one
     held: Option<Look>,
-    /// the window is laid out for the conversation look
+    /// the window is laid out for the conversation look (compact or not)
     laid_conversation: bool,
+    laid_compact: bool,
+    /// the work area it was placed in, and which sides the conversation look keeps while it folds (right, bottom)
+    work: RECT,
+    anchor: (bool, bool),
+    /// a drag of the conversation look: the cursor and the place where it began, and whether it moved yet
+    drag: Option<(POINT, (i32, i32), bool)>,
+    /// told the share (`conv_share`) where the user dropped the conversation look
+    moved: Option<Box<dyn Fn(f32, f32)>>,
+    /// the window's size now (the conversation look folding changes it each frame)
+    now_size: (i32, i32),
 }
 
 thread_local! {
@@ -289,7 +334,7 @@ impl PillHandle {
                 if let Some(p) = p.borrow_mut().as_mut() {
                     f(p, t);
                     // the other look on screen: its size and place at once
-                    if p.shown && p.laid_conversation != (p.scene.mode == scene::Mode::Conversation) {
+                    if p.shown && (p.laid_conversation != (p.scene.mode == scene::Mode::Conversation) || p.laid_compact != p.scene.compact) {
                         p.layout();
                     }
                     p.wake();
@@ -365,7 +410,7 @@ impl PillHandle {
         Self::with(move |p, t| {
             p.end_preview();
             let ui = &p.ui;
-            p.scene.conversation([&c.me, &c.them], [c.me_level, c.them_level], c.seconds, t, &mut |w| text_width(ui, w));
+            p.scene.conversation([&c.me, &c.them], [c.me_level, c.them_level], c.seconds, c.text, t, &mut |w| text_width(ui, w));
         });
     }
 
@@ -464,7 +509,24 @@ impl Pill {
                 preview: false,
                 held: None,
                 laid_conversation: false,
+                laid_compact: false,
+                work: RECT::default(),
+                anchor: (true, false),
+                drag: None,
+                moved: None,
+                now_size: (0, 0),
             })
+        });
+        PILL.with(|p| {
+            if let Some(p) = p.borrow().as_ref() {
+                p.ui.on_drag(|k| {
+                    PILL.with(|p| {
+                        if let Some(p) = p.borrow_mut().as_mut() {
+                            p.drag(k);
+                        }
+                    })
+                });
+            }
         });
         // winit makes the window once the event loop runs: styles go on at the first tick that finds it
         let t = slint::Timer::default();
@@ -486,6 +548,16 @@ impl Pill {
         PILL.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
                 p.ui.on_conversation_stop_clicked(f);
+            }
+        });
+    }
+
+    /// `f`: the user dropped the conversation look somewhere else; gets its place as `Look::conv_at` reads it (keep
+    /// it for the next recordings). UI thread, after `start`; replaces an earlier one.
+    pub fn on_conversation_moved(f: impl Fn(f32, f32) + 'static) {
+        PILL.with(|p| {
+            if let Some(p) = p.borrow_mut().as_mut() {
+                p.moved = Some(Box::new(f));
             }
         });
     }
@@ -565,13 +637,22 @@ impl PillUi {
         self.scene.from_top = self.look.position.starts_with("top");
         let (work, dpi) = screen_under_cursor();
         let conversation = self.scene.mode == scene::Mode::Conversation;
+        let compact = conversation && self.scene.compact;
         self.laid_conversation = conversation;
-        let size = pill_size(conversation);
+        self.laid_compact = self.scene.compact;
+        let size = pill_size(conversation, compact);
         self.ui.set_win_w(size.0);
         self.ui.set_win_h(size.1);
-        let (x, y, w, h) = place_sized(work, dpi, &self.look, size);
+        let (x, y, w, h) = if conversation { conv_place(work, dpi, &self.look, size) } else { place_sized(work, dpi, &self.look, size) };
+        if conversation {
+            // it slides in from the nearer edge and folds toward its nearer corner
+            self.anchor = (x + w / 2 > (work.left + work.right) / 2, y + h / 2 > (work.top + work.bottom) / 2);
+            self.scene.from_top = !self.anchor.1;
+        }
+        self.work = work;
         self.home = (x, y);
         self.size = (w, h);
+        self.now_size = (w, h);
         let scale = dpi * self.look.size;
         if scale != self.scale {
             self.scale = scale;
@@ -667,25 +748,82 @@ impl PillUi {
             ui.set_ellipsis_me(f.lines[0].ellipsis);
             ui.set_ellipsis_them(f.lines[1].ellipsis);
         }
-        let y = self.home.1 + (f.dy * self.scale).round() as i32;
+        ui.set_compact(f.compact);
+        ui.set_fold(f.fold);
+        // folding: from the full size to the dot's, toward the corner it keeps
+        let (w, h) = if f.compact {
+            let d = scene::DOT_SIZE * self.scale;
+            let lerp = |a: i32, b: f32| (a as f32 + (b - a as f32) * f.fold).round() as i32;
+            (lerp(self.size.0, d), lerp(self.size.1, d))
+        } else {
+            self.size
+        };
+        if (w, h) != self.now_size {
+            self.now_size = (w, h);
+            ui.set_win_w(w as f32 / self.scale);
+            ui.set_win_h(h as f32 / self.scale);
+        }
+        let x = if self.anchor.0 && f.conversation { self.home.0 + self.size.0 - w } else { self.home.0 };
+        let y0 = if self.anchor.1 && f.conversation { self.home.1 + self.size.1 - h } else { self.home.1 };
+        let y = y0 + (f.dy * self.scale).round() as i32;
         // SAFETY: our window.
         unsafe {
-            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), self.home.0, y, self.size.0, self.size.1, SWP_NOACTIVATE);
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), (f.alpha * 255.0).round() as u8, LWA_ALPHA);
         }
-        // clicks go through the pill except on its buttons
-        let over = (f.buttons || f.conversation) && !self.preview && self.cursor_on_buttons(f.conversation, y);
+        let mut c = POINT::default();
+        // SAFETY: plain query.
+        let _ = unsafe { GetCursorPos(&mut c) };
+        let on_pill = c.x >= x && c.x < x + w && c.y >= y && c.y < y + h;
+        if f.conversation {
+            self.scene.hover(now(), on_pill || self.drag.is_some());
+        }
+        // clicks go through the pill except on its buttons; the conversation look takes them all (it can be dragged)
+        let s = self.scale;
+        let over = !self.preview
+            && (self.drag.is_some()
+                || (f.conversation && on_pill)
+                || (f.buttons && on_pill && on_buttons(false, (c.x - x) as f32 / s, (c.y - y) as f32 / s)));
         if over != self.hover {
             self.set_click_through(hwnd, !over);
         }
     }
 
-    fn cursor_on_buttons(&self, conversation: bool, y: i32) -> bool {
+    /// The conversation look dragged with the mouse: 0 pressed, 1 moved, 2 released. Only the place changes here;
+    /// the next frame moves the window (moving it inside the mouse event would deliver that event again).
+    fn drag(&mut self, k: i32) {
         let mut c = POINT::default();
         // SAFETY: plain query.
         let _ = unsafe { GetCursorPos(&mut c) };
-        let s = self.scale;
-        on_buttons(conversation, (c.x - self.home.0) as f32 / s, (c.y - y) as f32 / s)
+        match (k, self.drag) {
+            (0, _) => self.drag = Some((c, self.home, false)),
+            (1, Some((start, home, _))) => {
+                let (dx, dy) = (c.x - start.x, c.y - start.y);
+                if dx.abs() + dy.abs() < 3 && !self.drag.is_some_and(|d| d.2) {
+                    return;
+                }
+                // kept on the screen under the cursor
+                let (work, _) = screen_under_cursor();
+                let x = (home.0 + dx).clamp(work.left, (work.right - self.size.0).max(work.left));
+                let y = (home.1 + dy).clamp(work.top, (work.bottom - self.size.1).max(work.top));
+                self.home = (x, y);
+                self.work = work;
+                self.drag = Some((start, home, true));
+            }
+            (2, Some((_, _, moved))) => {
+                self.drag = None;
+                if moved {
+                    let w = self.work;
+                    self.anchor = (self.home.0 + self.size.0 / 2 > (w.left + w.right) / 2, self.home.1 + self.size.1 / 2 > (w.top + w.bottom) / 2);
+                    let at = conv_share(w, self.home.0, self.home.1, self.size.0, self.size.1);
+                    self.look.conv_at = Some(at);
+                    if let Some(f) = &self.moved {
+                        f(at.0, at.1);
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     fn set_click_through(&mut self, hwnd: HWND, through: bool) {
@@ -749,11 +887,28 @@ mod tests {
 
     #[test]
     fn conversation_look_size_and_place() {
-        let (w, h) = pill_size(true);
+        let (w, h) = pill_size(true, false);
         assert_eq!((w, h), (480.0, 114.0), "as wide as dictation, two lines instead of three");
         // same edge rules: bottom centre 140 px up, and at 150 % × 130 % sized by both
         assert_eq!(place_sized(WORK, 1.0, &Look::default(), (w, h)), ((1920 - 480) / 2, 1040 - 140 - 114, 480, 114));
         assert_eq!(place_sized(WORK, 1.5, &look("top-left", 1.3, 60.0), (w, h)), (45, 90, 936, 222));
+    }
+
+    #[test]
+    fn conversation_look_has_its_own_place() {
+        let size = pill_size(true, true);
+        assert_eq!(size, (260.0, 62.0), "one row");
+        // top right by default, whatever the dictation pill's place
+        assert_eq!(conv_place(WORK, 1.0, &Look::default(), size), (1920 - 260 - 16, 16, 260, 62));
+        assert_eq!(conv_place(WORK, 1.5, &look("bottom-left", 1.0, 140.0), size), (1920 - 390 - 24, 24, 390, 93));
+        // where it was dropped, as a share of the room: the same spot on a screen of another size
+        let at = conv_share(WORK, 830, 489, 260, 62);
+        assert_eq!(conv_place(WORK, 1.0, &Look { conv_at: Some(at), ..Look::default() }, size), (830, 489, 260, 62));
+        let other = RECT { left: -2560, top: 0, right: 0, bottom: 1400 };
+        let (x, y, ..) = conv_place(other, 1.0, &Look { conv_at: Some((1.0, 0.5)), ..Look::default() }, size);
+        assert_eq!((x, y), (-260, (1400 - 62) / 2));
+        // a share out of range stays on screen
+        assert_eq!(conv_place(WORK, 1.0, &Look { conv_at: Some((7.0, -1.0)), ..Look::default() }, size), (1920 - 260, 0, 260, 62));
     }
 
     #[test]

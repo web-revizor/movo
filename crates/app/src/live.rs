@@ -48,6 +48,8 @@ enum Event {
     RecordDone(PathBuf, PassEnd),
     /// the pill's stop of a conversation recording
     RecordStop,
+    /// the user dropped the recording pill there (`Settings::records_pill_at`)
+    PillMoved(f32, f32),
     /// a recording runs: the pill shows it anew
     RecordTick,
     /// the settings window asks about a record, by its folder name
@@ -284,6 +286,10 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     let conversation_stop = tx.clone();
     Pill::on_conversation_stop(move || {
         let _ = conversation_stop.send(Event::RecordStop);
+    });
+    let moved = tx.clone();
+    Pill::on_conversation_moved(move |x, y| {
+        let _ = moved.send(Event::PillMoved(x, y));
     });
     let answer = tx.clone();
     Pill::on_offer(move |yes| {
@@ -761,6 +767,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     let _ = tx.send(Event::RecordOpen(key));
                 }
             }
+            Event::PillMoved(x, y) => {
+                c.parts.s.records_pill_at = Some((x, y));
+                save_one(path, |s| s.records_pill_at = Some((x, y)));
+            }
             Event::RecordStop => {
                 if c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
@@ -1053,6 +1063,7 @@ fn pill_look(s: &Settings) -> pill::Look {
         margin: s.overlay_margin as f32,
         side: s.overlay_side_margin as f32,
         transparency: s.overlay_transparency as f32 / 100.0,
+        conv_at: s.records_pill_at,
     }
 }
 

@@ -50,6 +50,13 @@ pub const MARK_S: f64 = 0.2;
 pub const SPIN_S: f64 = 0.9;
 pub const BARS: usize = 16;
 pub const LEVEL_DB: (f32, f32) = (-58.0, -18.0);
+/// The conversation look without text: one row (dot, timer, meters, stop).
+pub const COMPACT_W: f32 = 260.0;
+pub const COMPACT_H: f32 = 2.0 * PAD + HEADER;
+/// It folds into a dot this big after this long without the cursor on it; the cursor on it unfolds it.
+pub const DOT_SIZE: f32 = 36.0;
+pub const FOLD_AFTER_S: f64 = 5.0;
+pub const FOLD_S: f64 = 0.25;
 
 pub fn listening() -> &'static str {
     texts::tr("Слухаю…")
@@ -174,6 +181,9 @@ pub struct Frame {
     pub meters: [f32; 2],
     pub lines: [LineOut; 2],
     pub label_w: f32,
+    /// the conversation look without text (one row), and how far it is folded into a dot (0..1, eased)
+    pub compact: bool,
+    pub fold: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -206,6 +216,11 @@ pub struct Scene {
     /// slide from above (pill at the top of the screen)
     pub from_top: bool,
     pub talk: Talk,
+    /// the conversation look without text; folding state: linear 0..1, the frame time it was at, the cursor last on it
+    pub compact: bool,
+    fold: f32,
+    fold_at: f64,
+    seen_at: f64,
 }
 
 pub fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -215,6 +230,12 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
         ((x + (y - x) * t).round() as u32) << s
     };
     ch(16) | ch(8) | ch(0)
+}
+
+/// Slow start and end (0..1).
+pub fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 pub fn ease_out(t: f64) -> f32 {
@@ -245,6 +266,10 @@ impl Scene {
             glass: true,
             from_top: false,
             talk: Talk::new(space),
+            compact: false,
+            fold: 0.0,
+            fold_at: 0.0,
+            seen_at: 0.0,
         }
     }
 
@@ -279,14 +304,25 @@ impl Scene {
 
     /// A conversation being recorded: each side's whole text so far (me, them), RMS levels and its length. Replaces
     /// whatever the pill showed.
-    pub fn conversation(&mut self, texts: [&str; 2], levels: [f32; 2], seconds: u64, now: f64, measure: &mut dyn FnMut(&str) -> f32) {
+    /// `text`: the lines are shown; without them the look is one row that folds into a dot after `FOLD_AFTER_S`
+    /// without the cursor on it.
+    pub fn conversation(&mut self, texts: [&str; 2], levels: [f32; 2], seconds: u64, text: bool, now: f64, measure: &mut dyn FnMut(&str) -> f32) {
+        self.compact = !text;
         if self.mode != Mode::Conversation || self.is_away() {
             if self.mode != Mode::Conversation {
                 self.talk.reset();
+                (self.fold, self.fold_at, self.seen_at) = (0.0, now, now);
             }
             self.enter(Mode::Conversation, talk::title(), MAGENTA, now);
         }
         self.talk.update(texts, levels, seconds, now, measure);
+    }
+
+    /// Whether the cursor is on the pill now: it unfolds and stays open while it is.
+    pub fn hover(&mut self, now: f64, on: bool) {
+        if on {
+            self.seen_at = now;
+        }
     }
 
     pub fn processing(&mut self, now: f64) {
@@ -430,6 +466,13 @@ impl Scene {
         };
         let words = self.layout(now, sheen, measure);
         let conversation = self.mode == Mode::Conversation;
+        let compact = conversation && self.compact;
+        // folding counts from the moment the wait ended, unfolding from the frame before
+        let since = now - self.seen_at - FOLD_AFTER_S;
+        let step = ((now - self.fold_at).max(0.0) / FOLD_S) as f32;
+        self.fold = if compact && since >= 0.0 { (self.fold + step).min((since / FOLD_S) as f32).max(self.fold).min(1.0) } else { (self.fold - step).max(0.0) };
+        self.fold_at = now;
+        let fold = smooth(self.fold);
         let (meters, lines, label_w) = if conversation {
             (self.talk.meters().map(talk::meter_width), self.talk.lines(now, &p, measure), self.talk.label_width(measure))
         } else {
@@ -457,6 +500,8 @@ impl Scene {
             meters,
             lines,
             label_w,
+            compact,
+            fold,
         }
     }
 
@@ -671,7 +716,7 @@ mod tests {
         s.recording(0.0);
         s.text("диктую", "", 0.0);
         frame(&mut s, 1.0);
-        s.conversation(["Привіт", "Добрий день"], [0.05, 0.0], 75, 2.0, &mut |w| w.chars().count() as f32 * 9.0);
+        s.conversation(["Привіт", "Добрий день"], [0.05, 0.0], 75, true, 2.0, &mut |w| w.chars().count() as f32 * 9.0);
         let f = frame(&mut s, 3.0);
         assert!(f.conversation && !f.buttons && f.words.is_empty(), "dictation parts gone");
         assert_eq!((f.state_text.as_str(), f.timer.as_str()), (talk::title(), "1:15"));
@@ -683,9 +728,37 @@ mod tests {
         assert!(frame(&mut s, 4.0 + SLIDE_S / 2.0).alpha < 1.0);
         assert!(!frame(&mut s, 4.0 + SLIDE_S + 0.01).visible);
         // the next conversation starts clean, sliding in
-        s.conversation(["", ""], [0.0; 2], 0, 5.0, &mut |_| 10.0);
+        s.conversation(["", ""], [0.0; 2], 0, true, 5.0, &mut |_| 10.0);
         let f = frame(&mut s, 5.0);
         assert!(f.visible && f.alpha == 0.0 && f.lines.iter().all(|l| l.words.is_empty()));
+    }
+
+    #[test]
+    fn compact_conversation_folds_into_a_dot_and_the_cursor_unfolds_it() {
+        let mut s = scene();
+        let m = &mut |_: &str| 10.0;
+        s.conversation(["", ""], [0.02, 0.0], 0, false, 0.0, m);
+        let mut f = frame(&mut s, 0.1);
+        assert!(f.compact && f.fold == 0.0);
+        // the cursor on it at 2 s: still open 5 s after that, folding when they pass
+        s.hover(2.0, true);
+        f = frame(&mut s, 6.9);
+        assert_eq!(f.fold, 0.0, "open 5 s after the cursor left");
+        f = frame(&mut s, 7.0 + FOLD_S / 2.0);
+        assert!(f.fold > 0.1 && f.fold < 0.9, "folding, not jumping: {}", f.fold);
+        f = frame(&mut s, 7.0 + FOLD_S + 0.05);
+        assert_eq!(f.fold, 1.0);
+        // the cursor comes back: it unfolds over the same time (frames come every few ms)
+        assert_eq!(frame(&mut s, 8.99).fold, 1.0);
+        s.hover(9.0, true);
+        frame(&mut s, 9.0);
+        f = frame(&mut s, 9.0 + FOLD_S / 2.0);
+        assert!(f.fold > 0.1 && f.fold < 0.9, "unfolding: {}", f.fold);
+        f = frame(&mut s, 9.0 + FOLD_S + 0.05);
+        assert_eq!(f.fold, 0.0);
+        // with the text shown it never folds
+        s.conversation(["а", "б"], [0.0; 2], 9, true, 10.0, m);
+        assert!(!frame(&mut s, 30.0).compact && frame(&mut s, 31.0).fold == 0.0);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 r"""Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
 window), waits for it to end, copies the exe over, starts it again.
+Then watches the exe for 15 s: an update downloaded earlier is applied at the start and replaces the build (exit 1).
 
 python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>] [--stale-ok]
 
@@ -133,6 +134,13 @@ def main():
     time.sleep(3)
     running = daily_trays(app)
     print(f"started {app} (pid {running[0][1]})" if running else "started, but no tray window yet")
+    # an update downloaded earlier is applied at the start and puts the release exe over this build
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        if not app.is_file() or app.read_bytes() != args.exe.read_bytes():
+            sys.exit(f"{app} was replaced right after the start (an update downloaded earlier was applied); "
+                     "run this again to put the build back")
+        time.sleep(1)
     sys.exit(0 if running else 1)
 
 
