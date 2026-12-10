@@ -1,5 +1,10 @@
 # What's new in Movo
 
+## 1.2.5 — 2026-12-10
+
+### Fixed
+- Movo no longer offers to record a conversation while you record a voice message in a messenger. The offer shows once you hear the other person, as in a call.
+
 ## 1.2.4 — 2026-12-10
 
 ### New
