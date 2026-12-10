@@ -110,6 +110,7 @@ fn sample() -> Form {
         records_offer: true,
         records_speakers: true,
         records_keep_audio: false,
+        records_live_text: false,
         record_formats: vec![("md".into(), "Markdown (.md)".into()), ("txt".into(), "Текст (.txt)".into())],
         record_format: 0,
         records_delete_on_uninstall: false,

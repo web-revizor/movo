@@ -83,6 +83,8 @@ pub struct Settings {
     pub records_speakers: bool,
     /// Keep the audio after the text is written.
     pub records_keep_audio: bool,
+    /// Recognize both sides while recording, for the pill's text and the draft (off: the text comes from the pass).
+    pub records_live_text: bool,
     /// one of `RECORD_FORMATS`
     pub records_format: String,
     /// Uninstalling Movo deletes the records too (else they stay, like the settings).
@@ -129,6 +131,7 @@ impl Default for Settings {
             records_offer: true,
             records_speakers: true,
             records_keep_audio: false,
+            records_live_text: false,
             records_format: "md".into(),
             records_delete_on_uninstall: false,
             keep_dictations: false,
@@ -288,6 +291,7 @@ impl Settings {
             records_offer: r.get("records_offer", d.records_offer, Value::as_bool),
             records_speakers: r.get("records_speakers", d.records_speakers, Value::as_bool),
             records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
+            records_live_text: r.get("records_live_text", d.records_live_text, Value::as_bool),
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
             keep_dictations: r.get("keep_dictations", d.keep_dictations, Value::as_bool),
@@ -333,6 +337,7 @@ impl Settings {
             ("records_offer", json!(self.records_offer)),
             ("records_speakers", json!(self.records_speakers)),
             ("records_keep_audio", json!(self.records_keep_audio)),
+            ("records_live_text", json!(self.records_live_text)),
             ("records_format", json!(self.records_format)),
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
             ("keep_dictations", json!(self.keep_dictations)),
@@ -489,13 +494,14 @@ mod tests {
         assert!(bad.is_empty());
         assert!(s.records_offer && s.records_speakers && !s.records_keep_audio);
         assert_eq!(s.records_format, "md");
-        let (mut s, bad) = Settings::parse(r#"{"records_keep_audio": true, "records_format": "txt", "records_speakers": false}"#);
+        let (mut s, bad) = Settings::parse(r#"{"records_keep_audio": true, "records_live_text": true, "records_format": "txt", "records_speakers": false}"#);
         assert!(bad.is_empty(), "{bad:?}");
         assert!(s.records_keep_audio && !s.records_speakers);
         assert_eq!(s.records_format, "txt");
         s.records_offer = false;
         let (back, _) = Settings::parse(&s.to_json());
-        assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers);
+        assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers && back.records_live_text);
+        assert!(!Settings::default().records_live_text, "off unless turned on");
         assert_eq!(back.records_format, "txt");
         let (s, bad) = Settings::parse(r#"{"records_format": "docx"}"#);
         assert_eq!((s.records_format.as_str(), bad.len()), ("md", 1));

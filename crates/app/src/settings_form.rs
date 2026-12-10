@@ -156,6 +156,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         records_offer: s.records_offer,
         records_speakers: s.records_speakers,
         records_keep_audio: s.records_keep_audio,
+        records_live_text: s.records_live_text,
         record_formats: crate::records_ui::formats(),
         record_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
         records_delete_on_uninstall: s.records_delete_on_uninstall,
@@ -212,6 +213,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.records_offer = f.records_offer;
     s.records_speakers = f.records_speakers;
     s.records_keep_audio = f.records_keep_audio;
+    s.records_live_text = f.records_live_text;
     // records_format is the last one a record was saved in: set by saving one, never by this form
     s.records_delete_on_uninstall = f.records_delete_on_uninstall;
     s.auto_update = f.auto_update;
@@ -405,11 +407,11 @@ mod tests {
     fn records_settings_reach_the_settings() {
         let s = settings(|_| {});
         let (mut f, lists) = form(&s, &model(), &[], false);
-        assert_eq!((f.records_offer, f.records_speakers, f.records_keep_audio), (true, true, false));
-        (f.records_offer, f.records_speakers, f.records_keep_audio) = (false, false, true);
+        assert_eq!((f.records_offer, f.records_speakers, f.records_keep_audio, f.records_live_text), (true, true, false, false));
+        (f.records_offer, f.records_speakers, f.records_keep_audio, f.records_live_text) = (false, false, true, true);
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
-        assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio), (false, false, true));
+        assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio, back.records_live_text), (false, false, true, true));
         assert!(!f.records_delete_on_uninstall);
         f.records_delete_on_uninstall = true;
         apply(&f, &lists, &mut back);

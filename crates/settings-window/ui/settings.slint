@@ -661,6 +661,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> records-offer;
     in-out property <bool> records-speakers;
     in-out property <bool> records-keep-audio;
+    in-out property <bool> records-live-text;
     in-out property <bool> records-delete-on-uninstall;
     // what a record can be saved as (names in the menu, extensions), and the one «Зберегти» uses now
     in property <[string]> record-formats;
@@ -993,6 +994,15 @@ export component SettingsWindow inherits Window {
                                     note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
                                     Toggle {
                                         checked <=> root.records-keep-audio;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Показувати текст під час запису");
+                                    note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
+                                    Toggle {
+                                        checked <=> root.records-live-text;
                                         toggled => { root.changed = true; }
                                     }
                                 }

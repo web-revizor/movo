@@ -62,6 +62,8 @@ pub struct Form {
     pub records_offer: bool,
     pub records_speakers: bool,
     pub records_keep_audio: bool,
+    /// recognize both sides while recording (the pill's text)
+    pub records_live_text: bool,
     /// what a record can be saved as: (extension, name in the menu); `record_format` is the one «Зберегти» uses now
     pub record_formats: Vec<(String, String)>,
     pub record_format: usize,
@@ -824,6 +826,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_records_offer(f.records_offer);
     ui.set_records_speakers(f.records_speakers);
     ui.set_records_keep_audio(f.records_keep_audio);
+    ui.set_records_live_text(f.records_live_text);
     ui.set_record_formats(strings(&f.record_formats.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()));
     ui.set_record_format_exts(strings(&f.record_formats.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>()));
     ui.set_record_format(f.record_format as i32);
@@ -874,6 +877,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         records_offer: ui.get_records_offer(),
         records_speakers: ui.get_records_speakers(),
         records_keep_audio: ui.get_records_keep_audio(),
+        records_live_text: ui.get_records_live_text(),
         record_formats: f.record_formats.clone(),
         record_format: ui.get_record_format().max(0) as usize,
         records_delete_on_uninstall: ui.get_records_delete_on_uninstall(),

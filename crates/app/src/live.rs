@@ -432,6 +432,10 @@ fn control(
     if !first {
         c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
     }
+    if c.parts.records.passing() {
+        c.parts.tray.set(Icon::Idle, tr("Movo: обробляється запис"));
+        c.parts.tray.notice(tr("Запис розмови"), tr("Обробляю запис, перерваний минулого разу. Коли текст буде готовий, з'явиться сповіщення"));
+    }
     // the first start of a newer version shows what changed since the one seen last
     let current = env!("CARGO_PKG_VERSION");
     if c.parts.s.last_seen_version != current {
@@ -1010,8 +1014,14 @@ fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
 
 /// A record's pass ended: a notice, and dictation back when it was the current recording.
 fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
-    if c.parts.records.finished(dir) {
-        c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
+    c.parts.records.finished(dir);
+    // a dictation or a recording keeps its own tray state
+    if c.parts.records.phase() != Phase::Recording && !c.parts.recording {
+        if c.parts.records.passing() {
+            c.parts.tray.set(Icon::Idle, tr("Movo: обробляється запис"));
+        } else {
+            c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
+        }
     }
     refresh_records(c);
     match r {

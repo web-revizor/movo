@@ -13,7 +13,7 @@ use audio::{Feed, device};
 use texts::{tr, trf};
 
 use crate::calls::App;
-use crate::records_pass::{LiveDraft, Paths};
+use crate::records_pass::{LiveDraft, NoDraft, Paths};
 use crate::settings::Settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -126,13 +126,16 @@ impl Active {
             m.app = app.map(|a| a.name.clone());
         })?;
         let half = (s.cpu_threads() / 2).max(1);
-        let (d1, d2) = (LiveDraft::start(s, model, half, true)?, LiveDraft::start(s, model, half, true)?);
+        let draft = || -> Result<Box<dyn records::Draft + Send>, String> {
+            Ok(if s.records_live_text { Box::new(LiveDraft::start(s, model, half, true)?) } else { Box::new(NoDraft) })
+        };
+        let (d1, d2) = (draft()?, draft()?);
         let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
         let t0 = Instant::now();
         let recorder = records::Recorder::start(
             rec,
-            records::Stream { rate: me_rate, rx: me_rx, draft: Box::new(d1) },
-            records::Stream { rate: them_rate, rx: them_rx, draft: Box::new(d2) },
+            records::Stream { rate: me_rate, rx: me_rx, draft: d1 },
+            records::Stream { rate: them_rate, rx: them_rx, draft: d2 },
             Arc::new(move || t0.elapsed().as_secs_f64()),
         )?;
         let ticking = Arc::new(AtomicBool::new(true));
@@ -249,6 +252,11 @@ impl Passes {
         self.tx.send(dir).is_ok()
     }
 
+    /// A pass is queued or running.
+    pub fn busy(&self) -> bool {
+        self.queued.lock().is_ok_and(|q| !q.is_empty())
+    }
+
     /// Stops the pass of `dir`, running or still waiting; false when it is neither.
     pub fn stop(&self, dir: &Path) -> bool {
         self.queued.lock().ok().and_then(|q| q.get(dir).map(|s| s.store(true, Ordering::SeqCst))).is_some()
@@ -279,6 +287,11 @@ impl Records {
             passes.add(r.dir);
         }
         Ok(Records { phases: Phases::new(), view: Arc::new(Mutex::new(Phase::Idle)), active: None, current: None, passes, settings, root, model: model.to_path_buf(), tick })
+    }
+
+    /// A record's pass is queued or running (the user's last recording, or one an earlier run left).
+    pub fn passing(&self) -> bool {
+        self.passes.busy()
     }
 
     /// The phase as the tray menu reads it.
@@ -574,12 +587,14 @@ mod tests {
         let passes = Passes::with(work, done).unwrap();
         assert!(passes.add(a.clone()) && passes.add(b.clone()));
         assert!(!passes.add(b.clone()), "a record waiting already is not queued twice");
+        assert!(passes.busy());
         assert_eq!(began.recv_timeout(Duration::from_secs(5)), Ok(a.clone()));
         assert!(passes.stop(&b), "the waiting one");
         assert!(passes.stop(&a), "the running one");
         assert!(!passes.stop(Path::new("c")), "one never queued");
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((a, PassEnd::Stopped)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((b.clone(), PassEnd::Stopped)));
+        assert!(!passes.busy(), "nothing left once both ended");
         // passed (or stopped) once, it can be queued again
         assert!(passes.add(b));
     }

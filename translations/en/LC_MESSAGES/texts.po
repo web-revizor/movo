@@ -286,6 +286,9 @@ msgstr "Movo: recording a conversation"
 msgid "Movo: обробляється запис"
 msgstr "Movo: processing the recording"
 
+msgid "Обробляю запис, перерваний минулого разу. Коли текст буде готовий, з'явиться сповіщення"
+msgstr "Processing the recording interrupted last time. You'll get a notification when the text is ready"
+
 msgid "Запис розмови"
 msgstr "Conversation recording"
 

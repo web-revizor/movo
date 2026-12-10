@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
 
 use engine::{AutoGain, Models, Options, Pipeline};
 
@@ -166,7 +166,8 @@ pub struct LiveDraft {
     tx: Option<SyncSender<Vec<f32>>>,
     text: Arc<Mutex<(u64, String)>>,
     seen: u64,
-    worker: Option<JoinHandle<String>>,
+    /// set at the stop: the draft thread ends after its current block
+    quit: Arc<AtomicBool>,
 }
 
 impl LiveDraft {
@@ -176,26 +177,43 @@ impl LiveDraft {
         let (lang, beam) = (s.lang.clone(), s.beam);
         let mut gain = s.auto_gain.then(AutoGain::default);
         Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock })?;
-        LiveDraft::spawn(move |rx, shared| {
-            let Ok(mut p) = Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock }) else { return String::new() };
+        LiveDraft::spawn(move |rx, shared, quit| {
+            let Ok(mut p) = Pipeline::new(&m, 16000, &langs(&lang), Options { beam, wall_clock }) else { return };
             for x in rx {
+                if quit.load(Ordering::SeqCst) {
+                    return;
+                }
                 if let Some(u) = p.push(&x, gain.as_mut())
                     && let Ok(mut g) = shared.lock()
                 {
                     *g = (g.0 + 1, u.text);
                 }
             }
-            p.finish(gain.as_mut())
         })
     }
 
-    /// The draft thread runs `work` on the audio queue; the text it sets (with a change count) is what `push` returns.
-    fn spawn(work: impl FnOnce(Receiver<Vec<f32>>, Arc<Mutex<(u64, String)>>) -> String + Send + 'static) -> Result<LiveDraft, String> {
+    /// The draft thread runs `work` on the audio queue until `quit`; the text it sets (with a change count) is what
+    /// `push` and `finish` return.
+    fn spawn(work: impl FnOnce(Receiver<Vec<f32>>, Arc<Mutex<(u64, String)>>, Arc<AtomicBool>) + Send + 'static) -> Result<LiveDraft, String> {
         let (tx, rx) = sync_channel::<Vec<f32>>(BACKLOG);
         let text = Arc::new(Mutex::new((0u64, String::new())));
-        let shared = text.clone();
-        let worker = std::thread::Builder::new().name("record-draft-asr".into()).spawn(move || work(rx, shared)).map_err(|e| e.to_string())?;
-        Ok(LiveDraft { tx: Some(tx), text, seen: 0, worker: Some(worker) })
+        let quit = Arc::new(AtomicBool::new(false));
+        let (shared, q) = (text.clone(), quit.clone());
+        std::thread::Builder::new().name("record-draft-asr".into()).spawn(move || work(rx, shared, q)).map_err(|e| e.to_string())?;
+        Ok(LiveDraft { tx: Some(tx), text, seen: 0, quit })
+    }
+}
+
+/// No live recognition: the text comes from the pass after the recording.
+pub struct NoDraft;
+
+impl records::Draft for NoDraft {
+    fn push(&mut self, _: &[f32]) -> Option<String> {
+        None
+    }
+
+    fn finish(self: Box<Self>) -> String {
+        String::new()
     }
 }
 
@@ -218,9 +236,12 @@ impl records::Draft for LiveDraft {
         Some(g.1.clone())
     }
 
+    /// The text shown so far, at once: a draft behind the recording is not caught up (the pass writes the text),
+    /// so the stop never waits for it.
     fn finish(mut self: Box<Self>) -> String {
+        self.quit.store(true, Ordering::SeqCst);
         self.tx = None;
-        self.worker.take().and_then(|w| w.join().ok()).unwrap_or_default()
+        self.text.lock().map(|g| g.1.clone()).unwrap_or_default()
     }
 }
 
@@ -232,9 +253,10 @@ mod tests {
     #[test]
     fn draft_backlog_is_bounded_and_push_never_waits() {
         let (go, wait) = std::sync::mpsc::channel::<()>();
-        let d = LiveDraft::spawn(move |rx, _| {
+        let (count, counted) = std::sync::mpsc::channel::<usize>();
+        let d = LiveDraft::spawn(move |rx, _, _| {
             let _ = wait.recv(); // a draft far behind the recording
-            rx.iter().count().to_string()
+            let _ = count.send(rx.iter().count());
         })
         .unwrap();
         let mut d: Box<dyn Draft> = Box::new(d);
@@ -244,7 +266,30 @@ mod tests {
         }
         assert!(t.elapsed() < std::time::Duration::from_secs(2), "push waited for the draft");
         go.send(()).unwrap();
-        let queued: usize = d.finish().parse().unwrap();
+        d.finish();
+        let queued = counted.recv().unwrap();
         assert!(queued <= BACKLOG, "{queued} blocks kept in memory");
+    }
+
+    #[test]
+    fn finish_does_not_wait_for_a_draft_behind_the_recording() {
+        let d = LiveDraft::spawn(move |rx, shared, _| {
+            for _ in rx {
+                std::thread::sleep(std::time::Duration::from_millis(100)); // slower than the audio
+                if let Ok(mut g) = shared.lock() {
+                    *g = (g.0 + 1, "shown".into());
+                }
+            }
+        })
+        .unwrap();
+        let mut d: Box<dyn Draft> = Box::new(d);
+        for _ in 0..200 {
+            d.push(&[0.0; 320]);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let t = std::time::Instant::now();
+        let text = d.finish();
+        assert!(t.elapsed() < std::time::Duration::from_millis(500), "stop waited {:?} for the draft", t.elapsed());
+        assert_eq!(text, "shown");
     }
 }

@@ -140,6 +140,12 @@ msgstr "Save {}"
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
 
+msgid "Показувати текст під час запису"
+msgstr "Show the text while recording"
+
+msgid "Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису"
+msgstr "Adds load on the computer during the call. The text appears after the recording either way"
+
 msgid "Оновлюватися автоматично"
 msgstr "Update automatically"
 
