@@ -8,8 +8,8 @@ CPU; cargo runs every time and is a no-op when nothing changed; the home folder,
 in it are mapped to neutral names, and the build stops if the user name is still inside), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
 not there), the speaker models beside them (models/segmentation.onnx: pyannote segmentation-3.0, MIT;
-models/embedding.onnx: 3D-Speaker CAM++ zh_en advanced, Apache-2.0; from models/diarize, which
-tools/fetch_diarize_models.py --emb 3dspeaker-campp fills), sherpa-onnx-c-api.dll and onnxruntime.dll beside the exe
+models/embedding.onnx: 3D-Speaker CAM++ VoxCeleb, Apache-2.0; from models/diarize, which
+tools/fetch_diarize_models.py --emb 3dspeaker-campp-vox fills), sherpa-onnx-c-api.dll and onnxruntime.dll beside the exe
 (the sherpa-onnx crate's build puts them next to it), the licenses of tinyasr, earshot, the models, ONNX Runtime and
 every Rust crate the exe links (their license files from the cargo registry, THIRD-PARTY.txt lists each crate with its
 license). No settings file: the first start makes one next to the exe.
@@ -35,11 +35,11 @@ DEFAULT_MODEL = "models/en-ru-uk.tzf"
 PARAGRAPH_MODEL = "tinypar.tpar"
 DIARIZE = ROOT / "models" / "diarize"
 # shipped name -> file in models/diarize
-SPEAKER_MODELS = {"segmentation.onnx": "segmentation.onnx", "embedding.onnx": "3dspeaker-campp.onnx"}
+SPEAKER_MODELS = {"segmentation.onnx": "segmentation.onnx", "embedding.onnx": "3dspeaker-campp-vox.onnx"}
 # loaded by the speaker labels (crates/diarize), by full path beside the exe
 DLLS = ["sherpa-onnx-c-api.dll", "onnxruntime.dll"]
 # license files of the parts that are not Rust crates, from licenses/
-OTHER_LICENSES = ["earshot-MIT.txt", "pyannote-segmentation-3.0-MIT.txt", "3D-Speaker-CAMPP-model-card.md", "onnxruntime-MIT.txt"]
+OTHER_LICENSES = ["earshot-MIT.txt", "pyannote-segmentation-3.0-MIT.txt", "3D-Speaker-CAMPP-VoxCeleb-model-card.md", "onnxruntime-MIT.txt"]
 LICENSE_FILE = re.compile(r"^(LICEN[CS]E|COPYING|NOTICE|UNLICENSE)", re.I)
 
 
@@ -149,7 +149,7 @@ def copy_licenses(lic: Path):
     head = ("Rust crates linked into movo.exe and their licenses; the license texts are in crates\\.\n"
             "In this folder: tinyasr (GPL-3.0), earshot (MIT), ONNX Runtime (onnxruntime.dll, MIT) and the speaker\n"
             "models: models\\segmentation.onnx is pyannote segmentation-3.0 (MIT), models\\embedding.onnx is 3D-Speaker\n"
-            "CAM++ zh_en advanced (Apache-2.0: Apache-2.0.txt; its model card: 3D-Speaker-CAMPP-model-card.md).\n"
+            "CAM++ VoxCeleb (Apache-2.0: Apache-2.0.txt; its model card: 3D-Speaker-CAMPP-VoxCeleb-model-card.md).\n"
             "sherpa-onnx-c-api.dll is sherpa-onnx (Apache-2.0), listed with its crate below.\n\n")
     foot = ("\nThese crates publish no license file of their own; their license is the one named above "
             "(GPL-3.0 text: tinyasr-GPL-3.0.txt, Apache-2.0 text: Apache-2.0.txt):\n" + "\n".join(missing) + "\n"
@@ -176,7 +176,7 @@ def main():
     shutil.copy2(paragraph_model(model), out / "models" / PARAGRAPH_MODEL)
     for shipped, src in SPEAKER_MODELS.items():
         if not (DIARIZE / src).is_file():
-            sys.exit(f"speaker model not found: {DIARIZE / src} (python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp)")
+            sys.exit(f"speaker model not found: {DIARIZE / src} (python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp-vox)")
         shutil.copy2(DIARIZE / src, out / "models" / shipped)
     for dll in DLLS:
         if not (exe.parent / dll).is_file():

@@ -1,7 +1,7 @@
 """Runs the clean pass (`movo --record`) on test calls and scores each with check_record.
 
 python -X utf8 tools/run_record.py [--names uk-mixed,uk-women,uk-mixed-echo]
-    [--model F:/Models/stt/tinyasr/en-ru-uk.tzf] [--emb 3dspeaker-campp] [--threshold 0.6] [--threads 4]
+    [--model F:/Models/stt/tinyasr/en-ru-uk.tzf] [--emb 3dspeaker-campp-vox] [--threshold 0.75] [--threads 4]
     [--mem 3072] [--time 600] [--feed [--realtime]] [--no-pass] [--out results.md]
 
 For each name, copies samples/dialog/<name>/me.wav and them.wav into a fresh record folder under a temporary
@@ -32,8 +32,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--names", default="uk-mixed,uk-women,uk-mixed-echo")
     ap.add_argument("--model", default=os.environ.get("MOVO_TEST_MODEL", ""))
-    ap.add_argument("--emb", default="3dspeaker-campp")
-    ap.add_argument("--threshold", default="0.6")
+    ap.add_argument("--emb", default="3dspeaker-campp-vox")
+    ap.add_argument("--threshold", default="0.75")
     ap.add_argument("--threads", default="4")
     ap.add_argument("--mem", default="3072")
     ap.add_argument("--time", default="600")

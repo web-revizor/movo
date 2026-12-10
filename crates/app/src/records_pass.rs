@@ -24,7 +24,7 @@ impl Paths {
             model: model.to_path_buf(),
             seg: model.with_file_name("segmentation.onnx"),
             emb: model.with_file_name("embedding.onnx"),
-            threshold: 0.6,
+            threshold: 0.75,
         }
     }
 
@@ -34,7 +34,7 @@ impl Paths {
         let dev = dir.join("models").join("diarize");
         if !p.seg.is_file() && dev.join("segmentation.onnx").is_file() {
             p.seg = dev.join("segmentation.onnx");
-            p.emb = dev.join("3dspeaker-campp.onnx");
+            p.emb = dev.join("3dspeaker-campp-vox.onnx");
         }
         p
     }

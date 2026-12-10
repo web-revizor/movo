@@ -9,7 +9,7 @@
 //!   (under `<root>`, else the records folder), then its pass; prints the new folder.
 //!
 //! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx]
-//! [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings file. `<dir>` is the record
+//! [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings file. `<dir>` is the record
 //! folder itself (made when missing).
 
 use std::path::{Path, PathBuf};
@@ -104,7 +104,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.6] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }

@@ -149,5 +149,5 @@ Movo — вільне програмне забезпечення за ліце�
 - [tinyasr](https://github.com/dkaraush/tinyasr) від dkaraush (GPL-3.0): розпізнавач і його моделі, навчені на YODAS v3 (CC BY 3.0).
 - [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): визначення мовлення ([текст ліцензії](licenses/earshot-MIT.txt)).
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) з [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT, [текст ліцензії](licenses/onnxruntime-MIT.txt)): розрізнення співрозмовників у записаній розмові.
-- [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) (MIT, [текст ліцензії](licenses/pyannote-segmentation-3.0-MIT.txt)) і [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ zh_en advanced (Apache-2.0, [картка моделі](licenses/3D-Speaker-CAMPP-model-card.md)): моделі мовців.
+- [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) (MIT, [текст ліцензії](licenses/pyannote-segmentation-3.0-MIT.txt)) і [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ VoxCeleb (Apache-2.0, [картка моделі](licenses/3D-Speaker-CAMPP-VoxCeleb-model-card.md)): моделі мовців.
 - [Slint](https://slint.dev) для вікон, [Velopack](https://velopack.io) для інсталятора й оновлень та Rust-крейти з `Cargo.lock`.

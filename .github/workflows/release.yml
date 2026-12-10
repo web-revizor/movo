@@ -59,7 +59,7 @@ jobs:
           python-version: '3.13'
 
       - name: Speaker models (checked against their SHA-256)
-        run: python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp
+        run: python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp-vox
 
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:

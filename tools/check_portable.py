@@ -156,7 +156,7 @@ def steps(zip_path: Path, tmp: Path, started: list):
 
     # 3. a call record with speaker labels: the models and DLLs from the folder
     shipped = ["models/segmentation.onnx", "models/embedding.onnx", "sherpa-onnx-c-api.dll", "onnxruntime.dll",
-               "LICENSES/pyannote-segmentation-3.0-MIT.txt", "LICENSES/3D-Speaker-CAMPP-model-card.md",
+               "LICENSES/pyannote-segmentation-3.0-MIT.txt", "LICENSES/3D-Speaker-CAMPP-VoxCeleb-model-card.md",
                "LICENSES/onnxruntime-MIT.txt", "LICENSES/Apache-2.0.txt"]
     check(all((root / f).is_file() for f in shipped), f"speaker models, DLLs and their licences in the folder "
           f"{[f for f in shipped if not (root / f).is_file()]}")
