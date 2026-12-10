@@ -3,7 +3,7 @@
 ## 1.2.5 — 2026-12-10
 
 ### New
-- If you press «Record a conversation» yourself during a call, Movo records the call's program, as after the offer, and stops when the call ends. With no call or several calls at once, it records all of the computer's sound, as before.
+- If Movo has already noticed a call and you press «Record a conversation» yourself, it records the call's program, as after the offer, and stops when the call ends. With no call or several calls at once, it records all of the computer's sound, as before.
 - In conversation records Movo tells the other people apart more accurately: it less often splits one person in two or mixes up who said what. To label a record you already have this way, open it and press «Process again».
 
 ### Fixed
