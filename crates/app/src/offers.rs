@@ -1,7 +1,8 @@
 //! When Movo asks «X почав дзвінок — Записати розмову?» and when a call's recording stops: one prompt at a time; a
 //! program is asked once until it releases the microphone; programs that start a call while a prompt shows wait their
 //! turn; no prompt unless Movo is idle and the setting is on; a recording of a program stops 10 s after it released
-//! the microphone (it took it back meanwhile: the recording goes on).
+//! the microphone (it took it back meanwhile: the recording goes on). «Записати розмову» started by hand records the
+//! call when exactly one program is in a call, as if its prompt was answered; otherwise the whole PC's sound.
 
 use std::time::{Duration, Instant};
 
@@ -23,11 +24,18 @@ pub struct Offers {
     waiting: Vec<App>,
     /// the program being recorded and when it released the microphone
     recording: Option<(String, Option<Instant>)>,
+    /// programs in a call now, asked about or not
+    calls: Vec<App>,
 }
 
 impl Offers {
     /// A change from the call watcher; `may_ask`: Movo is idle and «Пропонувати запис…» is on.
     pub fn change(&mut self, ch: Change, may_ask: bool, now: Instant) -> Vec<Do> {
+        match &ch {
+            Change::Started(app) if !self.calls.iter().any(|a| a.key == app.key) => self.calls.push(app.clone()),
+            Change::Started(_) => {}
+            Change::Stopped(key) => self.calls.retain(|a| a.key != *key),
+        }
         match ch {
             Change::Started(app) => {
                 if let Some((k, released)) = &mut self.recording
@@ -79,6 +87,14 @@ impl Offers {
         self.asked.push(next.key.clone());
         self.showing = Some(next.clone());
         (None, vec![Do::Show(next)])
+    }
+
+    /// «Записати розмову» by hand: with exactly one program in a call, that program to record (stopped as after its
+    /// prompt's «Записати»); otherwise None, the whole PC's sound.
+    pub fn manual(&mut self) -> Option<App> {
+        let [app] = &self.calls[..] else { return None };
+        self.recording = Some((app.key.clone(), None));
+        Some(app.clone())
     }
 
     /// The recording of the program ended (by the user or by `due`).
@@ -183,5 +199,37 @@ mod tests {
         o.recording_ended();
         o.change(stopped("tg"), true, t);
         assert!(!o.due(t + Duration::from_secs(60)), "ended by the user: nothing to stop");
+    }
+
+    #[test]
+    fn by_hand_records_the_one_call() {
+        let (mut o, t) = (Offers::default(), Instant::now());
+        assert_eq!(o.manual(), None, "no call: the whole PC's sound");
+        // asked or not (setting off, dictation): still a call
+        o.change(started("tg"), false, t);
+        assert_eq!(o.manual(), Some(app("tg")));
+        o.recording_ended();
+        o.change(started("tg"), true, t);
+        assert_eq!(o.manual(), Some(app("tg")), "reported twice: still one call");
+        o.recording_ended();
+        o.change(started("edge"), true, t);
+        assert_eq!(o.manual(), None, "two calls: the whole PC's sound");
+        o.change(stopped("edge"), true, t);
+        assert_eq!(o.manual(), Some(app("tg")), "the other one ended");
+        o.recording_ended();
+        o.change(stopped("tg"), true, t);
+        assert_eq!(o.manual(), None, "every call ended");
+    }
+
+    #[test]
+    fn by_hand_a_call_recording_stops_after_the_call() {
+        let (mut o, t) = (Offers::default(), Instant::now());
+        o.change(started("tg"), true, t);
+        o.manual();
+        o.change(stopped("tg"), false, t);
+        assert!(o.due(t + STOP_AFTER));
+        let mut whole = Offers::default();
+        whole.manual();
+        assert!(!whole.due(t + Duration::from_secs(60)), "the whole PC's sound: stopped only by hand");
     }
 }

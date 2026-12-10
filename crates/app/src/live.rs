@@ -759,7 +759,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             }
             Event::Done(o) => c.done(o),
             Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
-            Event::Menu(RECORD) => record_menu(c, None),
+            Event::Menu(RECORD) => {
+                let app = if c.parts.records.phase() == Phase::Idle && c.is_idle() { offers.manual() } else { None };
+                record_menu(c, app.as_ref());
+            }
             Event::Menu(OPEN_RECORD) => {
                 if let Some(key) = done.clone() {
                     open_settings(c, rv, cmd, &tx, false);
@@ -998,7 +1001,7 @@ fn show_offers(c: &Controller<Live>, what: Vec<offers::Do>) {
     }
 }
 
-/// «Записати розмову» / «Зупинити запис» from the tray; `app`: the call the prompt asked about.
+/// «Записати розмову» / «Зупинити запис» from the tray; `app`: the call to record (the prompt's, or the one call now).
 fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
     if c.parts.records.phase() == Phase::Idle && !c.is_idle() {
         c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
