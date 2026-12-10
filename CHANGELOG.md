@@ -1,5 +1,15 @@
 # What's new in Movo
 
+## 1.2.3 — 2026-12-10
+
+### New
+- While a conversation is recorded, Movo no longer recognizes speech on the go, so the call puts less load on the computer. The text appears after the recording, as before. To see it during the recording, turn this on in the recording settings.
+
+### Fixed
+- After recent Windows updates, Movo stopped offering to record when a call starts. The offer shows again, including for calls in a browser, such as Google Meet.
+- After a long recording, clicking Stop recording no longer freezes Movo.
+- If Movo is closed while a recording is still being processed, the next start shows that processing goes on, and a notification appears when the text is ready.
+
 ## 1.2.2 — 2026-12-08
 
 ### New

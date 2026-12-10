@@ -1,7 +1,10 @@
-//! Notices programs starting and ending calls: Windows records which program uses the microphone under
-//! HKCU\…\CapabilityAccessManager\ConsentStore\microphone (packaged apps by family name, others under
-//! `NonPackaged` by path with `#` for `\`); a program uses it now when `LastUsedTimeStart` is set and
-//! `LastUsedTimeStop` is 0. Polled every 3 s.
+//! Notices programs starting and ending calls, polled every 3 s from two sources:
+//! - the capture sessions of every active microphone (Core Audio): a process capturing now, by its exe path;
+//! - the privacy log HKCU\…\CapabilityAccessManager\ConsentStore\microphone (packaged apps by family name, others
+//!   under `NonPackaged` by path with `#` for `\`; in use when `LastUsedTimeStart` is set and `LastUsedTimeStop` is
+//!   0). Newer Windows 11 builds stopped updating it, so the sessions are the main source.
+//!
+//! Both give keys of the log's shape, so a program seen by either is one program.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -164,13 +167,53 @@ fn entry(key: String) -> Option<Entry> {
     Some(Entry { start: qword("LastUsedTimeStart")?, stop: qword("LastUsedTimeStop").unwrap_or(0), key })
 }
 
-/// Polls the registry every 3 s on its own thread and reports each change.
+/// The log's key of a program not packaged: `NonPackaged\C:#…#app.exe`.
+fn key_of(exe: &str) -> String {
+    format!(r"NonPackaged\{}", exe.replace('\\', "#"))
+}
+
+/// Programs capturing from any active microphone now, as log rows in use (COM initialized on this thread).
+pub fn read_sessions() -> Vec<Entry> {
+    use windows::Win32::Media::Audio::{AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture};
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::core::Interface;
+    let mut pids = std::collections::BTreeSet::new();
+    // SAFETY: COM calls on interfaces owned here; every result is checked
+    unsafe {
+        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return vec![] };
+        let Ok(devs) = en.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return vec![] };
+        for i in 0..devs.GetCount().unwrap_or(0) {
+            let Ok(m) = devs.Item(i).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
+            let Ok(list) = m.GetSessionEnumerator() else { continue };
+            for j in 0..list.GetCount().unwrap_or(0) {
+                let Ok(c) = list.GetSession(j) else { continue };
+                if c.GetState().is_ok_and(|st| st == AudioSessionStateActive)
+                    && let Ok(pid) = c.cast::<IAudioSessionControl2>().and_then(|c2| c2.GetProcessId())
+                    && pid != 0
+                {
+                    pids.insert(pid);
+                }
+            }
+        }
+    }
+    let procs = crate::procs::list();
+    let mut keys: Vec<String> = procs.iter().filter(|(pid, _, _)| pids.contains(pid)).map(|(_, _, exe)| key_of(exe)).collect();
+    keys.sort();
+    keys.dedup();
+    keys.into_iter().map(|key| Entry { key, start: 1, stop: 0 }).collect()
+}
+
+/// Polls both sources every 3 s on its own thread and reports each change.
 pub fn start(report: impl Fn(Change) + Send + 'static) {
     let me = std::env::current_exe().unwrap_or_default();
     let _ = std::thread::Builder::new().name("calls".into()).spawn(move || {
+        // SAFETY: once for this thread, before its COM calls
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
         let mut calls = Calls::default();
         loop {
-            for c in calls.poll(&read_registry(), &me) {
+            let mut rows = read_sessions();
+            rows.extend(read_registry());
+            for c in calls.poll(&rows, &me) {
                 report(c);
             }
             std::thread::sleep(POLL);
@@ -238,6 +281,31 @@ mod tests {
         // shape only: keys are package names or NonPackaged paths
         for e in read_registry() {
             assert!(!e.key.is_empty() && (e.key.starts_with(r"NonPackaged\") || !e.key.contains('\\')), "{}", e.key);
+        }
+    }
+
+    #[test]
+    fn a_session_key_is_the_logs_key_of_that_program() {
+        assert_eq!(key_of(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"), EDGE);
+        assert_eq!(exe(&key_of(r"C:\Program Files\Google\Chrome\Application\chrome.exe")), Some(PathBuf::from(r"C:\Program Files\Google\Chrome\Application\chrome.exe")));
+    }
+
+    #[test]
+    fn a_program_in_both_sources_starts_once() {
+        let mut c = Calls::default();
+        let both = [e(EDGE, 1, 0), e(EDGE, 7, 0)];
+        assert_eq!(c.poll(&both, &me()).len(), 1);
+        assert_eq!(c.poll(&[e(EDGE, 7, 0)], &me()), vec![], "still the same call when one source loses it");
+    }
+
+    /// Prints who captures now: `cargo test -p movo real_sessions -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_sessions() {
+        // SAFETY: COM for this test thread
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        for e in read_sessions() {
+            println!("capturing: {} ({})", name(&e.key), e.key);
         }
     }
 
