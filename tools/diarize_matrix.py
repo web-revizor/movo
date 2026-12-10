@@ -11,7 +11,7 @@ samples/dialog (reference truth.rttm without «me»; the gate's set uk-mixed and
 check_diarize (collar 0.25 s). Prints a Markdown table per model and the mean DER per (model, threshold); --out
 writes the same. --known gives the diarizer each file's true number of speakers (as «Обробити ще раз» does with the
 count the user picks). --min-on / --min-off: shortest kept turn and shortest pause inside one voice (the app's
-0.3 / 0.5 by default). RTTM outputs go to a temporary folder.
+0.3 / 0.5 by default); comma lists run every pair. RTTM outputs go to a temporary folder.
 """
 import argparse
 import re
@@ -62,8 +62,8 @@ def main() -> int:
     ap.add_argument("--thresholds", default="0.3,0.4,0.5,0.6,0.7")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--known", action="store_true")
-    ap.add_argument("--min-on", type=float, default=0.3)
-    ap.add_argument("--min-off", type=float, default=0.5)
+    ap.add_argument("--min-on", default="0.3")
+    ap.add_argument("--min-off", default="0.5")
     ap.add_argument("--dialogs", default="uk-mixed,uk-women")
     ap.add_argument("--no-vox", action="store_true")
     ap.add_argument("--out")
@@ -77,30 +77,35 @@ def main() -> int:
         return 1
     embs = [e for e in a.emb.split(",") if e]
     ths = [float(t) for t in a.thresholds.split(",")]
+    turns = [(float(on), float(off)) for on in a.min_on.split(",") for off in a.min_off.split(",")]
     lines, mean = [], {}
     with tempfile.TemporaryDirectory() as tmp:
         for emb in embs:
-            lines += [f"\n### {emb}\n", "| file | threshold | DER | missed | false alarm | confusion | speakers found / true | s | MB |",
-                      "|---|---|---|---|---|---|---|---|---|"]
-            for th in ths:
-                ders = []
-                for name, wav, ref_path, drop_me in files:
-                    hyp_path = Path(tmp) / f"{name}-{emb}-{th}.rttm"
-                    ref = [t for t in read_rttm(str(ref_path)) if not (drop_me and t[2] == "me")]
-                    known = len({t[2] for t in ref}) if a.known else 0
-                    secs, mb = run(wav, emb, th, a.threads, hyp_path, known, a.min_on, a.min_off)
-                    r = der(ref, read_rttm(str(hyp_path)), 0.25)
-                    ders.append(r["der"])
-                    lines.append(f"| {name} | {th} | {r['der']:.3f} | {r['missed']:.3f} | {r['false_alarm']:.3f} | "
-                                 f"{r['confusion']:.3f} | {r['speakers_hyp']} / {r['speakers_ref']} | {secs:.1f} | {mb} |")
-                    print(lines[-1], flush=True)
-                mean[(emb, th)] = sum(ders) / len(ders)
-    lines += ["\n### Mean DER over all files\n", "| model | " + " | ".join(str(t) for t in ths) + " |",
-              "|---|" + "---|" * len(ths)]
+            lines += [f"\n### {emb}\n", "| file | threshold | min on / off | DER | missed | false alarm | confusion | "
+                      "speakers found / true | s | MB |", "|---|---|---|---|---|---|---|---|---|---|"]
+            for on, off in turns:
+                for th in ths:
+                    ders = []
+                    for name, wav, ref_path, drop_me in files:
+                        hyp_path = Path(tmp) / f"{name}-{emb}-{th}-{on}-{off}.rttm"
+                        ref = [t for t in read_rttm(str(ref_path)) if not (drop_me and t[2] == "me")]
+                        known = len({t[2] for t in ref}) if a.known else 0
+                        secs, mb = run(wav, emb, th, a.threads, hyp_path, known, on, off)
+                        r = der(ref, read_rttm(str(hyp_path)), 0.25)
+                        ders.append(r["der"])
+                        lines.append(f"| {name} | {th} | {on} / {off} | {r['der']:.3f} | {r['missed']:.3f} | "
+                                     f"{r['false_alarm']:.3f} | {r['confusion']:.3f} | {r['speakers_hyp']} / "
+                                     f"{r['speakers_ref']} | {secs:.1f} | {mb} |")
+                        print(lines[-1], flush=True)
+                    mean[(emb, on, off, th)] = sum(ders) / len(ders)
+    lines += ["\n### Mean DER over all files\n", "| model | min on / off | " + " | ".join(str(t) for t in ths) + " |",
+              "|---|---|" + "---|" * len(ths)]
     for emb in embs:
-        lines.append(f"| {emb} | " + " | ".join(f"{mean[(emb, t)]:.3f}" for t in ths) + " |")
+        for on, off in turns:
+            lines.append(f"| {emb} | {on} / {off} | " + " | ".join(f"{mean[(emb, on, off, t)]:.3f}" for t in ths) + " |")
     best = min(mean, key=mean.get)
-    lines.append(f"\nBest: {best[0]} at threshold {best[1]} (mean DER {mean[best]:.3f})")
+    lines.append(f"\nBest: {best[0]} at threshold {best[3]}, min on / off {best[1]} / {best[2]} "
+                 f"(mean DER {mean[best]:.3f})")
     text = "\n".join(lines) + "\n"
     print(text)
     if a.out:
