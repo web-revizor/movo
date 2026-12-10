@@ -1,5 +1,10 @@
 # What's new in Movo
 
+## 1.2.4 — 2026-12-10
+
+### New
+- While a conversation is recorded, the pill is now small, sits in the top right corner and folds into a dot after 5 seconds. Point at it to open it again. You can drag the pill with the mouse, and next time it appears in the same place.
+
 ## 1.2.3 — 2026-12-10
 
 ### New
