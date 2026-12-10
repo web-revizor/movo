@@ -126,7 +126,7 @@ fn diarizer(s: &Settings, p: &Paths, voices: u32) -> Result<Option<Voices>, Stri
     if !models || voices == 1 || (voices == 0 && !s.records_speakers) {
         return Ok(None);
     }
-    let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices };
+    let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices, min_on: diarize::Config::MIN_ON, min_off: diarize::Config::MIN_OFF };
     diarize::Diarizer::new(&c).map(|d| Some(Voices(d)))
 }
 

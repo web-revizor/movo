@@ -18,6 +18,14 @@ pub struct Config {
     pub threads: usize,
     /// how many voices to split into; 0: found from the threshold
     pub speakers: u32,
+    /// shortest speech turn kept and shortest pause between two turns of one voice, seconds
+    pub min_on: f32,
+    pub min_off: f32,
+}
+
+impl Config {
+    pub const MIN_ON: f32 = 0.3;
+    pub const MIN_OFF: f32 = 0.5;
 }
 
 pub struct Diarizer(sherpa_onnx::OfflineSpeakerDiarization);
@@ -101,8 +109,8 @@ impl Diarizer {
                 threshold: c.threshold,
                 ..Default::default()
             },
-            min_duration_on: 0.3,
-            min_duration_off: 0.5,
+            min_duration_on: c.min_on,
+            min_duration_off: c.min_off,
         };
         let d = OfflineSpeakerDiarization::create(&cfg).ok_or("the speaker models could not be loaded")?;
         if d.sample_rate() != 16000 {
@@ -143,7 +151,7 @@ mod tests {
             println!("SKIP: models/diarize missing (tools/fetch_diarize_models.py)");
             return None;
         }
-        Some(Config { segmentation: dir.join("segmentation.onnx"), embedding: dir.join("wespeaker-campp.onnx"), threshold: 0.5, threads: 2, speakers: 0 })
+        Some(Config { segmentation: dir.join("segmentation.onnx"), embedding: dir.join("wespeaker-campp.onnx"), threshold: 0.5, threads: 2, speakers: 0, min_on: Config::MIN_ON, min_off: Config::MIN_OFF })
     }
 
     #[test]
