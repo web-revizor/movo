@@ -11,27 +11,28 @@
 //! the target itself before Ctrl+V (many programs look at the clipboard when activated) has the text offered afresh. A target that never reads it (a program run as administrator ignores our keys, no text field has
 //! the focus) leaves the text on the clipboard, for the user to paste by hand.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner, GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_REMOVE,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClassNameW, GetForegroundWindow, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PM_REMOVE,
     PeekMessageW, RegisterClassW, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_DESTROYCLIPBOARD, WM_RENDERALLFORMATS, WM_RENDERFORMAT, WNDCLASSW,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::{PCWSTR, PWSTR, w};
 
 /// How long the target has to read the text after Ctrl+V; a slower one finds it on the clipboard.
 pub const READ_WAIT: Duration = Duration::from_millis(1500);
@@ -75,24 +76,51 @@ pub fn paste(text: &str) -> Result<Pasted, String> {
 /// `held`: whether a modifier is still down; `wait`: how long the target has to read the text (checks pass their own).
 /// An error means the text could not even be put on the clipboard (another program holds it).
 pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
+    TRACE.with(|t| t.borrow_mut().clear());
+    START.with(|s| s.set(Some(Instant::now())));
+    let r = paste_traced(text, held, wait);
+    note(match &r {
+        Ok(Pasted::Done) => "pasted".to_string(),
+        Ok(Pasted::OnClipboard) => "left on the clipboard".to_string(),
+        Err(e) => format!("failed: {e}"),
+    });
+    let (fg, _) = foreground();
+    note(format!("foreground now: {fg}"));
+    START.with(|s| s.set(None));
+    r
+}
+
+fn paste_traced(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result<Pasted, String> {
     let old = snapshot().unwrap_or_default(); // an unreadable clipboard is not a reason to lose the text
-    let owner = Owner::new(text_item(text), target_process())?;
+    let target = target_process();
+    let (fg, _) = foreground();
+    note(format!("target {} ({target}), foreground {fg}", process_name(target)));
+    let owner = Owner::new(text_item(text), target)?;
     owner.offer()?;
+    note("offered");
     owner.pump_for(Duration::from_millis(30));
+    let mut waited = false;
     while held() {
+        waited = true;
         owner.pump_for(Duration::from_millis(10));
+    }
+    if waited {
+        note("modifiers released");
     }
     // a read before this point is not the target's (a clipboard monitor, or a program that looks at the clipboard
     // when it is clicked or activated): the text it rendered would sit on the clipboard and the target's own read go
     // unseen, so it is offered afresh
     if RENDER.with(|r| r.borrow().early) {
         owner.offer()?;
+        note("offered again after an early read");
     }
     RENDER.with(|r| r.borrow_mut().keys_sent = true);
-    if send_ctrl_v().is_err() {
+    if let Err(e) = send_ctrl_v() {
+        note(format!("Ctrl+V not sent: {e}"));
         owner.render_now();
         return Ok(Pasted::OnClipboard);
     }
+    note("Ctrl+V sent");
     let deadline = Instant::now() + wait;
     while Instant::now() < deadline && !owner.read() && !owner.lost() {
         owner.pump_for(Duration::from_millis(5));
@@ -102,6 +130,7 @@ pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result
             // another program put something on the clipboard meanwhile: that stays
             return Err("another program replaced the clipboard".into());
         }
+        note(format!("not read in {} ms", wait.as_millis()));
         owner.render_now();
         return Ok(Pasted::OnClipboard);
     }
@@ -111,6 +140,58 @@ pub fn paste_with(text: &str, held: &dyn Fn() -> bool, wait: Duration) -> Result
         put(&old, true)?;
     }
     Ok(Pasted::Done)
+}
+
+thread_local! {
+    static TRACE: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static START: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// What happened during the last paste on this thread, one line per event with the milliseconds since it began:
+/// which programs read or took the clipboard and when. Holds no text. For the log of failed pastes.
+pub fn last_trace() -> Vec<String> {
+    TRACE.with(|t| t.borrow().clone())
+}
+
+fn note(line: impl Into<String>) {
+    let Some(start) = START.with(Cell::get) else { return };
+    let ms = start.elapsed().as_millis();
+    TRACE.with(|t| t.borrow_mut().push(format!("+{ms} ms {}", line.into())));
+}
+
+/// The foreground window as "exe [window class]", and its process.
+fn foreground() -> (String, u32) {
+    // SAFETY: plain queries.
+    let w = unsafe { GetForegroundWindow() };
+    if w.is_invalid() {
+        return ("none".into(), 0);
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(w, Some(&mut pid)) };
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(w, &mut buf) };
+    let class = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+    (format!("{} ({pid}) [{class}]", process_name(pid)), pid)
+}
+
+/// The file name of a process's exe, or "?" when it cannot be opened (a program run as administrator).
+fn process_name(pid: u32) -> String {
+    if pid == 0 {
+        return "?".into();
+    }
+    // SAFETY: a handle opened and closed here; the buffer is ours.
+    unsafe {
+        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return "?".into() };
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(h);
+        if !ok {
+            return "?".into();
+        }
+        let path = String::from_utf16_lossy(&buf[..len as usize]);
+        path.rsplit('\\').next().unwrap_or(&path).to_string()
+    }
 }
 
 /// What our clipboard window hands out when asked (one paste at a time per thread).
@@ -139,7 +220,11 @@ unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             RENDER.with(|r| {
                 let mut r = r.borrow_mut();
                 // a reader that opened the clipboard with no window cannot be told apart: taken for the target
-                let by_target = reader_process().is_none_or(|p| p == r.target);
+                let reader = reader_process();
+                let by_target = reader.is_none_or(|p| p == r.target);
+                let who = reader.map_or("a program without a window".to_string(), |p| format!("{} ({p})", process_name(p)));
+                let when = if r.keys_sent { "after Ctrl+V" } else { "before Ctrl+V" };
+                note(format!("read by {who}, {}, {when}", if by_target { "taken as the target" } else { "not the target, given nothing" }));
                 if by_target
                     && let Some(t) = r.text.clone()
                     && set_data(&t).is_ok()
@@ -169,6 +254,8 @@ unsafe extern "system" fn owner_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             LRESULT(0)
         }
         WM_DESTROYCLIPBOARD => {
+            let who = reader_process().map_or("a program without a window".to_string(), |p| format!("{} ({p})", process_name(p)));
+            note(format!("clipboard emptied by {who}"));
             RENDER.with(|r| r.borrow_mut().lost = true);
             LRESULT(0)
         }

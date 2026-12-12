@@ -4,7 +4,7 @@
 
 ### Fixed
 - If a message notification comes while you record a voice message, Movo no longer offers to record a conversation. The offer shows once the other person has been talking for a few seconds.
-- When the text couldn't be pasted, the pill now says so in yellow with a clipboard icon and keeps the message up longer, with a bar at the bottom showing how long it stays. The message now fits in full. The text stays on the clipboard: paste it with Ctrl+V.
+- When the text couldn't be pasted, the pill now says so in yellow with a clipboard icon and keeps the message up longer, with a bar at the bottom showing how long it stays. The message now fits in full. The text stays on the clipboard: paste it with Ctrl+V. Movo notes each such case in paste-failures.log next to its settings: which program was open and what read the clipboard. Your dictated text is not in it.
 
 ## 1.2.5 — 2026-12-10
 

@@ -394,5 +394,8 @@ fn another_programs_read_is_not_the_paste() {
     paste::TARGET_PROCESS.store(std::process::id(), Ordering::SeqCst);
     assert_eq!(seen[1].1.as_deref(), Some(""), "the stranger got no text");
     assert_eq!(r, Ok(Pasted::OnClipboard));
+    let trace = paste::last_trace();
+    assert!(trace.iter().any(|l| l.contains("not the target, given nothing")), "{trace:?}");
+    assert!(trace.iter().any(|l| l.contains("Ctrl+V sent")) && trace.last().is_some_and(|l| l.contains("foreground now")), "{trace:?}");
     assert_eq!(paste::read_text().unwrap().as_deref(), Some("продиктований текст"), "the dictation is not lost");
 }

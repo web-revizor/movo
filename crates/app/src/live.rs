@@ -150,6 +150,8 @@ struct Live {
     cancel: Arc<AtomicBool>,
     recording: bool,
     records: Records,
+    /// where pastes that did not reach the target are logged
+    paste_log: PathBuf,
 }
 
 fn tip(s: &Settings) -> String {
@@ -201,7 +203,11 @@ impl Parts for Live {
     }
 
     fn paste(&mut self, text: &str) -> Result<input::paste::Pasted, String> {
-        input::paste::paste(text)
+        let r = input::paste::paste(text);
+        if r != Ok(input::paste::Pasted::Done) {
+            crate::paste_log::add(&self.paste_log, &crate::paste_log::now(), &input::paste::last_trace());
+        }
+        r
     }
 
     fn show(&mut self, s: Show) {
@@ -427,7 +433,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, paste_log: dir.join(crate::paste_log::FILE) },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {

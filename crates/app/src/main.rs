@@ -12,6 +12,7 @@ mod control;
 mod keep;
 mod live;
 mod offers;
+mod paste_log;
 mod procs;
 mod recognizer;
 mod record_mode;
