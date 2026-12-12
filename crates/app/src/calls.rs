@@ -6,8 +6,9 @@
 //!
 //! Both give keys of the log's shape, so a program seen by either is one program.
 //!
-//! A program on the microphone is a call only once the same program also plays sound (its render sessions'
-//! meters, sampled while it waits): recording a voice message takes the microphone but plays nothing.
+//! A program on the microphone is a call only once the same program also plays sound that lasts, as a voice does
+//! (its render sessions' meters, sampled while it waits): recording a voice message takes the microphone but plays
+//! nothing, or only a short message tone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -20,6 +21,10 @@ pub const SAMPLE: Duration = Duration::from_millis(250);
 pub const FLOOR: f32 = 0.01;
 /// Sound heard this long before the poll still counts.
 pub const HEARD_FOR: Duration = Duration::from_secs(10);
+/// Sound that does not last this long is a message tone or a click, not someone talking.
+pub const MIN_RUN: Duration = Duration::from_secs(3);
+/// Silence up to this long inside sound (between words) keeps it one stretch.
+pub const GAP: Duration = Duration::from_millis(600);
 
 /// One program's row in the registry.
 #[derive(Clone, Debug, PartialEq)]
@@ -51,17 +56,27 @@ pub enum Change {
     Stopped(String),
 }
 
-/// Programs in a call, programs on the microphone waiting for sound, and when each program last played sound.
+/// One program's latest stretch of sound.
+#[derive(Clone, Copy, Debug)]
+struct Sound {
+    /// the stretch began / was last heard
+    from: Instant,
+    last: Instant,
+    /// the last moment its sound had lasted MIN_RUN: a voice
+    voice: Option<Instant>,
+}
+
+/// Programs in a call, programs on the microphone waiting for sound, and each program's sound.
 #[derive(Default)]
 pub struct Calls {
     using: BTreeSet<String>,
     waiting: BTreeSet<String>,
-    heard: BTreeMap<String, Instant>,
+    heard: BTreeMap<String, Sound>,
 }
 
-/// A program on the microphone is in a call when it played sound within HEARD_FOR before `now`.
-pub fn two_way(heard: Option<Instant>, now: Instant) -> bool {
-    heard.is_some_and(|t| now.saturating_duration_since(t) <= HEARD_FOR)
+/// A program on the microphone is in a call when it played a voice-long sound within HEARD_FOR before `now`.
+pub fn two_way(voice: Option<Instant>, now: Instant) -> bool {
+    voice.is_some_and(|t| now.saturating_duration_since(t) <= HEARD_FOR)
 }
 
 impl Calls {
@@ -78,10 +93,10 @@ impl Calls {
             .collect();
         let mut out: Vec<Change> = self.using.difference(&on).map(|k| Change::Stopped(k.clone())).collect();
         self.using.retain(|k| on.contains(k));
-        self.heard.retain(|_, t| two_way(Some(*t), now));
+        self.heard.retain(|_, s| two_way(Some(s.last), now));
         self.waiting.clear();
         for k in on.difference(&self.using.clone()) {
-            if two_way(self.heard.get(k).copied(), now) {
+            if two_way(self.heard.get(k).and_then(|s| s.voice), now) {
                 self.using.insert(k.clone());
                 out.push(Change::Started(App { key: k.clone(), name: name(k), exe: exe(k) }));
             } else {
@@ -91,10 +106,18 @@ impl Calls {
         out
     }
 
-    /// A program with these keys played sound at `at`.
+    /// A program with these keys played sound at `at` (samples in time order). Sound with gaps up to GAP is one
+    /// stretch; a stretch lasting MIN_RUN is a voice.
     pub fn heard(&mut self, keys: &[String], at: Instant) {
         for k in keys {
-            self.heard.insert(k.clone(), at);
+            let s = self.heard.entry(k.clone()).or_insert(Sound { from: at, last: at, voice: None });
+            if at.saturating_duration_since(s.last) > GAP {
+                s.from = at;
+            }
+            s.last = at;
+            if at.saturating_duration_since(s.from) >= MIN_RUN {
+                s.voice = Some(at);
+            }
         }
     }
 
@@ -226,8 +249,17 @@ fn keys_of(exe: &str) -> Vec<String> {
     out
 }
 
-/// The render sessions of every active output device: the keys of the process playing and its level meter.
-pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<(Vec<String>, windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation)> {
+/// One render session: the keys of the process playing, the session's id and its level meter.
+pub struct Player {
+    pub keys: Vec<String>,
+    /// only the probe (`real_players`) tells sessions apart
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub id: String,
+    pub meter: windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation,
+}
+
+/// The render sessions of every active output device.
+pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<Player> {
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
     use windows::Win32::Media::Audio::{AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eRender};
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
@@ -245,10 +277,19 @@ pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<(Vec<String>, windows::
                 if c.GetState().is_ok_and(|st| st == AudioSessionStateExpired) {
                     continue;
                 }
-                let Ok(pid) = c.cast::<IAudioSessionControl2>().and_then(|c2| c2.GetProcessId()) else { continue };
+                let Ok(c2) = c.cast::<IAudioSessionControl2>() else { continue };
+                let Ok(pid) = c2.GetProcessId() else { continue };
                 let Some((_, _, exe)) = procs.iter().find(|(p, _, _)| *p == pid && pid != 0) else { continue };
+                let id = match c2.GetSessionInstanceIdentifier() {
+                    Ok(w) => {
+                        let s = w.to_string().unwrap_or_default();
+                        windows::Win32::System::Com::CoTaskMemFree(Some(w.0 as _));
+                        s
+                    }
+                    Err(_) => String::new(),
+                };
                 if let Ok(meter) = c.cast::<IAudioMeterInformation>() {
-                    out.push((keys_of(exe), meter));
+                    out.push(Player { keys: keys_of(exe), id, meter });
                 }
             }
         }
@@ -308,10 +349,10 @@ pub fn start(report: impl Fn(Change) + Send + 'static) {
             let players = read_players(&procs);
             let end = Instant::now() + POLL;
             while Instant::now() < end {
-                for (keys, meter) in &players {
+                for p in &players {
                     // SAFETY: a meter read from a live interface
-                    if unsafe { meter.GetPeakValue() }.is_ok_and(|p| p > FLOOR) {
-                        calls.heard(keys, Instant::now());
+                    if unsafe { p.meter.GetPeakValue() }.is_ok_and(|v| v > FLOOR) {
+                        calls.heard(&p.keys, Instant::now());
                     }
                 }
                 std::thread::sleep(SAMPLE);
@@ -337,11 +378,25 @@ mod tests {
         PathBuf::from(r"C:\Users\u\AppData\Local\movo\current\Movo.exe")
     }
 
-    /// A poll where every program on the microphone also plays sound.
+    /// Sound sampled every SAMPLE from `from` for `ms`.
+    fn play(c: &mut Calls, keys: &[String], from: Instant, ms: u64) {
+        let mut t = from;
+        while t <= from + Duration::from_millis(ms) {
+            c.heard(keys, t);
+            t += SAMPLE;
+        }
+    }
+
+    /// Someone talking for 4 s, ending at `until`.
+    fn voice(c: &mut Calls, keys: &[String], until: Instant) {
+        play(c, keys, until - Duration::from_secs(4), 4000);
+    }
+
+    /// A poll where every program on the microphone also plays a voice.
     fn talking(c: &mut Calls, rows: &[Entry]) -> Vec<Change> {
-        let t = Instant::now();
+        let t = Instant::now() + Duration::from_secs(5);
         let keys: Vec<String> = rows.iter().map(|e| e.key.clone()).collect();
-        c.heard(&keys, t);
+        voice(c, &keys, t);
         c.poll(rows, &me(), t)
     }
 
@@ -370,7 +425,7 @@ mod tests {
     #[test]
     fn microphone_and_sound_is_a_call() {
         let (mut c, t) = (Calls::default(), Instant::now());
-        c.heard(&[TG.into()], secs(t, 1));
+        voice(&mut c, &[TG.into()], secs(t, 1));
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg()]);
         assert!(!c.listening(), "in a call: no more meters");
     }
@@ -380,14 +435,14 @@ mod tests {
         let (mut c, t) = (Calls::default(), Instant::now());
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![]);
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
-        c.heard(&[TG.into()], secs(t, 5));
+        voice(&mut c, &[TG.into()], secs(t, 5));
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
     }
 
     #[test]
     fn silence_during_a_call_keeps_it_going() {
-        let (mut c, t) = (Calls::default(), Instant::now());
-        c.heard(&[TG.into()], t);
+        let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        voice(&mut c, &[TG.into()], t);
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
         for s in (3..120).step_by(3) {
             assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "silent the whole time: no new start, no stop");
@@ -397,18 +452,57 @@ mod tests {
 
     #[test]
     fn old_sound_does_not_count() {
-        // a message tone, then a voice message recorded well after it
-        let (mut c, t) = (Calls::default(), Instant::now());
-        c.heard(&[TG.into()], t);
+        // a long sound, then a voice message recorded well after it
+        let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        voice(&mut c, &[TG.into()], t);
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t + HEARD_FOR + Duration::from_secs(1)), vec![]);
         assert!(two_way(Some(t), t + HEARD_FOR));
         assert!(!two_way(None, t));
     }
 
     #[test]
+    fn message_tones_during_a_voice_message_are_no_call() {
+        // a 2.5 s tone every 3.9 s for a minute (a busy chat with a long custom sound) while the microphone records
+        let (mut c, t) = (Calls::default(), Instant::now());
+        let k = [TG.to_string()];
+        let mut tone = 0;
+        for s in (3..60).step_by(3) {
+            while tone * 3900 < s * 1000 {
+                play(&mut c, &k, t + Duration::from_millis(tone * 3900), 2500);
+                tone += 1;
+            }
+            assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "at {s} s");
+        }
+    }
+
+    #[test]
+    fn speech_with_pauses_between_words_is_a_call() {
+        // 0.5 s words with 0.4 s pauses: one stretch of sound
+        let (mut c, t) = (Calls::default(), Instant::now());
+        let k = [TG.to_string()];
+        for i in 0..5 {
+            play(&mut c, &k, t + Duration::from_millis(900 * i), 500);
+        }
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
+    }
+
+    #[test]
+    fn a_short_answer_alone_waits_for_more() {
+        // «Алло?» (1 s), then the other side talks a few seconds later
+        let (mut c, t) = (Calls::default(), Instant::now());
+        let k = [TG.to_string()];
+        play(&mut c, &k, t, 1000);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
+        play(&mut c, &k, secs(t, 4), 2500);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 7)), vec![], "2.5 s: not yet");
+        play(&mut c, &k, secs(t, 7), 2000);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 9)), vec![tg()], "the same stretch went on past 3 s");
+    }
+
+    #[test]
     fn another_programs_sound_does_not_count() {
         let (mut c, t) = (Calls::default(), Instant::now());
-        c.heard(&[EDGE.into()], t);
+        voice(&mut c, &[EDGE.into()], t);
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![], "music in the browser while Telegram records a voice message");
     }
 
@@ -418,7 +512,7 @@ mod tests {
         let keys = keys_of(exe);
         assert_eq!(keys, vec![key_of(exe), WHATSAPP.to_string()]);
         let (mut c, t) = (Calls::default(), Instant::now());
-        c.heard(&keys, t);
+        voice(&mut c, &keys, t);
         assert!(matches!(&c.poll(&[e(WHATSAPP, 5, 0)], &me(), t)[..], [Change::Started(a)] if a.name == "WhatsApp"), "the registry's row");
         assert_eq!(keys_of(r"C:\Program Files\Google\Chrome\Application\chrome.exe").len(), 1);
     }
@@ -494,33 +588,56 @@ mod tests {
         }
     }
 
-    /// Prints, every second for `MOVO_PROBE_SECS` (3; `tools\run_checks.py` runs it too), each program playing sound and the loudest peak of its
-    /// render sessions in that second, and who captures: `cargo test -p movo real_players -- --ignored --nocapture`.
+    /// Prints for `MOVO_PROBE_SECS` (3; `tools\run_checks.py` runs it too) who takes and releases the microphone and
+    /// each stretch of sound of every render session (program, session id tail, start, length, loudest peak; gaps up to
+    /// GAP inside), meters read every `MOVO_PROBE_MS` (50): `cargo test -p movo real_players -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn real_players() {
         // SAFETY: COM for this test thread
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-        let secs: u64 = std::env::var("MOVO_PROBE_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
+        let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
+        let (secs, every) = (env("MOVO_PROBE_SECS", 3), Duration::from_millis(env("MOVO_PROBE_MS", 50)));
         let t0 = Instant::now();
-        for s in 0..secs {
+        let at = |t: Instant| t.duration_since(t0).as_secs_f32();
+        // session → (program, start, last, peak)
+        let mut runs: BTreeMap<String, (String, Instant, Instant, f32)> = BTreeMap::new();
+        let mut mic: Vec<String> = vec![];
+        let end = |id: &str, r: &(String, Instant, Instant, f32)| {
+            let tail = &id[id.len().saturating_sub(12)..];
+            println!("{:>7.2}s  {} [{tail}] sound {} ms, peak {:.3}", at(r.1), r.0, (r.2 - r.1).as_millis(), r.3);
+        };
+        while t0.elapsed() < Duration::from_secs(secs) {
             let procs = crate::procs::list();
-            let capturing: Vec<String> = read_sessions(&procs).into_iter().map(|e| name(&e.key)).collect();
-            let players = read_players(&procs);
-            let mut peak: BTreeMap<String, (f32, u32, u32)> = BTreeMap::new();
-            while t0.elapsed() < Duration::from_secs(s + 1) {
-                for (keys, m) in &players {
-                    // SAFETY: a live meter
-                    let p = unsafe { m.GetPeakValue() }.unwrap_or(0.0);
-                    let row = peak.entry(name(&keys[0])).or_default();
-                    row.0 = row.0.max(p);
-                    row.1 += u32::from(p > FLOOR);
-                    row.2 += 1;
-                }
-                std::thread::sleep(SAMPLE);
+            let now: Vec<String> = read_sessions(&procs).into_iter().map(|e| name(&e.key)).collect();
+            if now != mic {
+                println!("{:>7.2}s  microphone: {now:?}", at(Instant::now()));
+                mic = now;
             }
-            let rows: Vec<String> = peak.iter().map(|(n, (p, hot, all))| format!("{n} {p:.4} ({hot}/{all})")).collect();
-            println!("{s:>3}s mic: {capturing:?} | playing: {}", rows.join(", "));
+            let players = read_players(&procs);
+            let until = Instant::now() + POLL;
+            while Instant::now() < until {
+                let t = Instant::now();
+                for p in &players {
+                    // SAFETY: a live meter
+                    let v = unsafe { p.meter.GetPeakValue() }.unwrap_or(0.0);
+                    if v > FLOOR {
+                        let r = runs.entry(p.id.clone()).or_insert((name(&p.keys[0]), t, t, 0.0));
+                        r.2 = t;
+                        r.3 = r.3.max(v);
+                    }
+                }
+                let done: Vec<String> = runs.iter().filter(|(_, r)| t - r.2 > GAP).map(|(k, _)| k.clone()).collect();
+                for k in done {
+                    if let Some(r) = runs.remove(&k) {
+                        end(&k, &r);
+                    }
+                }
+                std::thread::sleep(every);
+            }
+        }
+        for (k, r) in &runs {
+            end(k, r);
         }
     }
 

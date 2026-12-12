@@ -1,5 +1,10 @@
 # What's new in Movo
 
+## 1.2.6 — 2026-12-12
+
+### Fixed
+- If a message notification comes while you record a voice message, Movo no longer offers to record a conversation. The offer shows once the other person has been talking for a few seconds.
+
 ## 1.2.5 — 2026-12-10
 
 ### New
