@@ -10,7 +10,8 @@
 
 [![release](https://img.shields.io/github/v/release/web-revizor/movo?label=release)](../../releases/latest)
 [![build](https://img.shields.io/github/actions/workflow/status/web-revizor/movo/release.yml?label=build)](../../actions/workflows/release.yml)
-[![downloads](https://img.shields.io/github/downloads/web-revizor/movo/total)](../../releases)
+[![installer downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Setup.exe?label=installer)](../../releases)
+[![portable downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Portable.zip?label=portable)](../../releases)
 [![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#встановлення)
 [![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
