@@ -105,9 +105,85 @@ impl TextEnd {
     }
 }
 
+/// Marks that close or go on with what stands before them: no space before them, and a dictated text that ends
+/// right before one does not bring its own end mark.
+fn is_mark(c: char) -> bool {
+    matches!(c, '.' | ',' | '!' | '?' | '…' | ':' | ';' | ')' | ']' | '»' | '"' | '”' | '\'')
+}
+
+/// Marks after which a text follows with no space.
+fn opens(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '(' | '[' | '«' | '„' | '"' | '“' | '\'' | '/' | '\\' | '-')
+}
+
+/// The text to paste for `t` fitted to the field: its first letter, a space before it when it would stick to the word
+/// before the caret, its end mark and a space after it, all from the text around the caret; never a second end mark
+/// before one already there. A field that gives no text around the caret gets a sentence: capital letter, end mark
+/// and a space after it.
+pub fn fit(t: &str, around: Option<&Around>) -> String {
+    let t = t.trim();
+    if t.is_empty() {
+        return String::new();
+    }
+    let Some(a) = around else {
+        return format!("{} ", TextEnd::Period.apply(&TextStart::Capital.apply(t)));
+    };
+    let t = TextStart::Auto.resolve(around).apply(t);
+    let t = match a.after.trim_start().chars().next() {
+        Some(c) if is_mark(c) => {
+            let open = t.strip_suffix("...").unwrap_or(&t);
+            open.trim_end_matches(['.', ',', '!', '?', '…', ':', ';']).trim_end().to_string()
+        }
+        _ => TextEnd::Auto.resolve(around).apply(&t),
+    };
+    let before = a.before.chars().last().is_some_and(|c| !opens(c)) && !t.starts_with(is_mark);
+    let after = a.after.chars().next().is_none_or(|c| !c.is_whitespace() && !is_mark(c));
+    format!("{}{t}{}", if before { " " } else { "" }, if after { " " } else { "" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every case of the field around the caret: (before, after, heard, pasted).
+    #[test]
+    fn fit_shapes_the_text_by_the_field() {
+        let cases = [
+            ("", "", "переносимо на четвер...", "Переносимо на четвер. "),
+            ("Перше речення. ", "", "друге речення", "Друге речення. "),
+            ("Перше речення.", "", "друге речення.", " Друге речення. "),
+            ("Справді?", "", "так", " Так. "),
+            ("Я думаю,", "", "Що варто почекати.", " що варто почекати. "),
+            ("Я думаю, ", "", "Що варто почекати.", "що варто почекати. "),
+            ("Зустріч у", "  о десятій.", "Четвер.", " четвер"),
+            ("Зустріч у", "о десятій.", "Четвер.", " четвер "),
+            ("Ти прийдеш", "?", "Завтра?", " завтра"),
+            ("Ти прийдеш", " ?", "Завтра?", " завтра"),
+            ("Сказав", ".", "Добре...", " добре"),
+            ("Сказав", "…", "Добре…", " добре"),
+            ("Список: (", ")", "Див. додаток.", "див. додаток"),
+            ("Він сказав «", "»", "Так.", "так"),
+            ("Кінець.", " Наступне речення.", "ще одне", " Ще одне."),
+            ("Добре, ", " і повідомимо", "Переносимо на четвер...", "переносимо на четвер"),
+            ("Добре", ", і далі", "Переносимо.", " переносимо"),
+            ("Рік", "", "2026", " 2026. "),
+            ("", "", "", ""),
+            ("Шлях C:\\Temp\\", "", "файл", "файл. "),
+            ("Слово", "", ", а потім", ", а потім. "),
+        ];
+        for (b, a, heard, want) in cases {
+            let around = Around { before: b.into(), after: a.into() };
+            assert_eq!(fit(heard, Some(&around)), want, "{b:?} | {a:?} ← {heard:?}");
+        }
+    }
+
+    #[test]
+    fn fit_without_the_field_makes_a_sentence() {
+        assert_eq!(fit("переносимо на четвер", None), "Переносимо на четвер. ");
+        assert_eq!(fit(" Переносимо на четвер... ", None), "Переносимо на четвер. ");
+        assert_eq!(fit("справді?", None), "Справді? ");
+        assert_eq!(fit("", None), "");
+    }
 
     #[test]
     fn each_choice_ends_the_text_its_way() {

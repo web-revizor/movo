@@ -131,6 +131,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         langs: langs.iter().map(|l| langs_label(l)).collect(),
         lang,
         trailing_space: s.trailing_space,
+        fit_text: s.fit_text,
         text_starts: vec![tr("Як розпізнано").into(), tr("Автоматично").into(), tr("Велика").into(), tr("Маленька").into()],
         text_start: TEXT_STARTS.iter().position(|v| *v == s.text_start).unwrap_or(0),
         text_ends: vec![tr("Як розпізнано").into(), tr("Автоматично").into(), tr("Крапка").into(), tr("Без крапки").into()],
@@ -183,6 +184,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
         }
     }
     s.trailing_space = f.trailing_space;
+    s.fit_text = f.fit_text;
     if let Some(v) = TEXT_STARTS.get(f.text_start) {
         s.text_start = v.to_string();
     }

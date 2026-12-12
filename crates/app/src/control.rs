@@ -7,7 +7,7 @@ use input::{Action, Input, Step};
 use texts::tr;
 
 use crate::settings::Settings;
-use crate::text_edges::{TextEnd, TextStart};
+use crate::text_edges::{TextEnd, TextStart, fit};
 
 /// How a recording's recognition ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +54,8 @@ pub struct Rules {
     pub click_seconds: f64,
     pub min_seconds: f64,
     pub trailing_space: bool,
+    /// `text_edges::fit`; trailing_space, text_start and text_end apply when it is off
+    pub fit: bool,
     pub text_start: TextStart,
     pub text_end: TextEnd,
 }
@@ -64,6 +66,7 @@ impl Rules {
             click_seconds: s.click_seconds,
             min_seconds: s.min_seconds,
             trailing_space: s.trailing_space,
+            fit: s.fit_text,
             text_start: TextStart::from_setting(&s.text_start),
             text_end: TextEnd::from_setting(&s.text_end),
         }
@@ -155,13 +158,17 @@ impl<P: Parts> Controller<P> {
                             Show::Failure(nothing_heard())
                         } else {
                             let r = &self.rules;
-                            let auto = r.text_start == TextStart::Auto || r.text_end == TextEnd::Auto;
+                            let auto = r.fit || r.text_start == TextStart::Auto || r.text_end == TextEnd::Auto;
                             let around = if auto { self.parts.around() } else { None };
                             let around = around.as_ref();
-                            let t = r.text_end.resolve(around).apply(&r.text_start.resolve(around).apply(t));
-                            // a space already follows the caret: a second one would double it
-                            let spaced = around.is_some_and(|a| a.after.starts_with(char::is_whitespace));
-                            let text = if r.trailing_space && !spaced { format!("{t} ") } else { t };
+                            let text = if r.fit {
+                                fit(t, around)
+                            } else {
+                                let t = r.text_end.resolve(around).apply(&r.text_start.resolve(around).apply(t));
+                                // a space already follows the caret: a second one would double it
+                                let spaced = around.is_some_and(|a| a.after.starts_with(char::is_whitespace));
+                                if r.trailing_space && !spaced { format!("{t} ") } else { t }
+                            };
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
                                 Ok(Pasted::OnClipboard) => Show::OnClipboard(on_clipboard()),
@@ -231,7 +238,7 @@ mod tests {
     }
 
     fn rules() -> Rules {
-        Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, text_start: TextStart::AsHeard, text_end: TextEnd::AsHeard }
+        Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, fit: false, text_start: TextStart::AsHeard, text_end: TextEnd::AsHeard }
     }
 
     fn ctl() -> Controller<Fake> {
@@ -272,6 +279,21 @@ mod tests {
         assert_eq!(pasted(at("Добре, ", " і повідомимо")), "paste \"переносимо на четвер\"", "middle of a sentence");
         assert_eq!(pasted(at("Добре, ", "")), "paste \"переносимо на четвер. \"");
         assert_eq!(pasted(None), "paste \"Переносимо на четвер... \"", "the field gives nothing: as recognized");
+    }
+
+    #[test]
+    fn fit_reads_around_the_caret_and_shapes_the_text() {
+        let pasted = |around: Option<Around>| {
+            let mut c = Controller::new(Fake { around, ..Fake::default() }, Rules { fit: true, text_start: TextStart::Small, ..rules() });
+            c.input(Input::Press, 0.0);
+            c.input(Input::Release, 2.0);
+            c.done(Outcome::Text("Завтра?".into()));
+            assert!(c.parts.log.contains(&"around".to_string()), "{:?}", c.parts.log);
+            c.parts.log.iter().find(|l| l.starts_with("paste")).cloned().unwrap_or_default()
+        };
+        let at = |b: &str, a: &str| Some(Around { before: b.into(), after: a.into() });
+        assert_eq!(pasted(at("Ти прийдеш", "?")), "paste \" завтра\"", "no second mark, no space before it");
+        assert_eq!(pasted(None), "paste \"Завтра? \"", "the field gives nothing: a sentence; the fixed choices do not apply");
     }
 
     #[test]

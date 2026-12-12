@@ -702,6 +702,9 @@ export component SettingsWindow inherits Window {
     in property <[string]> langs;
     in-out property <int> lang;
     in-out property <bool> trailing-space;
+    in-out property <bool> fit-text;
+    // the settings under «Додатково» are shown
+    in-out property <bool> text-more;
     in property <[string]> text-starts;
     in-out property <int> text-start;
     in property <[string]> text-ends;
@@ -1374,32 +1377,87 @@ export component SettingsWindow inherits Window {
                                 }
                                 Line { }
                                 Row {
-                                    title: @tr("Перша літера");
-                                    note: @tr("Автоматично — велика на початку речення, маленька в середині");
-                                    Choice {
-                                        width: 230px;
-                                        model: root.text-starts;
-                                        current-index <=> root.text-start;
-                                        selected => { root.changed = true; }
-                                    }
-                                }
-                                Line { }
-                                Row {
-                                    title: @tr("Кінець тексту");
-                                    note: @tr("Автоматично — крапка в кінці речення, без неї посеред речення");
-                                    Choice {
-                                        width: 230px;
-                                        model: root.text-ends;
-                                        current-index <=> root.text-end;
-                                        selected => { root.changed = true; }
-                                    }
-                                }
-                                Line { }
-                                Row {
-                                    title: @tr("Пробіл після тексту");
+                                    title: @tr("Підлаштовувати текст під поле");
+                                    note: @tr("Велика чи маленька літера, пробіли й крапка — як у тексті навколо курсора");
                                     Toggle {
-                                        checked <=> root.trailing-space;
+                                        checked <=> root.fit-text;
                                         toggled => { root.changed = true; }
+                                    }
+                                }
+                                // the fixed choices, used when the text is not fitted to the field
+                                Rectangle {
+                                    height: 30px;
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        spacing: 4px;
+                                        alignment: start;
+                                        Icon {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 16px;
+                                            height: 16px;
+                                            commands: root.text-more ? "M 6 9 l 6 6 l 6 -6" : "M 9 6 l 6 6 l -6 6";
+                                            stroke: Palette.accent-background;
+                                        }
+                                        Text {
+                                            text: @tr("Додатково");
+                                            vertical-alignment: center;
+                                            color: Palette.accent-background;
+                                        }
+                                        if root.fit-text && root.text-more: Text {
+                                            text: @tr("— коли підлаштування вимкнено");
+                                            vertical-alignment: center;
+                                            color: Palette.foreground.with-alpha(0.65);
+                                            font-size: 12px;
+                                        }
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.text-more = !root.text-more; }
+                                    }
+                                }
+                                Rectangle {
+                                    height: root.text-more ? more-rows.preferred-height : 0;
+                                    clip: true;
+                                    animate height { duration: 180ms; easing: ease-out; }
+                                    more-rows := VerticalLayout {
+                                        y: 0;
+                                        height: self.preferred-height;
+                                        Line { }
+                                        Row {
+                                            title: @tr("Перша літера");
+                                            note: @tr("Автоматично — велика на початку речення, маленька в середині");
+                                            enabled: !root.fit-text;
+                                            Choice {
+                                                width: 230px;
+                                                enabled: !root.fit-text;
+                                                model: root.text-starts;
+                                                current-index <=> root.text-start;
+                                                selected => { root.changed = true; }
+                                            }
+                                        }
+                                        Line { }
+                                        Row {
+                                            title: @tr("Кінець тексту");
+                                            note: @tr("Автоматично — крапка в кінці речення, без неї посеред речення");
+                                            enabled: !root.fit-text;
+                                            Choice {
+                                                width: 230px;
+                                                enabled: !root.fit-text;
+                                                model: root.text-ends;
+                                                current-index <=> root.text-end;
+                                                selected => { root.changed = true; }
+                                            }
+                                        }
+                                        Line { }
+                                        Row {
+                                            title: @tr("Пробіл після тексту");
+                                            enabled: !root.fit-text;
+                                            Toggle {
+                                                enabled: !root.fit-text;
+                                                checked <=> root.trailing-space;
+                                                toggled => { root.changed = true; }
+                                            }
+                                        }
                                     }
                                 }
                                 Line { }

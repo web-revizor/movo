@@ -86,6 +86,7 @@ fn sample() -> Form {
         langs: vec![cap(uk), cap(en), cap(&texts::trf("{} й {}", &[&uk, &en]))],
         lang: 0,
         trailing_space: true,
+        fit_text: true,
         text_starts: ["Як розпізнано", "Автоматично", "Велика", "Маленька"].map(|v| texts::tr(v).to_string()).to_vec(),
         text_start: 0,
         text_ends: ["Як розпізнано", "Автоматично", "Крапка", "Без крапки"].map(|v| texts::tr(v).to_string()).to_vec(),
@@ -375,6 +376,10 @@ fn main() {
         use settings_window::with_window as w;
         if (0..=4).contains(&i) {
             w(|ui| ui.set_page(i + 1));
+        }
+        if i == 1 {
+            // the Текст section's picture shows the choices under Додатково too
+            w(|ui| ui.set_text_more(true));
         }
         match i {
             1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),

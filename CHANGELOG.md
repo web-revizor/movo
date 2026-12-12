@@ -2,6 +2,9 @@
 
 ## 1.2.6 — 2026-12-12
 
+### New
+- The «Text» section has a new switch, «Fit the text to the field». Movo looks at the text around the cursor: it starts with a capital letter at the start of a sentence and a small one in the middle, puts a space before the text when it would otherwise stick to the word before, and adds a period and a space after the text only where they belong. If a period or question mark already follows the cursor, no second one appears. If a program doesn't show Movo the text in the field, the text goes in as a sentence: capital letter, period and a space. The separate first-letter, end and space settings are now under «More» and apply when the switch is off. A new install has the switch on; it is also on if you had chosen «Automatic» before, otherwise turn it on yourself.
+
 ### Fixed
 - If a message notification comes while you record a voice message, Movo no longer offers to record a conversation. The offer shows once the other person has been talking for a few seconds.
 - When the text couldn't be pasted, the pill now says so in yellow with a clipboard icon and keeps the message up longer, with a bar at the bottom showing how long it stays. The message now fits in full. The text stays on the clipboard: paste it with Ctrl+V. Movo notes each such case in paste-failures.log next to its settings: which program was open and what read the clipboard. Your dictated text is not in it.

@@ -54,6 +54,9 @@ pub struct Settings {
     pub min_seconds: f64,
     pub click_seconds: f64,
     pub trailing_space: bool,
+    /// the text's first letter, spaces and end follow the text around the caret (`text_edges::fit`); off: the three
+    /// settings around this one
+    pub fit_text: bool,
     /// one of `TEXT_STARTS`: the dictated text's first letter
     pub text_start: String,
     /// one of `TEXT_ENDS`: how the dictated text ends
@@ -116,6 +119,7 @@ impl Default for Settings {
             min_seconds: 0.3,
             click_seconds: 0.3,
             trailing_space: true,
+            fit_text: true,
             text_start: "as-heard".into(),
             text_end: "as-heard".into(),
             paragraphs: false,
@@ -277,6 +281,7 @@ impl Settings {
             min_seconds: r.get("min_seconds", d.min_seconds, |v| num_in(v, 0.0, 10.0)),
             click_seconds: r.get("click_seconds", d.click_seconds, |v| num_in(v, 0.0, 2.0)),
             trailing_space: r.get("trailing_space", d.trailing_space, Value::as_bool),
+            fit_text: r.get("fit_text", d.fit_text, Value::as_bool),
             text_start: r.get("text_start", d.text_start, |v| one_of(v, &TEXT_STARTS)),
             text_end: r.get("text_end", d.text_end, |v| one_of(v, &TEXT_ENDS)),
             paragraphs: r.get("paragraphs", d.paragraphs, Value::as_bool),
@@ -315,7 +320,9 @@ impl Settings {
         // 1.0.0 had no speed setting and wrote its default 4; every later save writes last_seen_version
         let from_1_0 = !doc.contains_key("last_seen_version");
         let beam = if from_1_0 && s.beam == 4 { d.beam } else { s.beam };
-        (Settings { doc, beam, ..s }, bad)
+        // a file from before fit_text keeps how it pasted, unless it already let the field choose
+        let fit_text = if doc.contains_key("fit_text") { s.fit_text } else { s.text_start == "auto" || s.text_end == "auto" };
+        (Settings { doc, beam, fit_text, ..s }, bad)
     }
 
     /// The file's text: what it held, with the known keys set to the fields' values (new keys appended).
@@ -331,6 +338,7 @@ impl Settings {
             ("min_seconds", json!(self.min_seconds)),
             ("click_seconds", json!(self.click_seconds)),
             ("trailing_space", json!(self.trailing_space)),
+            ("fit_text", json!(self.fit_text)),
             ("text_start", json!(self.text_start)),
             ("text_end", json!(self.text_end)),
             ("paragraphs", json!(self.paragraphs)),
@@ -496,6 +504,7 @@ mod tests {
         assert_eq!(s.model, "F:/Models/stt/tinyasr/en-ru-uk.tzf");
         assert_eq!(s.input_device, None);
         assert!(s.esc_cancels, "a key the old file lacks takes its default");
+        assert!(!s.fit_text, "an older file keeps pasting the text as recognized");
         let out = s.to_json();
         assert!(out.find("\"trigger\"").unwrap() < out.find("\"model\"").unwrap(), "order kept");
         assert!(out.contains("\"min_seconds\": 0.3"), "{out}");

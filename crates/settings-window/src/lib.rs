@@ -31,6 +31,8 @@ pub struct Form {
     pub langs: Vec<String>,
     pub lang: usize,
     pub trailing_space: bool,
+    /// the text follows the field around the caret; off: the three settings beside it apply
+    pub fit_text: bool,
     /// the first letter's choices (as heard, capital, small) and the chosen one
     pub text_starts: Vec<String>,
     pub text_start: usize,
@@ -804,6 +806,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_langs(strings(&f.langs));
     ui.set_lang(f.lang as i32);
     ui.set_trailing_space(f.trailing_space);
+    ui.set_fit_text(f.fit_text);
     ui.set_text_starts(strings(&f.text_starts));
     ui.set_text_start(f.text_start as i32);
     ui.set_text_ends(strings(&f.text_ends));
@@ -855,6 +858,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         langs: f.langs.clone(),
         lang: ui.get_lang().max(0) as usize,
         trailing_space: ui.get_trailing_space(),
+        fit_text: ui.get_fit_text(),
         text_starts: f.text_starts.clone(),
         text_start: ui.get_text_start().max(0) as usize,
         text_ends: f.text_ends.clone(),
