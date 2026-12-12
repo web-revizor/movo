@@ -401,6 +401,12 @@ impl PillHandle {
         Self::with(move |p, t| p.scene.flash(Flash::Failure, &m, t));
     }
 
+    /// The text was not pasted and waits on the clipboard: its own look, held longer than a failure.
+    pub fn on_clipboard(&self, message: &str) {
+        let m = message.to_string();
+        Self::with(move |p, t| p.scene.flash(Flash::OnClipboard, &m, t));
+    }
+
     pub fn cancelled(&self) {
         Self::with(|p, t| p.scene.flash(Flash::Cancelled, scene::cancelled(), t));
     }
@@ -718,6 +724,8 @@ impl PillUi {
             ui.set_bars(ModelRc::new(VecModel::from(bars)));
         }
         ui.set_bar_color(color(f.bar_paint));
+        ui.set_wave(f.wave);
+        ui.set_countdown(f.countdown);
         ui.set_buttons(f.buttons);
         ui.set_mark_color(rgb(f.mark_rgb));
         match &f.mark {

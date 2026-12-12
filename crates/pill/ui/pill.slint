@@ -36,6 +36,9 @@ export component PillWindow inherits Window {
 
     in property <[length]> bars: [];
     in property <color> bar-color;
+    // the wave is hidden while a notice needs the header's width; `countdown` (1..0) is the bar along the bottom
+    in property <bool> wave: true;
+    in property <float> countdown;
 
     in property <bool> buttons;
     in property <color> stop-color: #e6139b;
@@ -139,6 +142,9 @@ export component PillWindow inherits Window {
         visible: !(root.conv && root.compact);
         x: pad + 22px;
         y: cy - self.height / 2;
+        // up to the wave, or up to the result mark when the wave is hidden; a longer text ends in «…»
+        width: min(self.preferred-width, (root.wave ? root.width - pad - 16 * 6px - button - 10px - button - button-gap - 10px : mark-x - 10px) - self.x);
+        overflow: elide;
         text: root.state-text;
         color: root.state-color;
         font-size: root.state-font-px;
@@ -154,7 +160,7 @@ export component PillWindow inherits Window {
 
     // level wave, newest bar on the right, left of the buttons' place
     for h[i] in root.bars: Rectangle {
-        visible: !root.conv;
+        visible: !root.conv && root.wave;
         x: root.width - pad - 16 * 6px - button - 10px - button - button-gap + i * 6px;
         y: cy - h / 2;
         width: 3px;
@@ -255,6 +261,16 @@ export component PillWindow inherits Window {
             text: root.sign;
             color: root.mark-color;
         }
+    }
+
+    // a notice's time running out: inside the padding, so the window's rounded corners never cut it
+    if root.countdown > 0: Rectangle {
+        x: pad;
+        y: root.height - 8px;
+        width: (root.width - 2 * pad) * root.countdown;
+        height: 3px;
+        border-radius: 1.5px;
+        background: root.mark-color.with-alpha(0.8);
     }
 
     // the text heard so far; lines scrolled out of view are cut off at the area's edges

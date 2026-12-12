@@ -19,6 +19,7 @@ pub const STATE_FONT_PX: f32 = 13.0;
 /// Glyphs of Windows' icon font (Segoe Fluent Icons, Segoe MDL2 Assets on Windows 10): the same code in both.
 pub const DONE: &str = "\u{EC61}";
 pub const FAILED: &str = "\u{EB90}";
+pub const PASTE: &str = "\u{E77F}";
 pub const CROSS: &str = "\u{E711}";
 pub const STOP: &str = "\u{E73B}";
 /// From the screen edge (bottom or top) to the pill by default, logical pixels: above a chat window's input field.
@@ -41,6 +42,8 @@ pub const SLIDE_S: f64 = 0.22;
 pub const SLIDE_PX: f32 = 36.0;
 pub const SUCCESS_HOLD_S: f64 = 0.4;
 pub const FAILURE_HOLD_S: f64 = 0.8;
+/// The text was not pasted but waits on the clipboard: long enough to read, with a bar counting down.
+pub const CLIPBOARD_HOLD_S: f64 = 2.5;
 pub const SCROLL_EASE: f32 = 0.25;
 pub const RING_S: f64 = 1.4;
 pub const RING_R: f32 = 13.0;
@@ -122,6 +125,8 @@ pub enum Flash {
     Success,
     Failure,
     Cancelled,
+    /// the text was not pasted and waits on the clipboard
+    OnClipboard,
 }
 
 /// A colour with its opacity.
@@ -172,6 +177,10 @@ pub struct Frame {
     pub timer_paint: Paint,
     pub bars: [f32; BARS],
     pub bar_paint: Paint,
+    /// the level wave is drawn (hidden while a notice needs the header's width)
+    pub wave: bool,
+    /// the bar along the bottom counting a notice's time down (1..0; 0: none), in the dot's colour
+    pub countdown: f32,
     pub buttons: bool,
     pub mark: Mark,
     pub mark_rgb: u32,
@@ -335,6 +344,7 @@ impl Scene {
             Flash::Success => (GREEN, SUCCESS_HOLD_S),
             Flash::Failure => (RED, FAILURE_HOLD_S),
             Flash::Cancelled => (self.pal.muted, SUCCESS_HOLD_S),
+            Flash::OnClipboard => (AMBER, CLIPBOARD_HOLD_S),
         };
         if self.is_away() {
             self.enter(Mode::Flash, text, dot, now);
@@ -459,10 +469,19 @@ impl Scene {
             }
             Mode::Flash => {
                 let k = ease_out((now - self.mode_since) / MARK_S);
-                let glyph = if self.flash == Some(Flash::Success) { DONE } else { FAILED };
+                let glyph = match self.flash {
+                    Some(Flash::Success) => DONE,
+                    Some(Flash::OnClipboard) => PASTE,
+                    _ => FAILED,
+                };
                 Mark::Sign { glyph, k }
             }
             _ => Mark::None,
+        };
+        let notice = self.mode == Mode::Flash && self.flash == Some(Flash::OnClipboard);
+        let countdown = match self.leave_at {
+            Some(at) if notice => ((at - now) / CLIPBOARD_HOLD_S).clamp(0.0, 1.0) as f32,
+            _ => 0.0,
         };
         let words = self.layout(now, sheen, measure);
         let conversation = self.mode == Mode::Conversation;
@@ -492,6 +511,8 @@ impl Scene {
             timer_paint: Paint::solid(p.muted),
             bars,
             bar_paint,
+            wave: !notice,
+            countdown,
             buttons: self.mode == Mode::Recording,
             mark,
             mark_rgb: self.dot,
@@ -625,6 +646,27 @@ mod tests {
         assert!(f.visible && f.state_text == "Нічого не почуто" && f.mark_rgb == RED);
         frame(&mut s, FAILURE_HOLD_S);
         assert!(!frame(&mut s, FAILURE_HOLD_S + SLIDE_S + 0.01).visible);
+    }
+
+    #[test]
+    fn on_clipboard_notice_holds_counts_down_and_frees_the_header() {
+        let mut s = scene();
+        s.recording(0.0);
+        s.text("Зустріч о третій", "", 0.5);
+        s.flash(Flash::OnClipboard, "Не вдалося вставити. Ctrl+V вставить", 1.0);
+        let f = frame(&mut s, 1.0);
+        assert!(f.visible && f.mark_rgb == AMBER && !f.wave && (f.countdown - 1.0).abs() < 1e-6);
+        assert!(matches!(f.mark, Mark::Sign { glyph: PASTE, .. }));
+        assert!(!f.words.is_empty(), "the text that waits on the clipboard stays in view");
+        let half = frame(&mut s, 1.0 + CLIPBOARD_HOLD_S / 2.0);
+        assert!(half.visible && (half.countdown - 0.5).abs() < 0.01, "{}", half.countdown);
+        assert!(frame(&mut s, 1.0 + CLIPBOARD_HOLD_S - 0.01).alpha == 1.0, "held for the whole time");
+        frame(&mut s, 1.0 + CLIPBOARD_HOLD_S);
+        assert!(!frame(&mut s, 1.0 + CLIPBOARD_HOLD_S + SLIDE_S + 0.01).visible);
+        // other results keep the wave and draw no bar
+        s.flash(Flash::Failure, "Нічого не почуто", 10.0);
+        let f = frame(&mut s, 10.1);
+        assert!(f.wave && f.countdown == 0.0);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 //! Live check of the pill window, without the user's mouse or focus: runs it through recording (text, level),
-//! processing, success and a failure, and reports as PASS / FAIL lines: window styles, left out of capture, placed and
+//! processing, success, a failure and text left on the clipboard, and reports as PASS / FAIL lines: window styles, left out of capture, placed and
 //! sized for the screen with the cursor, clicks through outside the buttons, posted clicks reach stop and cancel, the
 //! focus never comes to the pill, hidden after each result. Places are checked against the screen the cursor was on
-//! when the pill was shown, so the mouse may be in use meanwhile. The pill shows for about 7 s at its usual place.
+//! when the pill was shown, so the mouse may be in use meanwhile. The pill shows for about 10 s at its usual place.
 //!
 //! cargo run --release -p pill --example probe [--snapshots <folder>]
 //!   --snapshots: draws without the glass (solid background) and saves the pill at each state as
@@ -752,7 +752,19 @@ fn main() {
                 pr.check(visible(h) && good, &format!("the next recording shows at the saved place ({how})"));
                 p.cancelled();
             }
-            100 => {
+            // text left on the clipboard: its own look, held 2.5 s, then gone
+            96 => {
+                p.recording();
+                p.text(&words[..8].join(" "), "");
+            }
+            98 => p.on_clipboard("Не вдалося вставити. Ctrl+V вставить"),
+            101 => {
+                shot("on-clipboard");
+                pr.check(visible(h), "on-clipboard notice shown");
+            }
+            118 => pr.check(visible(h), "on-clipboard notice still shown after 2 s"),
+            130 => pr.check(!visible(h), "hidden after the on-clipboard notice (2.5 s + slide)"),
+            131 => {
                 drop(pr);
                 let mut pr = probe.borrow_mut();
                 pr.check(stops.get() == 1, &format!("stop button click reached ({})", stops.get()));

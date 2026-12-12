@@ -207,7 +207,7 @@ impl Parts for Live {
     fn show(&mut self, s: Show) {
         let Some(p) = self.pill.as_ref().filter(|_| self.s.overlay) else {
             // no pill: a failure shows in the tray tooltip
-            if let Show::Failure(m) = s {
+            if let Show::Failure(m) | Show::OnClipboard(m) = s {
                 self.tray.set(Icon::Idle, &format!("{} — {m}", tip(&self.s)));
             }
             return;
@@ -217,6 +217,7 @@ impl Parts for Live {
             Show::Processing => p.processing(),
             Show::Success => p.success(),
             Show::Failure(m) => p.failure(&m),
+            Show::OnClipboard(m) => p.on_clipboard(&m),
             Show::Cancelled => p.cancelled(),
         }
     }

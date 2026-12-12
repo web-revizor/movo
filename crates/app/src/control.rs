@@ -4,7 +4,7 @@
 use input::caret::Around;
 use input::paste::Pasted;
 use input::{Action, Input, Step};
-use texts::{tr, trf};
+use texts::tr;
 
 use crate::settings::Settings;
 use crate::text_edges::{TextEnd, TextStart};
@@ -26,6 +26,8 @@ pub enum Show {
     Processing,
     Success,
     Failure(String),
+    /// the text was not pasted and waits on the clipboard
+    OnClipboard(String),
     Cancelled,
 }
 
@@ -77,7 +79,7 @@ pub struct Controller<P: Parts> {
 
 /// The text was not pasted but is on the clipboard.
 pub fn on_clipboard() -> String {
-    tr("Текст скопійовано в буфер обміну — вставте його через Ctrl+V").into()
+    tr("Не вдалося вставити. Ctrl+V вставить").into()
 }
 
 pub fn nothing_heard() -> String {
@@ -162,8 +164,11 @@ impl<P: Parts> Controller<P> {
                             let text = if r.trailing_space && !spaced { format!("{t} ") } else { t };
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
-                                Ok(Pasted::OnClipboard) => Show::Failure(on_clipboard()),
-                                Err(e) => Show::Failure(trf("Не вдалося вставити текст: {}", &[&e])),
+                                Ok(Pasted::OnClipboard) => Show::OnClipboard(on_clipboard()),
+                                Err(e) => {
+                                    eprintln!("paste: {e}");
+                                    Show::Failure(tr("Не вдалося вставити: буфер обміну зайняла інша програма").into())
+                                }
                             }
                         }
                     }
@@ -285,7 +290,7 @@ mod tests {
         c.input(Input::Press, 0.0);
         c.input(Input::Release, 2.0);
         c.done(Outcome::Text("Привіт".into()));
-        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::Failure(on_clipboard())));
+        assert_eq!(c.parts.log.last().unwrap(), &format!("{:?}", Show::OnClipboard(on_clipboard())));
     }
 
     #[test]

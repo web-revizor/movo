@@ -34,8 +34,8 @@ msgstr "Movo is already running (icon in the notification area). Close it first:
 msgid "Нічого не почуто"
 msgstr "Nothing heard"
 
-msgid "Текст скопійовано в буфер обміну — вставте його через Ctrl+V"
-msgstr "The text is on the clipboard — paste it with Ctrl+V"
+msgid "Не вдалося вставити. Ctrl+V вставить"
+msgstr "Couldn't paste. Ctrl+V will paste it"
 
 msgid "Мікрофон перестав працювати"
 msgstr "The microphone stopped working"
@@ -46,8 +46,8 @@ msgstr "Microphone did not open: {}"
 msgid "Мікрофон не дав звуку"
 msgstr "The microphone gave no sound"
 
-msgid "Не вдалося вставити текст: {}"
-msgstr "Could not paste the text: {}"
+msgid "Не вдалося вставити: буфер обміну зайняла інша програма"
+msgstr "Couldn't paste: another program took the clipboard"
 
 msgid "Кнопка «{}»: {}"
 msgstr "Button “{}”: {}"
