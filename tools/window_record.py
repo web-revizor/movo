@@ -1,6 +1,6 @@
 """Records a promo tour of the settings window as a PNG sequence: the real window, off screen, never active.
 
-python -X utf8 tools/window_record.py --out DIR [--tour settings|records] [--lang uk|en] [--scale 2]
+python -X utf8 tools/window_record.py --out DIR [--tour settings|records|text|retry|update|whatsnew] [--lang uk|en] [--scale 2]
     [--exe target/release/examples/show.exe]
 
 Build first: cargo build --release -p settings-window --example show (tools/build-low.ps1 on a PC in use).
@@ -36,7 +36,7 @@ BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screensho
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--tour", default="settings", choices=["settings", "records"])
+    p.add_argument("--tour", default="settings", choices=["settings", "records", "text", "retry", "update", "whatsnew"])
     p.add_argument("--lang", default="uk", choices=["uk", "en"])
     p.add_argument("--scale", type=int, default=2)
     p.add_argument("--exe", type=Path, default=ROOT / "target" / "release" / "examples" / "show.exe")
@@ -48,9 +48,11 @@ def main():
     frames = Path(tempfile.mkdtemp(prefix="movo-frame-"))
     try:
         # the window's frame and title bar, off screen, as tools/window_shots.py grabs them
+        # (the whatsnew tour records the «Що нового» window: its own frame)
+        page = "whatsnew-before" if a.tour == "whatsnew" else "button"
         subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tools" / "window_shots.py"), "--lang", a.lang,
-                        "--out", str(frames), "--pages", "button", "--exe", str(a.exe)], check=True, stdout=subprocess.DEVNULL)
-        shot = frames / a.lang / "button.png"
+                        "--out", str(frames), "--pages", page, "--exe", str(a.exe)], check=True, stdout=subprocess.DEVNULL)
+        shot = frames / a.lang / f"{page}.png"
         k = a.scale
         template = Image.open(shot).convert("RGB")
         # sides and bottom: the screenshot holds the invisible resize area (black); keep only the 1 px edge

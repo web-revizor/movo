@@ -128,11 +128,14 @@ def main():
                 if name in done or wanted is not None and name not in wanted:
                     continue
                 time.sleep(0.05)
-                for h in windows_of(proc.pid):
+                page = content_of(f)
+                # the settings window and «Що нового» may both be open: the one whose client area is the page's size
+                hs = windows_of(proc.pid)
+                hs.sort(key=lambda h: client_box(h)[2:] != page.size)
+                for h in hs:
                     im = grab(h)
                     if im is not None:
                         x, y, cw, ch = client_box(h)
-                        page = content_of(f)
                         if page.size != (cw, ch):
                             page = page.resize((cw, ch), Image.LANCZOS)
                         im.paste(page, (x, y))

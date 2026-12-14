@@ -7,9 +7,13 @@
 //! cargo run --release -p settings-window --example show -- --record <folder>
 //!   plays a tour for the promo video with pointer events sent into the window, starting from neutral values (no
 //!   button chosen yet). --tour settings (default): learn a button, move and resize the pill, Save; --tour records:
-//!   three finished records, open the newest, rename a speaker. Each frame at 30 fps
+//!   three finished records, open the newest, rename a speaker. For the updates video: --tour text (switch on «Підлаштовувати
+//!   текст під поле»), retry (a record processed again with two voices besides the user's), update (the bar of a ready
+//!   version, Що нового), whatsnew (the «Що нового» window before updating 1.2.4 → 1.2.6, from the changelog; its
+//!   frames are that window's). Each frame at 30 fps
 //!   is saved as <folder>/NNNN.rgba (same format as --check), and the pointer track as <folder>/cursor.json; then
-//!   <folder>/done is written. tools/window_record.py drives it.
+//!   <folder>/done is written. tools/window_record.py drives it. MOVO_TOUR_DEBUG=1 prints each frame that fell more than
+//!   50 ms behind the 30 fps clock.
 //! cargo run --release -p settings-window --example show -- --screen <folder>
 //!   for screenshots from the screen (tools/screen_shots.py): the window on screen at 200,150 and active; shows each
 //!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
@@ -21,6 +25,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use settings_window::{Form, Hooks};
+
+/// The program's changelog reader, for the «Що нового» tour.
+#[path = "../../app/src/changelog.rs"]
+#[allow(dead_code)]
+mod changelog;
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
@@ -295,7 +304,12 @@ fn main() {
     let first_run: Rc<RefCell<Vec<String>>> = Rc::default();
     let interactive = check.is_none() && record.is_none() && screen.is_none();
     // the tour starts as on a first run: no button chosen yet
-    let form = if record.is_some() { Form { trigger: "".into(), trigger_label: "".into(), ..sample() } } else { sample() };
+    // (the later tours, for the updates video, start from a chosen button; «text» with the text not fitted yet)
+    let form = match (record.is_some(), tour_name.as_str()) {
+        (true, "settings" | "records") => Form { trigger: "".into(), trigger_label: "".into(), ..sample() },
+        (true, "text") => Form { fit_text: false, ..sample() },
+        _ => sample(),
+    };
     settings_window::open(
         form,
         Hooks {
@@ -698,6 +712,8 @@ mod tour {
         length: u32,
         path: &'static [(u32, f32, f32)],
         presses: &'static [(u32, bool)],
+        /// the «Що нового» window is recorded instead of the settings window
+        whatsnew: bool,
         at: Box<dyn Fn(u32)>,
     }
 
@@ -759,6 +775,134 @@ mod tour {
         pub const TYPE_STEP: u32 = 5;
     }
 
+    /// Текст: switch «Підлаштовувати текст під поле» on.
+    mod text {
+        pub const LENGTH: u32 = 110;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 560.0, 330.0), (10, 560.0, 330.0), (36, 850.0, 90.0), (LENGTH, 850.0, 90.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(40, true), (42, false)];
+    }
+
+    /// A record processed again: ⋯ → Обробити ще раз, two voices besides the user's, Обробити; processing, then the
+    /// text with three speakers.
+    mod retry {
+        pub const LENGTH: u32 = 210;
+        pub const PATH: &[(u32, f32, f32)] = &[
+            (0, 560.0, 330.0),
+            (8, 560.0, 330.0),
+            (30, 871.0, 53.0),
+            (36, 871.0, 53.0),
+            (52, 810.0, 113.0),
+            (58, 810.0, 113.0),
+            (80, 503.0, 107.0),
+            (86, 503.0, 107.0),
+            (104, 673.0, 107.0),
+            (LENGTH, 673.0, 107.0),
+        ];
+        pub const PRESSES: &[(u32, bool)] = &[(32, true), (34, false), (54, true), (56, false), (82, true), (84, false), (106, true), (108, false)];
+        /// Processing from the click on Обробити, the new text at DONE.
+        pub const PROCESSING: u32 = 109;
+        pub const DONE: u32 = 150;
+    }
+
+    /// A new version ready: the bar at the bottom, Що нового.
+    mod update {
+        pub const LENGTH: u32 = 100;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 560.0, 300.0), (10, 560.0, 300.0), (38, 356.0, 512.0), (LENGTH, 356.0, 512.0)];
+        pub const PRESSES: &[(u32, bool)] = &[(42, true), (44, false)];
+    }
+
+    /// «Що нового» before the update: the notes scrolled down to the older version, then the pointer on Оновити й
+    /// перезапустити.
+    mod news {
+        pub const LENGTH: u32 = 150;
+        pub const PATH: &[(u32, f32, f32)] = &[(0, 240.0, 300.0), (10, 240.0, 300.0), (24, 260.0, 330.0), (90, 260.0, 330.0), (116, 366.0, 482.0), (LENGTH, 366.0, 482.0)];
+        pub const PRESSES: &[(u32, bool)] = &[];
+        /// The wheel turns from frame to frame, this far each.
+        pub const SCROLL: (u32, u32, f32) = (28, 84, -10.0);
+    }
+
+    /// The version the promo updates from, and to.
+    const FROM: &str = "1.2.4";
+    const TO: &str = "1.2.6";
+
+    fn text_script() -> Script {
+        use text::*;
+        settings_window::with_window(|ui| ui.set_page(2));
+        Script { length: LENGTH, path: PATH, presses: PRESSES, whatsnew: false, at: Box::new(|_| {}) }
+    }
+
+    /// The newest record before processing again: the third voice counted as the second.
+    fn merged_view() -> settings_window::RecordView {
+        let mut v = newest_view();
+        v.speakers.truncate(2);
+        let second = v.speakers.get(1).map(|s| (s.key.clone(), s.name.clone(), s.color));
+        if let (Some(last), Some((key, name, color))) = (v.lines.last_mut(), second) {
+            (last.speaker, last.who, last.color) = (key, name, color);
+        }
+        v.retry = true;
+        v.audio = true;
+        v
+    }
+
+    fn retry_script() -> Script {
+        use retry::*;
+        show_rows();
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::record_page(Some(merged_view()));
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(|f| {
+                if f == PROCESSING {
+                    let mut v = merged_view();
+                    (v.busy, v.stoppable, v.retry, v.voices) = (true, true, false, 2);
+                    settings_window::record_page(Some(v));
+                }
+                if f == DONE {
+                    let mut v = newest_view();
+                    (v.retry, v.audio, v.voices) = (true, true, 2);
+                    settings_window::record_page(Some(v));
+                }
+            }),
+        }
+    }
+
+    fn update_script() -> Script {
+        use update::*;
+        show_rows();
+        settings_window::with_window(|ui| ui.set_page(0));
+        settings_window::update_state(FROM, &settings_window::Update::Ready(TO.into()));
+        Script { length: LENGTH, path: PATH, presses: PRESSES, whatsnew: false, at: Box::new(|_| {}) }
+    }
+
+    fn whatsnew_script() -> Script {
+        use settings_window::whatsnew::{self, Hooks, Notes, WhatsNew};
+        use news::*;
+        let lang = texts::current();
+        let all = super::changelog::embedded(lang);
+        let notes = super::changelog::between(&all, FROM, TO)
+            .into_iter()
+            .map(|r| Notes { date: super::changelog::date_label(&r.date, lang), name: r.version, new: r.new, fixed: r.fixed })
+            .collect();
+        let w = WhatsNew { before: true, version: TO.into(), from: FROM.into(), notes };
+        whatsnew::open(w, Hooks { busy: Box::new(|| false), update: Box::new(|| {}) }, false).unwrap();
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: true,
+            at: Box::new(|f| {
+                if (SCROLL.0..SCROLL.1).contains(&f) {
+                    let (x, y) = pointer(PATH, f);
+                    let position = LogicalPosition::new(x, y);
+                    whatsnew::with_window(|ui| ui.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: SCROLL.2 }));
+                }
+            }),
+        }
+    }
+
     fn pointer(path: &[(u32, f32, f32)], f: u32) -> (f32, f32) {
         let i = path.iter().position(|p| p.0 > f).unwrap_or(path.len());
         if i == 0 || i == path.len() {
@@ -778,6 +922,7 @@ mod tour {
             length: LENGTH,
             path: PATH,
             presses: PRESSES,
+            whatsnew: false,
             at: Box::new(move |f| {
                 if f == LEARN.0 {
                     settings_window::learn_press(label, 1);
@@ -875,6 +1020,7 @@ mod tour {
             length: LENGTH,
             path: PATH,
             presses: PRESSES,
+            whatsnew: false,
             at: Box::new(move |f| {
                 let letters: Vec<char> = name.chars().collect();
                 if f < TYPE_FROM || !(f - TYPE_FROM).is_multiple_of(TYPE_STEP) {
@@ -896,10 +1042,17 @@ mod tour {
         }
     }
 
-    /// `name`: "settings" (default) or "records".
+    /// `name`: "settings" (default), "records", "text", "retry", "update" or "whatsnew".
     pub fn record(dir: PathBuf, name: &str) {
         std::fs::create_dir_all(&dir).unwrap();
-        let script = if name == "records" { records_script() } else { settings_script() };
+        let script = match name {
+            "records" => records_script(),
+            "text" => text_script(),
+            "retry" => retry_script(),
+            "update" => update_script(),
+            "whatsnew" => whatsnew_script(),
+            _ => settings_script(),
+        };
         let track: Rc<RefCell<Vec<String>>> = Rc::default();
         let frame = Rc::new(RefCell::new(0u32));
         let start = Instant::now();
@@ -911,6 +1064,9 @@ mod tour {
             let behind = start.elapsed().as_millis().saturating_sub(f as u128 * 1000 / FPS as u128);
             let mut l = late.borrow_mut();
             *l = (*l).max(behind);
+            if std::env::var_os("MOVO_TOUR_DEBUG").is_some() && behind > 50 {
+                println!("frame {f}: {behind} ms behind");
+            }
             let length = script.length;
             if f >= length {
                 let _ = std::fs::write(dir.join("cursor.json"), format!("[{}]", track.borrow().join(",")));
@@ -922,17 +1078,22 @@ mod tour {
             let (x, y) = pointer(script.path, f);
             let position = LogicalPosition::new(x, y);
             let down = script.presses.iter().rev().find(|p| p.0 <= f).is_some_and(|p| p.1);
-            settings_window::with_window(|ui| {
-                let w = ui.window();
+            let send = |w: &slint::Window| {
                 w.dispatch_event(WindowEvent::PointerMoved { position });
                 for p in script.presses.iter().filter(|p| p.0 == f) {
                     let button = PointerEventButton::Left;
                     w.dispatch_event(if p.1 { WindowEvent::PointerPressed { position, button } } else { WindowEvent::PointerReleased { position, button } });
                 }
-            });
+            };
+            if script.whatsnew {
+                settings_window::whatsnew::with_window(|ui| send(ui.window()));
+            } else {
+                settings_window::with_window(|ui| send(ui.window()));
+            }
             (script.at)(f);
             track.borrow_mut().push(format!("{{\"x\":{x:.1},\"y\":{y:.1},\"down\":{down}}}"));
-            if let Some((w, h, px)) = settings_window::snapshot() {
+            let shot = if script.whatsnew { settings_window::whatsnew::snapshot() } else { settings_window::snapshot() };
+            if let Some((w, h, px)) = shot {
                 let mut b = w.to_le_bytes().to_vec();
                 b.extend(h.to_le_bytes());
                 b.extend(px);

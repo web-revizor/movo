@@ -36,6 +36,14 @@ pub const TITLE: &str = "tinyasr-pill";
 pub const QUIET_WINDOWS: &str = "MOVO_QUIET_WINDOWS";
 const TICK: Duration = Duration::from_millis(25);
 
+/// For recordings without the real mouse (the promo): 0 the real cursor decides, 1 off the pill, 2 on it.
+static DEMO_HOVER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Stands in for the cursor being on the conversation pill (`Some`), or lets the real cursor decide again (`None`).
+pub fn demo_hover(on: Option<bool>) {
+    DEMO_HOVER.store(on.map_or(0, |o| 1 + o as u8), Ordering::Relaxed);
+}
+
 /// Selects the software renderer and the pill's window attributes (other windows keep the defaults). Call once,
 /// before any window is made.
 pub fn select_backend() -> Result<(), String> {
@@ -782,7 +790,10 @@ impl PillUi {
         let mut c = POINT::default();
         // SAFETY: plain query.
         let _ = unsafe { GetCursorPos(&mut c) };
-        let on_pill = c.x >= x && c.x < x + w && c.y >= y && c.y < y + h;
+        let on_pill = match DEMO_HOVER.load(Ordering::Relaxed) {
+            0 => c.x >= x && c.x < x + w && c.y >= y && c.y < y + h,
+            n => n == 2,
+        };
         if f.conversation {
             self.scene.hover(now(), on_pill || self.drag.is_some());
         }
