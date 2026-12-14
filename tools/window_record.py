@@ -30,7 +30,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screenshots: sides and bottom (1 px visible), top
+BORDER, TITLE = 8, 31  # the frame around the client area in the 100 % screenshots: sides and bottom, top
 
 
 def main():
@@ -55,9 +55,9 @@ def main():
         shot = frames / a.lang / f"{page}.png"
         k = a.scale
         template = Image.open(shot).convert("RGB")
-        # sides and bottom: the screenshot holds the invisible resize area (black); keep only the 1 px edge
-        hidden = BORDER - 1
-        template = template.crop((hidden, 0, template.width - hidden, template.height - hidden))
+        # sides and bottom: the screenshot holds the invisible resize area and an edge that comes out black off
+        # screen; drop both, the video draws the window's own outline
+        template = template.crop((BORDER, 0, template.width - BORDER, template.height - BORDER))
         template = template.resize((template.width * k, template.height * k), Image.LANCZOS)
     finally:
         shutil.rmtree(frames, ignore_errors=True)
@@ -72,7 +72,7 @@ def main():
 def record(a, template: Image.Image, shot: Path) -> int:
     """One run into a.out; returns how far (ms) the frame timer fell behind at most."""
     k = a.scale
-    cx, cy = 1 * k, TITLE * k
+    cx, cy = 0, TITLE * k
     a.out.mkdir(parents=True, exist_ok=True)
     for f in a.out.glob("[0-9][0-9][0-9][0-9].png"):
         f.unlink()
