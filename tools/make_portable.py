@@ -5,7 +5,8 @@ python -X utf8 tools/make_portable.py [--out dist]
 
 Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
 CPU; cargo runs every time and is a no-op when nothing changed; the home folder, cargo registry and checkout paths
-in it are mapped to neutral names, and the build stops if the user name is still inside), the model the settings name (default
+in it are mapped to neutral names, the C runtime is linked in, and the build stops if the user name or a DLL of the
+Visual C++ Redistributable is still named inside), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
 not there), the speaker models beside them (models/segmentation.onnx: pyannote segmentation-3.0, MIT;
 models/embedding.onnx: 3D-Speaker CAM++ VoxCeleb, Apache-2.0; from models/diarize, which
@@ -70,7 +71,9 @@ def build_exe() -> Path:
     home, cargo_home, root = private_paths()
     remap = [f"--remap-path-prefix={home}=~", f"--remap-path-prefix={cargo_home}=cargo", f"--remap-path-prefix={root}=movo"]
     # the encoded form keeps paths with spaces whole; it beats .cargo's native target-cpu
-    env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(remap), "CARGO_TARGET_DIR": str(TARGET)}
+    # a clean Windows has no VCRUNTIME140.dll, so the C runtime goes into the exe
+    flags = [*remap, "-C", "target-feature=+crt-static"]
+    env = {**os.environ, "CARGO_ENCODED_RUSTFLAGS": "\x1f".join(flags), "CARGO_TARGET_DIR": str(TARGET)}
     env.pop("RUSTFLAGS", None)
     # C code in crates (aws-lc under velopack's https client) writes __FILE__ too: MSVC trims these prefixes off it
     trim = " ".join(f"/d1trimfile:{p}\\" for p in (cargo_home, root))
@@ -78,7 +81,16 @@ def build_exe() -> Path:
     run([cargo(), "build", "--release", "--locked", "-p", "movo"], env=env, cwd=ROOT)
     exe = TARGET / "release" / "movo.exe"
     check_no_private_paths(exe)
+    for f in (exe, *(exe.parent / d for d in DLLS)):
+        check_no_redistributable(f)
     return exe
+
+
+def check_no_redistributable(f: Path) -> None:
+    """Stops when the file names a DLL of the Visual C++ Redistributable: without it the program would not start."""
+    found = {m.decode().lower() for m in re.findall(rb"(?i)(?:vcruntime|msvcp|concrt|vcomp)\d+\w*\.dll", f.read_bytes())}
+    if found:
+        sys.exit(f"{f} needs the Visual C++ Redistributable: {sorted(found)}")
 
 
 def check_no_private_paths(f: Path) -> None:
