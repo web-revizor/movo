@@ -1894,7 +1894,8 @@ export component SettingsWindow inherits Window {
                                                         color: m.problem != "" || m.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.75);
                                                     }
                                                     if m.records && root.records-model == m.id: Text {
-                                                        text: @tr("Цією моделлю розпізнається текст записів.");
+                                                        text: m.state == 0 || m.state == 3 ? @tr("Цією моделлю розпізнається текст записів.")
+                                                            : @tr("Вибрана для записів. Поки вона не готова, текст розпізнає вбудована модель.");
                                                         font-size: 12px;
                                                         wrap: word-wrap;
                                                         color: Palette.foreground.with-alpha(0.75);

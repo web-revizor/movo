@@ -383,6 +383,9 @@ msgstr "Helps find out why a text came out wrong. Stays on this computer, the la
 msgid "Відкрити папку"
 msgstr "Open folder"
 
+msgid "Вибрана для записів. Поки вона не готова, текст розпізнає вбудована модель."
+msgstr "Chosen for recordings. Until it is ready, the built-in model recognizes the text."
+
 msgid "Вбудована"
 msgstr "Built in"
 
@@ -390,7 +393,7 @@ msgid "Вбудована в програму, видалити її не мож
 msgstr "Comes with the program and cannot be deleted."
 
 msgid "Виберіть запис ліворуч, щоб побачити його текст."
-msgstr "Choose a record on the left to see its text."
+msgstr "Choose a recording on the left to see its text."
 
 msgid "Використовувати для записів"
 msgstr "Use for recordings"
@@ -414,7 +417,7 @@ msgid "Завантажується, {}%"
 msgstr "Downloading, {}%"
 
 msgid "Записів ще немає"
-msgstr "No records yet"
+msgstr "No recordings yet"
 
 msgid "Зараз ця модель обробляє запис, тому видалити її не можна."
 msgstr "This model is processing a recording now, so it cannot be deleted."

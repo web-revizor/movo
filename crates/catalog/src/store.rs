@@ -182,6 +182,13 @@ impl Checked {
         c.write(folder)
     }
 
+    /// Drops the record of `name`: it is no longer what was checked.
+    fn forget(folder: &Path, name: &str) -> std::io::Result<()> {
+        let mut c = Checked::read(folder);
+        c.files.remove(name);
+        c.write(folder)
+    }
+
     /// `name` is there as it was when checked.
     pub(crate) fn holds(&self, folder: &Path, m: &Model, name: &str) -> bool {
         self.version == m.version && self.files.get(name).is_some_and(|s| seen(&folder.join(name)) == Some(*s))
@@ -261,6 +268,8 @@ impl Store {
             }
             let p = folder.join(&f.name);
             if sha256(&p).ok().as_deref() != Some(f.sha256.as_str()) {
+                // `status` shows it broken from now on
+                let _ = Checked::forget(&folder, &f.name);
                 return Err(Status::Broken);
             }
             let _ = Checked::add(&folder, m, &f.name);
@@ -407,6 +416,7 @@ pub(crate) mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(s.folder(&m).join("decoder.onnx"), b"DECODER").unwrap();
         assert_eq!(s.ready(&m), Err(Status::Broken));
+        assert_eq!(s.status(&m), Status::Broken, "and shown so from then on");
 
         // a file deleted by hand
         install(&s, &m, &FILES);

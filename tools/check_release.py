@@ -121,6 +121,10 @@ def steps(feed: Path, root: Path, env: dict):
     check(any(f.name.endswith("2.0.1-delta.nupkg") for f in feed.iterdir()), "2.0.1 comes with a delta from 2.0.0")
     s["auto_update"] = False
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    # where a downloaded model is kept (crates/catalog, store.rs)
+    model = settings.parent / "models" / "parakeet-uk" / "tokens.txt"
+    model.parent.mkdir(parents=True)
+    model.write_text("a model file", encoding="utf-8")
     subprocess.Popen([str(exe)], env=env)
     started = until(lambda: pids(exe), 30)
     tray = tray_of(started[0]) if started else None
@@ -156,6 +160,7 @@ def steps(feed: Path, root: Path, env: dict):
     check(bool(again) and (not started or again[0] != started[0]), "and starts it again")
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135", "settings kept through the update")
+    check(model.is_file(), "a downloaded model kept through the update")
     quit_app(exe)
 
     # Setup run again over the install (a reinstall) replaces the whole install folder
@@ -166,6 +171,7 @@ def steps(feed: Path, root: Path, env: dict):
     quit_app(exe)  # a reinstall may start it
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 140 and s.get("trigger") == "key:135", "settings kept through a reinstall")
+    check(model.is_file(), "a downloaded model kept through a reinstall")
 
     check(uninstall_entry(), "listed in the installed programs")
     try:

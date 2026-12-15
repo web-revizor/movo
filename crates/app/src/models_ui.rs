@@ -102,7 +102,7 @@ fn credits(m: &Model) -> Vec<String> {
 fn download_problem(e: &Error) -> Option<String> {
     Some(match e {
         Error::Cancelled | Error::Busy => return None,
-        Error::Network(_) => tr("Завантаження перервалося. Натисніть «Продовжити завантаження», щоб докачати решту.").into(),
+        Error::Network(_) => tr("Завантаження перервалося. Перевірте з'єднання з інтернетом і спробуйте ще раз.").into(),
         Error::NoSpace { need } => trf("Бракує місця на диску. Звільніть ще {} і спробуйте знову.", &[&size_label(*need)]),
         Error::Corrupt(_) => tr("Файл моделі прийшов пошкодженим, його видалено. Спробуйте завантажити ще раз.").into(),
         Error::Io(_) => tr("Не вдалося записати модель на диск.").into(),

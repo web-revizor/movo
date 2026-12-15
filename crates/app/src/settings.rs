@@ -564,8 +564,8 @@ mod tests {
         let (s, bad) = Settings::parse(r#"{"lang": "uk", "records_model": "parakeet-uk", "records_lang": "uk, ru"}"#);
         assert!(bad.is_empty(), "{bad:?}");
         assert_eq!((s.records_model.as_str(), s.records_langs()), ("parakeet-uk", "uk,ru"));
-        let back = Settings::parse(&s.to_json()).0;
-        assert_eq!((back.records_model, back.records_lang), (s.records_model.clone(), s.records_lang.clone()));
+        let again = Settings::parse(&s.to_json()).0;
+        assert_eq!((again.records_model, again.records_lang), (s.records_model.clone(), s.records_lang.clone()));
         let (s, bad) = Settings::parse(r#"{"records_model": "../x", "records_lang": "u k"}"#);
         assert_eq!(bad.len(), 2);
         assert_eq!((s.records_model.as_str(), s.records_lang.as_str()), ("tinyasr", ""));

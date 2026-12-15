@@ -4,7 +4,8 @@
 
 /// Latin words that, alone in a reply, are noise in Ukrainian speech (lower case, hyphens and repeats folded).
 const NOISE: &[&str] = &[
-    "mmhmm", "mhm", "mm", "hmm", "hm", "uhhuh", "uhuh", "uh", "um", "umm", "ah", "oh", "no", "okay", "ok",
+    "mmhmm", "mhm", "mm", "hmm", "hm", "uhhuh", "uhuh", "uh", "um", "umm", "ah", "oh", "no", "okay", "ok", "yeah", "ha",
+    "haha", "huh",
 ];
 
 /// Folds a word for the list: lower case, letters only, a letter run three or more long cut to two
@@ -47,7 +48,7 @@ mod tests {
     fn noise_alone_is_dropped() {
         for t in [
             "Mm-hmm.", "Uh-huh.", "No.", "Okay.", "OK", "mm", "Mmm.", "Hmm?", "Mhm", "Uh, um.", "Mm-hmm. Mm-hmm.",
-            "No, no.", "Okay. Okay.", " Uh-huh ", "Mm-hmmm", "Oh.",
+            "No, no.", "Okay. Okay.", " Uh-huh ", "Mm-hmmm", "Oh.", "Yeah.", "Ha ha.",
         ] {
             assert!(only_noise(t), "{t:?}");
             assert_eq!(clean(t.to_string()), "");

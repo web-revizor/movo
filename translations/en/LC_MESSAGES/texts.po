@@ -493,8 +493,8 @@ msgstr "Dictation and call recordings"
 msgid "Текст записів розмов"
 msgstr "Text of call recordings"
 
-msgid "Завантаження перервалося. Натисніть «Продовжити завантаження», щоб докачати решту."
-msgstr "The download was interrupted. Click Resume download to get the rest."
+msgid "Завантаження перервалося. Перевірте з'єднання з інтернетом і спробуйте ще раз."
+msgstr "The download was interrupted. Check your internet connection and try again."
 
 msgid "Збірку зробив не автор моделі."
 msgstr "This build was not made by the model's author."
