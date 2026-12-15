@@ -7,12 +7,16 @@ const FRAME: usize = 640;
 
 /// `piece`: 16 kHz mono, at most 20 s (tinyasr cuts longer input and loses words at the cut).
 pub fn recognize(m: &Models, piece: &[f32], langs: &[&str], beam: usize) -> String {
+    crate::session::join(&words(m, piece, langs, beam))
+}
+
+/// The same with each word's time, seconds from the start of `piece`.
+pub fn words(m: &Models, piece: &[f32], langs: &[&str], beam: usize) -> Vec<tinyasr::Word> {
     if piece.is_empty() {
-        return String::new();
+        return vec![];
     }
     let marks = crate::vad::speech_frames(piece, FRAME);
-    let words: Vec<tinyasr::Word> = tinyasr::Transcription::with_speech(m.inner(), piece, &marks, langs, beam).flatten().collect();
-    crate::session::join(&words)
+    tinyasr::Transcription::with_speech(m.inner(), piece, &marks, langs, beam).flatten().collect()
 }
 
 #[cfg(test)]

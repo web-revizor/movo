@@ -1,6 +1,8 @@
 //! Speaker labels for one recorded stream: who speaks when, speakers numbered by first appearance. The only code
 //! that knows sherpa-onnx; voice fingerprints live in memory only.
 
+pub mod voices;
+
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,7 +30,12 @@ impl Config {
     pub const MIN_OFF: f32 = 0.5;
 }
 
-pub struct Diarizer(sherpa_onnx::OfflineSpeakerDiarization);
+pub struct Diarizer {
+    d: sherpa_onnx::OfflineSpeakerDiarization,
+    voice: sherpa_onnx::SpeakerEmbeddingExtractor,
+    speakers: usize,
+    min_off: f32,
+}
 
 fn path(p: &std::path::Path) -> Result<String, String> {
     if !p.is_file() {
@@ -97,15 +104,16 @@ impl Diarizer {
         use sherpa_onnx::*;
         load_dlls()?;
         let threads = c.threads.max(1) as i32;
+        let embedding = SpeakerEmbeddingExtractorConfig { model: Some(path(&c.embedding)?), num_threads: threads, ..Default::default() };
         let cfg = OfflineSpeakerDiarizationConfig {
             segmentation: OfflineSpeakerSegmentationModelConfig {
                 pyannote: OfflineSpeakerSegmentationPyannoteModelConfig { model: Some(path(&c.segmentation)?), ..Default::default() },
                 num_threads: threads,
                 ..Default::default()
             },
-            embedding: SpeakerEmbeddingExtractorConfig { model: Some(path(&c.embedding)?), num_threads: threads, ..Default::default() },
+            embedding: embedding.clone(),
             clustering: FastClusteringConfig {
-                num_clusters: if c.speakers > 0 { c.speakers as i32 } else { -1 },
+                num_clusters: -1, // `voices::join` keeps to the told count
                 threshold: c.threshold,
                 ..Default::default()
             },
@@ -116,7 +124,8 @@ impl Diarizer {
         if d.sample_rate() != 16000 {
             return Err(format!("speaker models expect {} Hz, not 16000", d.sample_rate()));
         }
-        Ok(Diarizer(d))
+        let voice = SpeakerEmbeddingExtractor::create(&embedding).ok_or("the voice model could not be loaded")?;
+        Ok(Diarizer { d, voice, speakers: c.speakers as usize, min_off: c.min_off })
     }
 
     /// `audio_16k`: mono 16 kHz. Empty audio or no speech gives no turns.
@@ -124,19 +133,42 @@ impl Diarizer {
         if audio_16k.is_empty() {
             return Ok(vec![]);
         }
-        let r = self.0.process(audio_16k).ok_or("speaker labelling failed")?;
-        let mut ids: Vec<i32> = vec![];
-        Ok(r.sort_by_start_time()
+        let r = self.d.process(audio_16k).ok_or("speaker labelling failed")?;
+        let pieces: Vec<voices::Piece> = r
+            .sort_by_start_time()
             .into_iter()
             .filter(|s| s.end > s.start)
-            .map(|s| {
-                let speaker = ids.iter().position(|&k| k == s.speaker).unwrap_or_else(|| {
-                    ids.push(s.speaker);
-                    ids.len() - 1
-                }) as u32;
-                Turn { start: s.start, end: s.end, speaker }
-            })
-            .collect())
+            .map(|s| voices::Piece { start: s.start, end: s.end, voice: self.fingerprint(audio_16k, s.start, s.end) })
+            .collect();
+        let of = voices::join(&pieces, self.speakers);
+        let mut ids: Vec<usize> = vec![];
+        let mut turns: Vec<Turn> = vec![];
+        for (p, k) in pieces.iter().zip(of) {
+            let speaker = ids.iter().position(|&x| x == k).unwrap_or_else(|| {
+                ids.push(k);
+                ids.len() - 1
+            }) as u32;
+            match turns.last_mut() {
+                // pieces of one voice the diarizer took for two
+                Some(t) if t.speaker == speaker && p.start - t.end <= self.min_off => t.end = t.end.max(p.end),
+                _ => turns.push(Turn { start: p.start, end: p.end, speaker }),
+            }
+        }
+        Ok(turns)
+    }
+
+    /// The voice of one turn; empty when it is too short to tell.
+    fn fingerprint(&self, x: &[f32], start: f32, end: f32) -> Vec<f32> {
+        const MIN: usize = 8000; // 0.5 s
+        let at = |s: f32| ((s.max(0.0) as f64 * 16000.0) as usize).min(x.len());
+        let piece = &x[at(start)..at(end)];
+        if piece.len() < MIN {
+            return vec![];
+        }
+        let Some(s) = self.voice.create_stream() else { return vec![] };
+        s.accept_waveform(16000, piece);
+        s.input_finished();
+        if self.voice.is_ready(&s) { self.voice.compute(&s).unwrap_or_default() } else { vec![] }
     }
 }
 
