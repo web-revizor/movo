@@ -1,5 +1,10 @@
 # What's new in Movo
 
+## 1.2.7 — 2026-12-15
+
+### Fixed
+- On some PCs Movo didn't start and Windows said that VCRUNTIME140.dll was not found. Movo no longer needs that file, and there is nothing extra to install.
+
 ## 1.2.6 — 2026-12-12
 
 ### New
