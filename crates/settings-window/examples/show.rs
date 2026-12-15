@@ -124,6 +124,9 @@ fn sample() -> Form {
         record_formats: vec![("md".into(), "Markdown (.md)".into()), ("txt".into(), "Текст (.txt)".into())],
         record_format: 0,
         records_delete_on_uninstall: false,
+        records_model: "tinyasr".into(),
+        records_langs: vec![texts::tr("Як для диктування").into(), cap(uk), cap(en)],
+        records_lang: 0,
         threads_list: ["Авто", "1", "2", "3", "4", "5", "6", "7", "8"].map(String::from).to_vec(),
         threads: 4,
         speeds: ["Швидше", "Звичайно", "Точніше"].map(String::from).to_vec(),
@@ -134,7 +137,8 @@ fn sample() -> Form {
 
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
+    let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (m1, m2, m3, m4) = (asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
@@ -152,6 +156,10 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
+        model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
+        model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
+        model_delete: Box::new(move |id| m3.borrow_mut().push(format!("delete model {id}"))),
+        open_link: Box::new(move |url| m4.borrow_mut().push(format!("link {url}"))),
         ..quiet_hooks()
     }
 }
@@ -177,7 +185,65 @@ fn quiet_hooks() -> Hooks {
         update_apply: Box::new(|| {}),
         open_site: Box::new(|| {}),
         open_dictations: Box::new(|| {}),
+        model_download: Box::new(|_| {}),
+        model_cancel: Box::new(|_| {}),
+        model_delete: Box::new(|_| {}),
+        open_link: Box::new(|_| {}),
     }
+}
+
+/// Моделі as the program shows them: the built-in one and Parakeet UK, not downloaded, downloading or ready.
+fn show_models(percent: Option<f32>) {
+    use settings_window::{ModelInfo, ModelState};
+    use texts::tr;
+    let parakeet_state = match percent {
+        None => ModelState::Missing,
+        Some(p) if p < 100.0 => ModelState::Downloading,
+        Some(_) => ModelState::Ready,
+    };
+    settings_window::models(
+        &[
+            ModelInfo {
+                id: "tinyasr".into(),
+                name: "tinyasr".into(),
+                about: tr("Диктування й записи розмов").into(),
+                languages: "Українська, англійська й російська".into(),
+                size: "37 МБ".into(),
+                memory: "до 300 МБ".into(),
+                license: "GPL-3.0".into(),
+                license_url: "https://github.com/dkaraush/tinyasr/blob/main/LICENSE".into(),
+                credits: vec!["Автор: dkaraush".into()],
+                state: ModelState::BuiltIn,
+                percent: 0.0,
+                problem: String::new(),
+                in_use: false,
+                records: true,
+            },
+            ModelInfo {
+                id: "parakeet-uk".into(),
+                name: "Parakeet UK".into(),
+                about: tr("Текст записів розмов").into(),
+                languages: "Українська".into(),
+                size: "640 МБ".into(),
+                memory: "до 2 ГБ".into(),
+                license: "CC BY 4.0".into(),
+                license_url: "https://creativecommons.org/licenses/by/4.0/".into(),
+                credits: vec![
+                    format!("{}: NVIDIA", tr("Базова модель")),
+                    format!("{}: ihnatov-yuri", tr("Українська версія")),
+                    format!("{}: byte24", tr("Стиснена збірка")),
+                    tr("Модель змінено: її стиснено, щоб вона працювала на звичайному комп'ютері.").into(),
+                    tr("Збірку зробив не автор моделі.").into(),
+                ],
+                state: parakeet_state,
+                percent: percent.unwrap_or(0.0),
+                problem: String::new(),
+                in_use: false,
+                records: true,
+            },
+        ],
+        if percent == Some(100.0) { "677 МБ" } else { "37 МБ" },
+    );
 }
 
 const OPENED: &str = "2026-12-05_16-30-00";
@@ -679,10 +745,43 @@ fn main() {
                 ok(asked.borrow()[n - 3..] == ["update check", "update notes", "update apply"], "Перевірити оновлення, Що нового and Оновити й перезапустити reach the program");
                 settings_window::update_state("1.2.0", &Update::Unavailable);
                 ok(w(|ui| ui.get_update_kind() == 0) == Some(true), "a copy that does not update itself says so");
+                // Моделі: the built-in one and one to download
+                show_models(None);
+                w(|ui| ui.set_page(7));
+            }
+            38 => {
+                shot("models");
+                ok(w(|ui| ui.get_models().row_count() == 2 && ui.get_model_open() == "tinyasr") == Some(true), "Моделі lists the models and shows the first");
+                w(|ui| ui.set_model_open("parakeet-uk".into()));
+                w(|ui| ui.invoke_model_download("parakeet-uk".into()));
+                ok(asked.borrow().last().map(String::as_str) == Some("download parakeet-uk"), "Завантажити asks the program for the open model");
+                show_models(Some(42.0));
+            }
+            39 => {
+                shot("model-downloading");
+                ok(w(|ui| ui.get_model_open() == "parakeet-uk") == Some(true), "a refresh keeps the open model");
+                w(|ui| {
+                    ui.invoke_model_cancel("parakeet-uk".into());
+                    ui.invoke_open_link("https://creativecommons.org/licenses/by/4.0/".into());
+                    ui.invoke_open_link("file:///c:/x".into());
+                });
+                let n = asked.borrow().len();
+                ok(asked.borrow()[n - 2..] == ["cancel parakeet-uk", "link https://creativecommons.org/licenses/by/4.0/"], "Скасувати and the licence reach the program; only https links open");
+                show_models(Some(100.0));
+                w(|ui| {
+                    ui.set_records_model("parakeet-uk".into());
+                    ui.set_confirm_model_delete(true);
+                });
+            }
+            40 => {
+                shot("model-ready");
+                ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.get_confirm_model_delete()) == Some(false), "Esc closes the delete question");
+                w(|ui| ui.invoke_model_delete("parakeet-uk".into()));
+                ok(asked.borrow().last().map(String::as_str) == Some("delete model parakeet-uk"), "Так, видалити asks the program to delete the model");
                 settings_window::close();
             }
-            38..=44 => whatsnew.step(i - 38, &ok),
-            45 => {
+            41..=47 => whatsnew.step(i - 41, &ok),
+            48 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

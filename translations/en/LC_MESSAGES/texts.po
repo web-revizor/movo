@@ -388,8 +388,8 @@ msgstr "Could not process the record again"
 msgid "Обробку зупинено; показано чернетку."
 msgstr "Processing stopped; the draft is shown."
 
-msgid "Модель «{}» недоступна, тому текст розпізнала вбудована модель. Модель можна завантажити в налаштуваннях, у розділі «Моделі»."
-msgstr "The model “{}” is not available, so the built-in model recognized the text. You can download the model in Settings, under Models."
+msgid "Модель «{}» недоступна, тому текст розпізнала вбудована. Її можна завантажити в розділі «Моделі»."
+msgstr "The model “{}” is not available, so the built-in one recognized the text. You can download it under Models."
 
 msgid "Що нового: {}"
 msgstr "What's new: {}"
@@ -456,3 +456,66 @@ msgstr "A new version of Movo is waiting"
 
 msgid "Версія {} готова: натисніть, щоб оновити."
 msgstr "Version {} is ready. Click to update."
+
+msgid "{} ГБ"
+msgstr "{} GB"
+
+msgid "{} МБ"
+msgstr "{} MB"
+
+msgid "до {} ГБ"
+msgstr "up to {} GB"
+
+msgid "до {} МБ"
+msgstr "up to {} MB"
+
+msgid "Автор"
+msgstr "Author"
+
+msgid "Базова модель"
+msgstr "Base model"
+
+msgid "Мовна версія"
+msgstr "Language version"
+
+msgid "Українська версія"
+msgstr "Ukrainian version"
+
+msgid "Стиснена збірка"
+msgstr "Compressed build"
+
+msgid "Бракує місця на диску. Звільніть ще {} і спробуйте знову."
+msgstr "Not enough disk space. Free up {} more and try again."
+
+msgid "Диктування й записи розмов"
+msgstr "Dictation and call recordings"
+
+msgid "Текст записів розмов"
+msgstr "Text of call recordings"
+
+msgid "Завантаження перервалося. Натисніть «Продовжити завантаження», щоб докачати решту."
+msgstr "The download was interrupted. Click Resume download to get the rest."
+
+msgid "Збірку зробив не автор моделі."
+msgstr "This build was not made by the model's author."
+
+msgid "Модель змінено: її стиснено, щоб вона працювала на звичайному комп'ютері."
+msgstr "The model was changed: it was compressed to run on an ordinary computer."
+
+msgid "Не вдалося видалити всі файли моделі. Спробуйте ще раз."
+msgstr "Could not delete all of the model's files. Try again."
+
+msgid "Не вдалося записати модель на диск."
+msgstr "Could not save the model to disk."
+
+msgid "Спершу скасуйте завантаження."
+msgstr "Cancel the download first."
+
+msgid "Файл моделі прийшов пошкодженим, його видалено. Спробуйте завантажити ще раз."
+msgstr "A model file arrived damaged and was deleted. Try downloading again."
+
+msgid "Цією моделлю зараз обробляється запис. Видаліть її, коли обробка завершиться."
+msgstr "A recording is being processed with this model. Delete it when processing is done."
+
+msgid "Як для диктування"
+msgstr "Same as dictation"

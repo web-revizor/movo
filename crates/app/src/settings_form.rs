@@ -25,7 +25,7 @@ fn lang_name(code: &str) -> String {
 }
 
 /// "Українська", "Українська й англійська", "Українська, англійська й російська".
-fn langs_label(codes: &[String]) -> String {
+pub fn langs_label(codes: &[String]) -> String {
     let names: Vec<String> = codes.iter().map(|c| lang_name(c)).collect();
     let s = match names.as_slice() {
         [] => String::new(),
@@ -48,6 +48,8 @@ pub fn lang_choices(model: &[String]) -> Vec<Vec<String>> {
 pub struct Lists {
     /// language choices as codes, in the window's order
     pub langs: Vec<Vec<String>>,
+    /// the records' language choices: None «Як для диктування», then the same as `langs`
+    pub records_langs: Vec<Option<Vec<String>>>,
     /// microphone names, the first one being the Windows default
     pub devices: Vec<Option<String>>,
     /// `threads` values: AUTO_THREADS, then 1 to the PC's cores
@@ -98,6 +100,17 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         langs.push(current.clone()); // kept as it is, even if the model does not list it
         langs.len() - 1
     });
+    let mut records_langs: Vec<Option<Vec<String>>> = std::iter::once(None).chain(lang_choices(model).into_iter().map(Some)).collect();
+    let records_lang = if s.records_lang.is_empty() {
+        0
+    } else {
+        let mut now: Vec<String> = s.records_lang.split(',').map(|l| l.trim().to_string()).collect();
+        now.sort_by_key(|c| model.iter().position(|m| m == c).unwrap_or(usize::MAX));
+        records_langs.iter().position(|l| l.as_ref() == Some(&now)).unwrap_or_else(|| {
+            records_langs.push(Some(now));
+            records_langs.len() - 1
+        })
+    };
     let mut devs: Vec<Option<String>> = std::iter::once(None).chain(devices.iter().cloned().map(Some)).collect();
     let device = match &s.input_device {
         None => 0,
@@ -161,9 +174,15 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         record_formats: crate::records_ui::formats(),
         record_format: RECORD_FORMATS.iter().position(|f| *f == s.records_format).unwrap_or(0),
         records_delete_on_uninstall: s.records_delete_on_uninstall,
+        records_model: s.records_model.clone(),
+        records_langs: records_langs
+            .iter()
+            .map(|l| l.as_ref().map_or_else(|| tr("Як для диктування").to_string(), |l| langs_label(l)))
+            .collect(),
+        records_lang,
         auto_update: s.auto_update,
     };
-    (f, Lists { langs, devices: devs, threads, beams, clicks, shortest })
+    (f, Lists { langs, records_langs, devices: devs, threads, beams, clicks, shortest })
 }
 
 /// `s` changed to what the form holds (the start-with-Windows choice is not a setting: the caller applies it).
@@ -218,6 +237,12 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.records_live_text = f.records_live_text;
     // records_format is the last one a record was saved in: set by saving one, never by this form
     s.records_delete_on_uninstall = f.records_delete_on_uninstall;
+    if !f.records_model.is_empty() {
+        s.records_model = f.records_model.clone();
+    }
+    if let Some(l) = lists.records_langs.get(f.records_lang) {
+        s.records_lang = l.as_ref().map(|l| l.join(",")).unwrap_or_default();
+    }
     s.auto_update = f.auto_update;
     if let Some(t) = lists.threads.get(f.threads) {
         s.threads = *t;

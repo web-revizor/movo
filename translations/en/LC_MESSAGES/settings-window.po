@@ -215,9 +215,6 @@ msgstr "Saved to file"
 msgid "Зупинено"
 msgstr "Stopped"
 
-msgid "Зупинити"
-msgstr "Stop"
-
 msgid "Зупинити обробку"
 msgstr "Stop processing"
 
@@ -385,3 +382,78 @@ msgstr "Helps find out why a text came out wrong. Stays on this computer, the la
 
 msgid "Відкрити папку"
 msgstr "Open folder"
+
+msgid "Вбудована"
+msgstr "Built in"
+
+msgid "Вбудована в програму, видалити її не можна."
+msgstr "Comes with the program and cannot be deleted."
+
+msgid "Виберіть запис ліворуч, щоб побачити його текст."
+msgstr "Choose a record on the left to see its text."
+
+msgid "Використовувати для записів"
+msgstr "Use for recordings"
+
+msgid "Для вбудованої моделі. Інші моделі розпізнають свої мови"
+msgstr "For the built-in model. Other models recognize their own languages"
+
+msgid "Завантажена"
+msgstr "Downloaded"
+
+msgid "Завантажено {}%"
+msgstr "{}% downloaded"
+
+msgid "Завантажити"
+msgstr "Download"
+
+msgid "Завантажити ще раз"
+msgstr "Download again"
+
+msgid "Завантажується, {}%"
+msgstr "Downloading, {}%"
+
+msgid "Записів ще немає"
+msgstr "No records yet"
+
+msgid "Зараз ця модель обробляє запис, тому видалити її не можна."
+msgstr "This model is processing a recording now, so it cannot be deleted."
+
+msgid "Ліцензія"
+msgstr "License"
+
+msgid "Мови"
+msgstr "Languages"
+
+msgid "Мови розмов"
+msgstr "Conversation languages"
+
+msgid "Моделі"
+msgstr "Models"
+
+msgid "Моделі займають {}"
+msgstr "Models take up {}"
+
+msgid "Не завантажена"
+msgstr "Not downloaded"
+
+msgid "Пам'ять під час роботи"
+msgstr "Memory while working"
+
+msgid "Пошкоджена"
+msgstr "Damaged"
+
+msgid "Продовжити завантаження"
+msgstr "Resume download"
+
+msgid "Розмір на диску"
+msgstr "Size on disk"
+
+msgid "Файли моделі пошкоджено або видалено. Завантажте її ще раз."
+msgstr "The model's files are damaged or missing. Download it again."
+
+msgid "Цією моделлю розпізнається текст записів."
+msgstr "This model recognizes the text of recordings."
+
+msgid "для записів"
+msgstr "for recordings"

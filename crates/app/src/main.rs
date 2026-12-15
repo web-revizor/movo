@@ -11,6 +11,7 @@ mod changelog;
 mod control;
 mod keep;
 mod live;
+mod models_ui;
 mod offers;
 mod paste_log;
 mod procs;

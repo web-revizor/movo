@@ -54,7 +54,7 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
                 // the chosen model was not downloaded or broken: the user learns who wrote the text and what to do
                 Some(id) => {
                     let name = catalog::find(id).map_or(id.as_str(), |m| m.name.as_str());
-                    trf("Модель «{}» недоступна, тому текст розпізнала вбудована модель. Модель можна завантажити в налаштуваннях, у розділі «Моделі».", &[&name])
+                    trf("Модель «{}» недоступна, тому текст розпізнала вбудована. Її можна завантажити в розділі «Моделі».", &[&name])
                 }
                 None => String::new(),
             },

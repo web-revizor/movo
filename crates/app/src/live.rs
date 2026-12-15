@@ -17,6 +17,7 @@ use crate::recognizer::{Job, Recognizer};
 use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_ui;
+use crate::models_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
 use crate::whatsnew;
@@ -111,6 +112,20 @@ fn open_site() {
     // SAFETY: plain call with strings that outlive it.
     unsafe {
         ShellExecuteW(None, w!("open"), &HSTRING::from(SITE), None, None, SW_SHOWNORMAL);
+    }
+}
+
+/// A web page in the browser (a model's licence); https only.
+fn open_link(url: &str) {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, w};
+    if !url.starts_with("https://") {
+        return;
+    }
+    // SAFETY: plain call with strings that outlive it.
+    unsafe {
+        ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL);
     }
 }
 
@@ -257,6 +272,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
         return Err(tr("Movo вже запущено (значок в області сповіщень). Спершу закрийте його: клацніть значок правою кнопкою → Вийти.").into());
     }
     let dir = settings_path.parent().unwrap_or(Path::new(".")).to_path_buf();
+    models_ui::init(&dir);
     let (mut s, bad) = Settings::load(settings_path)?;
     texts::set(texts::from_setting(&s.ui_language));
     if !bad.is_empty() {
@@ -544,6 +560,10 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             open_site: Box::new(open_site),
             open_dictations: Box::new(open_dictations),
+            model_download: Box::new(|id| models_ui::start(&id)),
+            model_cancel: Box::new(|id| models_ui::cancel(&id)),
+            model_delete: Box::new(|id| models_ui::delete(&id)),
+            open_link: Box::new(|url| open_link(&url)),
         };
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
@@ -564,6 +584,8 @@ fn refresh_records(c: &Controller<Live>) {
         Phase::Recording => RecordPhase::Recording,
         Phase::Processing => RecordPhase::Processing,
     };
+    // a pass holds its model: Моделі shows which one cannot be deleted now
+    models_ui::refresh();
     pill::on_ui(move || {
         settings_window::records(&rows, phase);
         if let Some(key) = settings_window::shown_record() {
@@ -987,6 +1009,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     // the window's own texts follow by themselves; the lists the program made are made again
                     let (f, _) = settings_form::form(&c.parts.s, &c.parts.rec.langs, &device::list(), rv.is_on(cmd));
                     pill::on_ui(move || settings_window::language_changed(f));
+                    models_ui::refresh();
                 }
             }
         }

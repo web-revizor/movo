@@ -33,6 +33,25 @@ export struct RecordSpeaker {
     color: int,
 }
 
+// a model in Моделі; `state`: 0 built in, 1 not downloaded (`percent` > 0: cut short), 2 downloading, 3 ready,
+// 4 broken; `in-use`: a record is processed with it now; `records`: it can write records' text
+export struct ModelRow {
+    id: string,
+    name: string,
+    about: string,
+    languages: string,
+    size: string,
+    memory: string,
+    license: string,
+    license-url: string,
+    credits: [string],
+    state: int,
+    percent: float,
+    problem: string,
+    in-use: bool,
+    records: bool,
+}
+
 global Voices {
     out property <[color]> speakers: [#d9822b, #2a9d78, #a45fd0, #d1495b, #2f8fc0, #8f9d2a];
     public pure function of(i: int) -> color {
@@ -46,135 +65,120 @@ global Voices {
     }
 }
 
-// a record's row: date, title and summary, its state or quick actions on the right; the rest of the row opens it
+// a record in the list on the left: its title and state, when and how long; a click shows it on the right
 component RecordItem inherits Rectangle {
     in property <RecordRow> item;
-    // the save formats as on the record's page
-    in property <[string]> formats;
-    in property <[string]> exts;
-    in property <int> format;
+    in property <bool> selected;
     callback clicked();
-    callback save(int);
-    callback delete();
-    callback stop();
-    callback retry();
-    // Видалити asks once more in the row
-    property <bool> confirming;
     min-height: 52px;
-    background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    border-radius: 6px;
+    background: root.selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
-    HorizontalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        padding-top: 8px;
-        padding-bottom: 8px;
-        spacing: 12px;
-        Text {
-            width: 120px;
-            text: root.item.when;
-            font-size: 12px;
-            color: Palette.foreground.with-alpha(0.7);
-            vertical-alignment: center;
-        }
-        VerticalLayout {
-            alignment: center;
-            horizontal-stretch: 1;
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 2px;
+        alignment: center;
+        HorizontalLayout {
+            spacing: 6px;
             Text {
+                horizontal-stretch: 1;
                 text: root.item.title;
                 color: Palette.foreground;
+                font-weight: root.selected ? 600 : 400;
                 overflow: elide;
+                vertical-alignment: center;
             }
-            Text {
-                text: root.item.meta;
-                font-size: 12px;
-                color: Palette.foreground.with-alpha(0.65);
-                overflow: elide;
-            }
-        }
-        if root.item.state != 0: VerticalLayout {
-            alignment: center;
-            Rectangle {
-                height: 22px;
-                width: tag.preferred-width + 16px;
-                border-radius: 11px;
-                background: root.item.state == 1 ? #d1495b : root.item.state >= 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
-                tag := Text {
-                    // the line box keeps room below for descenders: 1px up centres the letters themselves
-                    y: (parent.height - self.height) / 2 - 1px;
-                    text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : @tr("Не вдався");
-                    font-size: 12px;
-                    color: root.item.state == 1 ? white : Palette.foreground;
-                }
-            }
-        }
-        if root.item.state == 2: VerticalLayout {
-            alignment: center;
-            Btn {
-                small: true;
-                text: @tr("Зупинити");
-                clicked => { root.stop(); }
-            }
-        }
-        // a finished record: save it or delete it without opening it; a failed or stopped one: process it again or
-        // delete it
-        if root.item.state != 1 && root.item.state != 2 && !root.confirming: HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            if root.item.state == 0: VerticalLayout {
+            if root.item.state != 0: VerticalLayout {
                 alignment: center;
-                SplitBtn {
-                    small: true;
-                    text: "." + root.exts[root.format];
-                    items: root.formats;
-                    current: root.format;
-                    clicked => { root.save(root.format); }
-                    pick(i) => { root.save(i); }
-                }
-            }
-            if root.item.retry: VerticalLayout {
-                alignment: center;
-                IconBtn {
-                    icon: Icons.again;
-                    tip: @tr("Обробити ще раз");
-                    clicked => { root.retry(); }
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                IconBtn {
-                    icon: Icons.trash;
-                    tip: @tr("Видалити");
-                    clicked => { root.confirming = true; }
-                }
-            }
-        }
-        if root.confirming: HorizontalLayout {
-            alignment: center;
-            spacing: 6px;
-            VerticalLayout {
-                alignment: center;
-                Btn {
-                    small: true;
-                    text: @tr("Так, видалити");
-                    clicked => {
-                        root.confirming = false;
-                        root.delete();
+                Rectangle {
+                    height: 18px;
+                    width: tag.preferred-width + 12px;
+                    border-radius: 9px;
+                    background: root.item.state == 1 ? #d1495b : root.item.state >= 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
+                    tag := Text {
+                        // the line box keeps room below for descenders: 1px up centres the letters themselves
+                        y: (parent.height - self.height) / 2 - 1px;
+                        text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : @tr("Не вдався");
+                        font-size: 11px;
+                        color: root.item.state == 1 ? white : Palette.foreground;
                     }
                 }
             }
-            VerticalLayout {
-                alignment: center;
-                Btn {
-                    small: true;
-                    text: @tr("Ні");
-                    clicked => { root.confirming = false; }
-                }
-            }
         }
+        Text {
+            text: root.item.meta == "" ? root.item.when : root.item.when + " · " + root.item.meta;
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.65);
+            overflow: elide;
+        }
+    }
+}
+
+// a model in the list on the left of Моделі: its name and where it stands
+component ModelItem inherits Rectangle {
+    in property <ModelRow> item;
+    in property <bool> selected;
+    // it writes records' text now
+    in property <bool> for-records;
+    callback clicked();
+    min-height: 52px;
+    border-radius: 6px;
+    background: root.selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 2px;
+        alignment: center;
+        Text {
+            text: root.item.name;
+            color: Palette.foreground;
+            font-weight: root.selected ? 600 : 400;
+            overflow: elide;
+        }
+        Text {
+            text: (root.item.state == 0 ? @tr("Вбудована")
+                : root.item.state == 2 ? @tr("Завантажується, {}%", "\{Math.round(root.item.percent)}")
+                : root.item.state == 3 ? @tr("Завантажена")
+                : root.item.state == 4 ? @tr("Пошкоджена")
+                : root.item.percent > 0 ? @tr("Завантажено {}%", "\{Math.round(root.item.percent)}")
+                : @tr("Не завантажена")) + (root.for-records ? " · " + @tr("для записів") : "");
+            font-size: 12px;
+            color: root.item.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.65);
+            overflow: elide;
+        }
+    }
+}
+
+// a fact about a model: what it is, then its value
+component Fact inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> value;
+    spacing: 12px;
+    Text {
+        width: 130px;
+        text: root.title;
+        font-size: 12px;
+        color: Palette.foreground.with-alpha(0.65);
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: 12px;
+        wrap: word-wrap;
     }
 }
 
@@ -663,6 +667,22 @@ export component SettingsWindow inherits Window {
     in-out property <bool> records-keep-audio;
     in-out property <bool> records-live-text;
     in-out property <bool> records-delete-on-uninstall;
+    // the languages of records: «Як для диктування» first
+    in property <[string]> records-langs;
+    in-out property <int> records-lang;
+
+    // Моделі: the list, the one shown on the right, the one that writes records' text and the room all take
+    in property <[ModelRow]> models;
+    in-out property <string> model-open;
+    in-out property <string> records-model;
+    in property <string> models-total;
+    // the question before deleting the open model
+    in-out property <bool> confirm-model-delete;
+    callback model-download(string);
+    callback model-cancel(string);
+    callback model-delete(string);
+    callback open-link(string);
+    changed model-open => { root.confirm-model-delete = false; }
     // what a record can be saved as (names in the menu, extensions), and the one «Зберегти» uses now
     in property <[string]> record-formats;
     in property <[string]> record-format-exts;
@@ -776,19 +796,20 @@ export component SettingsWindow inherits Window {
     // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
-        if root.confirm-delete || root.confirm-audio || root.confirm-retry {
+        if root.confirm-delete || root.confirm-audio || root.confirm-retry || root.confirm-model-delete {
             root.confirm-delete = false;
             root.confirm-audio = false;
             root.confirm-retry = false;
+            root.confirm-model-delete = false;
+            return true;
+        }
+        if root.page == 0 && root.records-settings {
+            root.records-settings = false;
             return true;
         }
         if root.page == 0 && root.record-open {
             root.record-finish-rename(true);
             root.record-open = false;
-            return true;
-        }
-        if root.page == 0 && root.records-settings {
-            root.records-settings = false;
             return true;
         }
         false
@@ -856,6 +877,12 @@ export component SettingsWindow inherits Window {
                     clicked => { root.page = 4; }
                 }
                 NavItem {
+                    text: @tr("Моделі");
+                    icon: "M 12 3 l 8 4.5 v 9 l -8 4.5 l -8 -4.5 v -9 z M 4 7.5 l 8 4.5 l 8 -4.5 M 12 12 v 9";
+                    selected: root.page == 7;
+                    clicked => { root.page = 7; }
+                }
+                NavItem {
                     text: @tr("Система");
                     icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
                     selected: root.page == 5;
@@ -873,15 +900,14 @@ export component SettingsWindow inherits Window {
                 // pages, all in one place
                 Rectangle {
                     vertical-stretch: 1;
-                        // Записи: the list, or one record's page
+                        // Записи: the list on the left, the chosen record on the right
                         Page {
                             width: parent.width;
                             height: parent.height;
-                            shown: root.page == 0 && !root.record-open && !root.records-settings;
+                            shown: root.page == 0 && !root.records-settings;
                             fill: true;
                             HorizontalLayout {
                                 padding-left: 4px;
-                                padding-bottom: 6px;
                                 spacing: 8px;
                                 Text {
                                     text: @tr("Записи");
@@ -908,39 +934,282 @@ export component SettingsWindow inherits Window {
                                     clicked => { root.record-toggle(); }
                                 }
                             }
-                            ScrollView {
+                            HorizontalLayout {
                                 vertical-stretch: 1;
-                                min-height: 120px;
-                                VerticalLayout {
-                                    alignment: start;
-                                    spacing: 10px;
-                                    padding-right: 6px;
-                                    Card {
-                                        if root.records.length == 0: HorizontalLayout {
-                                            padding-left: 14px;
-                                            padding-right: 14px;
-                                            Text {
-                                            height: 52px;
-                                            wrap: word-wrap;
-                                            text: @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.");
-                                            vertical-alignment: center;
-                                            color: Palette.foreground.with-alpha(0.7);
+                                spacing: 10px;
+                                Card {
+                                    width: 220px;
+                                    ScrollView {
+                                        vertical-stretch: 1;
+                                        VerticalLayout {
+                                            alignment: start;
+                                            padding: 4px;
+                                            spacing: 2px;
+                                            if root.records.length == 0: HorizontalLayout {
+                                                padding-left: 10px;
+                                                Text {
+                                                    height: 52px;
+                                                    text: @tr("Записів ще немає");
+                                                    vertical-alignment: center;
+                                                    color: Palette.foreground.with-alpha(0.7);
+                                                }
+                                            }
+                                            for r in root.records: RecordItem {
+                                                item: r;
+                                                selected: root.record-open && root.record-key == r.key;
+                                                clicked => {
+                                                    root.record-finish-rename(true);
+                                                    root.confirm-delete = false;
+                                                    root.confirm-audio = false;
+                                                    root.confirm-retry = false;
+                                                    root.record-show(r.key);
+                                                }
                                             }
                                         }
-                                        for r[i] in root.records: VerticalLayout {
-                                            if i > 0: Line { }
-                                            RecordItem {
-                                                item: r;
-                                                formats: root.record-formats;
-                                                exts: root.record-format-exts;
-                                                format: root.record-format;
-                                                clicked => { root.record-show(r.key); }
-                                                save(f) => { root.record-save(r.key, f); }
-                                                delete => { root.record-delete(r.key); }
-                                                stop => { root.record-stop(r.key); }
-                                                retry => {
-                                                    root.retry-pending = r.key;
-                                                    root.record-show(r.key);
+                                    }
+                                }
+                                // the record and the hint before one is chosen lie in one place
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    Card {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        visible: !root.record-open;
+                                        HorizontalLayout {
+                                            padding: 24px;
+                                            Text {
+                                                text: root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
+                                                wrap: word-wrap;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                                color: Palette.foreground.with-alpha(0.7);
+                                            }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        visible: root.record-open;
+                                        spacing: 8px;
+                                        HorizontalLayout {
+                                            padding-left: 4px;
+                                            spacing: 8px;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                Text {
+                                                    text: root.record-title;
+                                                    font-size: 17px;
+                                                    font-weight: 600;
+                                                    overflow: elide;
+                                                }
+                                                // after Копіювати / Зберегти the line under the title says so for a moment; in the
+                                                // row of buttons it would take their room
+                                                Rectangle {
+                                                    height: meta.preferred-height;
+                                                    meta := Text {
+                                                        x: 0;
+                                                        width: parent.width;
+                                                        text: root.record-meta;
+                                                        font-size: 12px;
+                                                        overflow: elide;
+                                                        color: Palette.foreground.with-alpha(0.65);
+                                                        opacity: root.record-done ? 0 : 1;
+                                                        animate opacity { duration: 250ms; }
+                                                    }
+                                                    Text {
+                                                        x: 0;
+                                                        width: parent.width;
+                                                        text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
+                                                        font-size: 12px;
+                                                        overflow: elide;
+                                                        color: Palette.foreground.with-alpha(0.85);
+                                                        opacity: root.record-done ? 1 : 0;
+                                                        animate opacity { duration: 250ms; }
+                                                    }
+                                                }
+                                            }
+                                            SplitBtn {
+                                                small: true;
+                                                text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
+                                                enabled: root.record-lines.length > 0;
+                                                items: root.record-formats;
+                                                current: root.record-format;
+                                                clicked => { root.record-save(root.record-key, root.record-format); }
+                                                pick(i) => { root.record-save(root.record-key, i); }
+                                            }
+                                            if root.record-stoppable: Btn {
+                                                small: true;
+                                                text: @tr("Зупинити обробку");
+                                                clicked => { root.record-stop(root.record-key); }
+                                            }
+                                            // with its audio there: the arrow offers deleting only the audio
+                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && root.record-has-audio: SplitBtn {
+                                                small: true;
+                                                text: @tr("Видалити");
+                                                items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
+                                                clicked => { root.confirm-delete = true; }
+                                                pick(i) => {
+                                                    if i == 1 {
+                                                        root.confirm-audio = true;
+                                                    } else {
+                                                        root.confirm-delete = true;
+                                                    }
+                                                }
+                                            }
+                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: Btn {
+                                                small: true;
+                                                text: @tr("Видалити");
+                                                clicked => { root.confirm-delete = true; }
+                                            }
+                                            if root.confirm-audio: Btn {
+                                                small: true;
+                                                text: @tr("Так, видалити аудіо");
+                                                clicked => { root.record-delete-audio(root.record-key); }
+                                            }
+                                            if root.confirm-audio: Btn {
+                                                small: true;
+                                                text: @tr("Ні");
+                                                clicked => { root.confirm-audio = false; }
+                                            }
+                                            if !root.record-busy && root.confirm-delete: Btn {
+                                                small: true;
+                                                text: @tr("Так, видалити");
+                                                clicked => { root.record-delete(root.record-key); }
+                                            }
+                                            if !root.record-busy && root.confirm-delete: Btn {
+                                                small: true;
+                                                text: @tr("Ні");
+                                                clicked => { root.confirm-delete = false; }
+                                            }
+                                            // the rarer actions: copying the text, processing the record again
+                                            if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
+                                                icon: Icons.more;
+                                                tip: @tr("Ще");
+                                                items: root.record-lines.length > 0 && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз")]
+                                                    : root.record-lines.length > 0 ? [@tr("Копіювати")] : [@tr("Обробити ще раз")];
+                                                pick(i) => {
+                                                    if root.record-lines.length > 0 && i == 0 {
+                                                        root.record-copy();
+                                                    } else {
+                                                        root.record-ask-retry();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        // before processing again: how many voices to split the other side into
+                                        Rectangle {
+                                            height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
+                                            clip: true;
+                                            animate height { duration: 180ms; easing: ease-out; }
+                                            // the question above its answers: beside the list there is no room for one line
+                                            retry-row := VerticalLayout {
+                                                y: 4px;
+                                                height: self.preferred-height;
+                                                padding-left: 4px;
+                                                spacing: 6px;
+                                                Text {
+                                                    text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
+                                                    vertical-alignment: center;
+                                                }
+                                                HorizontalLayout {
+                                                    spacing: 6px;
+                                                    alignment: start;
+                                                    HorizontalLayout {
+                                                        spacing: 0;
+                                                        for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
+                                                            small: true;
+                                                            joined: i == 0 ? 1 : i == 6 ? 2 : 3;
+                                                            primary: root.retry-voices == n;
+                                                            text: n == 0 ? @tr("Авто") : "\{n}";
+                                                            clicked => { root.retry-voices = n; }
+                                                        }
+                                                    }
+                                                    Rectangle { width: 6px; }
+                                                    Btn {
+                                                        small: true;
+                                                        primary: true;
+                                                        text: @tr("Обробити");
+                                                        clicked => {
+                                                            root.confirm-retry = false;
+                                                            root.record-retry(root.record-key, root.retry-voices);
+                                                        }
+                                                    }
+                                                    Btn {
+                                                        small: true;
+                                                        text: @tr("Скасувати");
+                                                        clicked => { root.confirm-retry = false; }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        // who speaks; a chip is clicked to rename them
+                                        Rectangle {
+                                            height: root.record-speakers.length > 0 ? 32px : 0;
+                                            clip: true;
+                                            animate height { duration: 180ms; easing: ease-out; }
+                                            HorizontalLayout {
+                                                y: 0;
+                                                height: 32px;
+                                                padding-left: 4px;
+                                                spacing: 6px;
+                                                alignment: start;
+                                                for s in root.record-speakers: VerticalLayout {
+                                                    alignment: center;
+                                                    SpeakerChip {
+                                                        speaker: s;
+                                                        editing: root.record-editing == s.key;
+                                                        start => {
+                                                            root.record-finish-rename(true);
+                                                            root.record-editing = s.key;
+                                                        }
+                                                        typed(t) => {
+                                                            if root.record-editing == s.key {
+                                                                root.record-edit-text = t;
+                                                            }
+                                                        }
+                                                        commit => {
+                                                            if root.record-editing == s.key {
+                                                                root.record-finish-rename(true);
+                                                            }
+                                                        }
+                                                        cancel => {
+                                                            if root.record-editing == s.key {
+                                                                root.record-finish-rename(false);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Card {
+                                            vertical-stretch: 1;
+                                            if root.record-note != "": HorizontalLayout {
+                                                padding-left: 14px;
+                                                padding-right: 14px;
+                                                padding-top: 8px;
+                                                padding-bottom: 8px;
+                                                // beside the list a longer note takes two lines
+                                                Text {
+                                                    min-height: 18px;
+                                                    wrap: word-wrap;
+                                                    text: root.record-note;
+                                                    font-size: 12px;
+                                                    vertical-alignment: center;
+                                                    color: Palette.foreground.with-alpha(0.75);
+                                                }
+                                            }
+                                            if root.record-note != "": Line { }
+                                            lines := ScrollView {
+                                                vertical-stretch: 1;
+                                                content-y <=> root.record-scroll;
+                                                VerticalLayout {
+                                                    alignment: start;
+                                                    padding-top: 6px;
+                                                    padding-bottom: 6px;
+                                                    for l in root.record-lines: TranscriptLine {
+                                                        line: l;
+                                                    }
                                                 }
                                             }
                                         }
@@ -952,7 +1221,7 @@ export component SettingsWindow inherits Window {
                         Page {
                             width: parent.width;
                             height: parent.height;
-                            shown: root.page == 0 && root.records-settings && !root.record-open;
+                            shown: root.page == 0 && root.records-settings;
                             HorizontalLayout {
                                 padding-left: 4px;
                                 alignment: start;
@@ -993,6 +1262,17 @@ export component SettingsWindow inherits Window {
                                 }
                                 Line { }
                                 Row {
+                                    title: @tr("Мови розмов");
+                                    note: @tr("Для вбудованої моделі. Інші моделі розпізнають свої мови");
+                                    Choice {
+                                        width: 230px;
+                                        model: root.records-langs;
+                                        current-index <=> root.records-lang;
+                                        selected => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
                                     title: @tr("Зберігати аудіо");
                                     note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
                                     Toggle {
@@ -1016,243 +1296,6 @@ export component SettingsWindow inherits Window {
                                     Toggle {
                                         checked <=> root.records-delete-on-uninstall;
                                         toggled => { root.changed = true; }
-                                    }
-                                }
-                            }
-                        }
-                        Page {
-                            width: parent.width;
-                            height: parent.height;
-                            shown: root.page == 0 && root.record-open;
-                            fill: true;
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                alignment: start;
-                                Text {
-                                    text: "← " + @tr("Записи");
-                                    color: back.has-hover ? Palette.foreground : Palette.foreground.with-alpha(0.7);
-                                    back := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.record-finish-rename(true);
-                                            root.record-open = false;
-                                            root.confirm-delete = false;
-                                            root.confirm-retry = false;
-                                        }
-                                    }
-                                }
-                            }
-                            HorizontalLayout {
-                                padding-left: 4px;
-                                spacing: 8px;
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    Text {
-                                        text: root.record-title;
-                                        font-size: 17px;
-                                        font-weight: 600;
-                                        overflow: elide;
-                                    }
-                                    // after Копіювати / Зберегти the line under the title says so for a moment; in the
-                                    // row of buttons it would take their room
-                                    Rectangle {
-                                        height: meta.preferred-height;
-                                        meta := Text {
-                                            x: 0;
-                                            width: parent.width;
-                                            text: root.record-meta;
-                                            font-size: 12px;
-                                            overflow: elide;
-                                            color: Palette.foreground.with-alpha(0.65);
-                                            opacity: root.record-done ? 0 : 1;
-                                            animate opacity { duration: 250ms; }
-                                        }
-                                        Text {
-                                            x: 0;
-                                            width: parent.width;
-                                            text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
-                                            font-size: 12px;
-                                            overflow: elide;
-                                            color: Palette.foreground.with-alpha(0.85);
-                                            opacity: root.record-done ? 1 : 0;
-                                            animate opacity { duration: 250ms; }
-                                        }
-                                    }
-                                }
-                                SplitBtn {
-                                    small: true;
-                                    text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
-                                    enabled: root.record-lines.length > 0;
-                                    items: root.record-formats;
-                                    current: root.record-format;
-                                    clicked => { root.record-save(root.record-key, root.record-format); }
-                                    pick(i) => { root.record-save(root.record-key, i); }
-                                }
-                                if root.record-stoppable: Btn {
-                                    small: true;
-                                    text: @tr("Зупинити обробку");
-                                    clicked => { root.record-stop(root.record-key); }
-                                }
-                                // with its audio there: the arrow offers deleting only the audio
-                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && root.record-has-audio: SplitBtn {
-                                    small: true;
-                                    text: @tr("Видалити");
-                                    items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
-                                    clicked => { root.confirm-delete = true; }
-                                    pick(i) => {
-                                        if i == 1 {
-                                            root.confirm-audio = true;
-                                        } else {
-                                            root.confirm-delete = true;
-                                        }
-                                    }
-                                }
-                                if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: Btn {
-                                    small: true;
-                                    text: @tr("Видалити");
-                                    clicked => { root.confirm-delete = true; }
-                                }
-                                if root.confirm-audio: Btn {
-                                    small: true;
-                                    text: @tr("Так, видалити аудіо");
-                                    clicked => { root.record-delete-audio(root.record-key); }
-                                }
-                                if root.confirm-audio: Btn {
-                                    small: true;
-                                    text: @tr("Ні");
-                                    clicked => { root.confirm-audio = false; }
-                                }
-                                if !root.record-busy && root.confirm-delete: Btn {
-                                    small: true;
-                                    text: @tr("Так, видалити");
-                                    clicked => { root.record-delete(root.record-key); }
-                                }
-                                if !root.record-busy && root.confirm-delete: Btn {
-                                    small: true;
-                                    text: @tr("Ні");
-                                    clicked => { root.confirm-delete = false; }
-                                }
-                                // the rarer actions: copying the text, processing the record again
-                                if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
-                                    icon: Icons.more;
-                                    tip: @tr("Ще");
-                                    items: root.record-lines.length > 0 && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз")]
-                                        : root.record-lines.length > 0 ? [@tr("Копіювати")] : [@tr("Обробити ще раз")];
-                                    pick(i) => {
-                                        if root.record-lines.length > 0 && i == 0 {
-                                            root.record-copy();
-                                        } else {
-                                            root.record-ask-retry();
-                                        }
-                                    }
-                                }
-                            }
-                            // before processing again: how many voices to split the other side into
-                            Rectangle {
-                                height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
-                                clip: true;
-                                animate height { duration: 180ms; easing: ease-out; }
-                                retry-row := HorizontalLayout {
-                                    y: 4px;
-                                    height: self.preferred-height;
-                                    padding-left: 4px;
-                                    spacing: 6px;
-                                    alignment: start;
-                                    Text {
-                                        text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
-                                        vertical-alignment: center;
-                                    }
-                                    HorizontalLayout {
-                                        spacing: 0;
-                                        for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
-                                            small: true;
-                                            joined: i == 0 ? 1 : i == 6 ? 2 : 3;
-                                            primary: root.retry-voices == n;
-                                            text: n == 0 ? @tr("Авто") : "\{n}";
-                                            clicked => { root.retry-voices = n; }
-                                        }
-                                    }
-                                    Rectangle { width: 6px; }
-                                    Btn {
-                                        small: true;
-                                        primary: true;
-                                        text: @tr("Обробити");
-                                        clicked => {
-                                            root.confirm-retry = false;
-                                            root.record-retry(root.record-key, root.retry-voices);
-                                        }
-                                    }
-                                    Btn {
-                                        small: true;
-                                        text: @tr("Скасувати");
-                                        clicked => { root.confirm-retry = false; }
-                                    }
-                                }
-                            }
-                            // who speaks; a chip is clicked to rename them
-                            Rectangle {
-                                height: root.record-speakers.length > 0 ? 32px : 0;
-                                clip: true;
-                                animate height { duration: 180ms; easing: ease-out; }
-                                HorizontalLayout {
-                                    y: 0;
-                                    height: 32px;
-                                    padding-left: 4px;
-                                    spacing: 6px;
-                                    alignment: start;
-                                    for s in root.record-speakers: VerticalLayout {
-                                        alignment: center;
-                                        SpeakerChip {
-                                            speaker: s;
-                                            editing: root.record-editing == s.key;
-                                            start => {
-                                                root.record-finish-rename(true);
-                                                root.record-editing = s.key;
-                                            }
-                                            typed(t) => {
-                                                if root.record-editing == s.key {
-                                                    root.record-edit-text = t;
-                                                }
-                                            }
-                                            commit => {
-                                                if root.record-editing == s.key {
-                                                    root.record-finish-rename(true);
-                                                }
-                                            }
-                                            cancel => {
-                                                if root.record-editing == s.key {
-                                                    root.record-finish-rename(false);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            Card {
-                                vertical-stretch: 1;
-                                if root.record-note != "": HorizontalLayout {
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    Text {
-                                    height: 34px;
-                                    text: root.record-note;
-                                    font-size: 12px;
-                                    vertical-alignment: center;
-                                    color: Palette.foreground.with-alpha(0.75);
-                                    }
-                                }
-                                if root.record-note != "": Line { }
-                                lines := ScrollView {
-                                    vertical-stretch: 1;
-                                    content-y <=> root.record-scroll;
-                                    VerticalLayout {
-                                        alignment: start;
-                                        padding-top: 6px;
-                                        padding-bottom: 6px;
-                                        for l in root.record-lines: TranscriptLine {
-                                            line: l;
-                                        }
                                     }
                                 }
                             }
@@ -1704,6 +1747,200 @@ export component SettingsWindow inherits Window {
                                         model: root.speeds;
                                         current-index <=> root.speed;
                                         selected => { root.changed = true; }
+                                    }
+                                }
+                            }
+                        }
+                        // Моделі: the list on the left, the chosen model on the right
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 7;
+                            fill: true;
+                            HorizontalLayout {
+                                padding-left: 4px;
+                                Text {
+                                    text: @tr("Моделі");
+                                    font-size: 17px;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: @tr("Моделі займають {}", root.models-total);
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                    color: Palette.foreground.with-alpha(0.65);
+                                }
+                            }
+                            HorizontalLayout {
+                                vertical-stretch: 1;
+                                spacing: 10px;
+                                Card {
+                                    width: 220px;
+                                    ScrollView {
+                                        vertical-stretch: 1;
+                                        VerticalLayout {
+                                            alignment: start;
+                                            padding: 4px;
+                                            spacing: 2px;
+                                            for m in root.models: ModelItem {
+                                                item: m;
+                                                selected: root.model-open == m.id;
+                                                for-records: root.records-model == m.id;
+                                                clicked => { root.model-open = m.id; }
+                                            }
+                                        }
+                                    }
+                                }
+                                Card {
+                                    horizontal-stretch: 1;
+                                    model-details := ScrollView {
+                                        vertical-stretch: 1;
+                                        // as wide as the pane: the texts wrap instead of scrolling sideways
+                                        VerticalLayout {
+                                            width: model-details.visible-width;
+                                            alignment: start;
+                                            for m in root.models: VerticalLayout {
+                                                if root.model-open == m.id: VerticalLayout {
+                                                    padding: 16px;
+                                                    spacing: 10px;
+                                                    Text {
+                                                        text: m.name;
+                                                        font-size: 15px;
+                                                        font-weight: 600;
+                                                        wrap: word-wrap;
+                                                    }
+                                                    Text {
+                                                        text: m.about;
+                                                        wrap: word-wrap;
+                                                        color: Palette.foreground.with-alpha(0.85);
+                                                    }
+                                                    VerticalLayout {
+                                                        spacing: 6px;
+                                                        Fact {
+                                                            title: @tr("Мови");
+                                                            value: m.languages;
+                                                        }
+                                                        Fact {
+                                                            title: @tr("Розмір на диску");
+                                                            value: m.size;
+                                                        }
+                                                        Fact {
+                                                            title: @tr("Пам'ять під час роботи");
+                                                            value: m.memory;
+                                                        }
+                                                        HorizontalLayout {
+                                                            spacing: 12px;
+                                                            Text {
+                                                                width: 130px;
+                                                                text: @tr("Ліцензія");
+                                                                font-size: 12px;
+                                                                color: Palette.foreground.with-alpha(0.65);
+                                                            }
+                                                            Text {
+                                                                horizontal-stretch: 1;
+                                                                text: m.license;
+                                                                font-size: 12px;
+                                                                color: m.license-url != "" ? Palette.accent-background : Palette.foreground;
+                                                                TouchArea {
+                                                                    enabled: m.license-url != "";
+                                                                    mouse-cursor: self.enabled ? pointer : default;
+                                                                    clicked => { root.open-link(m.license-url); }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    if m.credits.length > 0: VerticalLayout {
+                                                        spacing: 2px;
+                                                        for c in m.credits: Text {
+                                                            text: c;
+                                                            font-size: 12px;
+                                                            wrap: word-wrap;
+                                                            color: Palette.foreground.with-alpha(0.75);
+                                                        }
+                                                    }
+                                                    Line { }
+                                                    // where it stands: built in, its download, a problem
+                                                    if m.state == 2 || (m.state == 1 && m.percent > 0): HorizontalLayout {
+                                                        spacing: 10px;
+                                                        Rectangle {
+                                                            horizontal-stretch: 1;
+                                                            height: 6px;
+                                                            y: (parent.height - self.height) / 2;
+                                                            border-radius: 3px;
+                                                            background: Palette.foreground.with-alpha(0.12);
+                                                            Rectangle {
+                                                                x: 0;
+                                                                width: parent.width * clamp(m.percent, 0, 100) / 100;
+                                                                border-radius: 3px;
+                                                                background: Palette.accent-background;
+                                                                animate width { duration: 200ms; }
+                                                            }
+                                                        }
+                                                        Text {
+                                                            text: "\{Math.round(m.percent)}%";
+                                                            font-size: 12px;
+                                                            vertical-alignment: center;
+                                                        }
+                                                    }
+                                                    if m.state == 0 || m.state == 4 || m.in-use || m.problem != "": Text {
+                                                        text: m.problem != "" ? m.problem
+                                                            : m.state == 0 ? @tr("Вбудована в програму, видалити її не можна.")
+                                                            : m.state == 4 ? @tr("Файли моделі пошкоджено або видалено. Завантажте її ще раз.")
+                                                            : @tr("Зараз ця модель обробляє запис, тому видалити її не можна.");
+                                                        font-size: 12px;
+                                                        wrap: word-wrap;
+                                                        color: m.problem != "" || m.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.75);
+                                                    }
+                                                    if m.records && root.records-model == m.id: Text {
+                                                        text: @tr("Цією моделлю розпізнається текст записів.");
+                                                        font-size: 12px;
+                                                        wrap: word-wrap;
+                                                        color: Palette.foreground.with-alpha(0.75);
+                                                    }
+                                                    HorizontalLayout {
+                                                        spacing: 8px;
+                                                        alignment: start;
+                                                        if m.state == 1: Btn {
+                                                            primary: true;
+                                                            text: m.percent > 0 ? @tr("Продовжити завантаження") : @tr("Завантажити");
+                                                            clicked => { root.model-download(m.id); }
+                                                        }
+                                                        if m.state == 4: Btn {
+                                                            primary: true;
+                                                            text: @tr("Завантажити ще раз");
+                                                            clicked => { root.model-download(m.id); }
+                                                        }
+                                                        if m.state == 2: Btn {
+                                                            text: @tr("Скасувати");
+                                                            clicked => { root.model-cancel(m.id); }
+                                                        }
+                                                        if m.records && (m.state == 0 || m.state == 3) && root.records-model != m.id: Btn {
+                                                            primary: true;
+                                                            text: @tr("Використовувати для записів");
+                                                            clicked => {
+                                                                root.records-model = m.id;
+                                                                root.changed = true;
+                                                            }
+                                                        }
+                                                        if (m.state == 3 || m.state == 4 || (m.state == 1 && m.percent > 0)) && !root.confirm-model-delete: Btn {
+                                                            text: @tr("Видалити");
+                                                            enabled: !m.in-use;
+                                                            clicked => { root.confirm-model-delete = true; }
+                                                        }
+                                                        if root.confirm-model-delete: Btn {
+                                                            text: @tr("Так, видалити");
+                                                            clicked => { root.model-delete(m.id); }
+                                                        }
+                                                        if root.confirm-model-delete: Btn {
+                                                            text: @tr("Ні");
+                                                            clicked => { root.confirm-model-delete = false; }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

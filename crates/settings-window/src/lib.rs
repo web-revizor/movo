@@ -70,6 +70,11 @@ pub struct Form {
     pub record_formats: Vec<(String, String)>,
     pub record_format: usize,
     pub records_delete_on_uninstall: bool,
+    /// the catalog id of the model that writes a record's text (Моделі: «Використовувати для записів»)
+    pub records_model: String,
+    /// the records' language choices: «Як для диктування» first, then the model's; the chosen one
+    pub records_langs: Vec<String>,
+    pub records_lang: usize,
     /// recognition threads: «Авто», then the numbers
     pub threads_list: Vec<String>,
     pub threads: usize,
@@ -144,6 +149,48 @@ pub struct RecordView {
     pub lines: Vec<TextLine>,
 }
 
+/// A model on its own disk: what Моделі shows for it and what can be done with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ModelState {
+    /// ships with the program
+    BuiltIn,
+    /// not downloaded; `percent` > 0: a download cut short, which goes on from there
+    Missing,
+    Downloading,
+    Ready,
+    /// a file is gone or changed: download it again
+    Broken,
+}
+
+/// One model in Моделі.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelInfo {
+    /// catalog id
+    pub id: String,
+    pub name: String,
+    /// what it is for, in a line
+    pub about: String,
+    /// «Українська», «Українська, англійська й російська»
+    pub languages: String,
+    /// «640 МБ»
+    pub size: String,
+    /// «до 1,2 ГБ»
+    pub memory: String,
+    pub license: String,
+    pub license_url: String,
+    /// who made it, one line each («Базова модель: NVIDIA»), and «Модель змінено…» notes
+    pub credits: Vec<String>,
+    pub state: ModelState,
+    /// of the download (Downloading, or a Missing one cut short)
+    pub percent: f32,
+    /// what went wrong with its last download, in the user's words; empty: nothing
+    pub problem: String,
+    /// a record is being processed with it: it cannot be deleted now
+    pub in_use: bool,
+    /// it can write records' text
+    pub records: bool,
+}
+
 /// The phase of the conversation recording, for the section's button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordPhase {
@@ -194,6 +241,13 @@ pub struct Hooks {
     pub open_site: Box<dyn Fn()>,
     /// the folder saved dictations go to
     pub open_dictations: Box<dyn Fn()>,
+    /// Моделі (a model's catalog id): download it, cancel its download, delete it (asked once more in the window);
+    /// answer with `models`
+    pub model_download: Box<dyn Fn(String)>,
+    pub model_cancel: Box<dyn Fn(String)>,
+    pub model_delete: Box<dyn Fn(String)>,
+    /// a model's licence or source page (always https)
+    pub open_link: Box<dyn Fn(String)>,
 }
 
 /// Where this copy's updates stand, as the window shows them.
@@ -375,6 +429,23 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         }
     };
     ui.on_record_copy(on_record(|h| &h.record_copy));
+    ui.on_model_download(|id| {
+        with(|o| (o.hooks.model_download)(id.into()));
+    });
+    ui.on_model_cancel(|id| {
+        with(|o| (o.hooks.model_cancel)(id.into()));
+    });
+    ui.on_open_link(|url| {
+        if url.starts_with("https://") {
+            with(|o| (o.hooks.open_link)(url.into()));
+        }
+    });
+    ui.on_model_delete(|id| {
+        with(|o| {
+            o.ui.set_confirm_model_delete(false);
+            (o.hooks.model_delete)(id.into());
+        });
+    });
     ui.on_record_save(|key, format| {
         with(|o| (o.hooks.record_save)(key.into(), format.max(0) as usize));
     });
@@ -547,6 +618,44 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
             RecordPhase::Recording => 1,
             RecordPhase::Processing => 2,
         });
+    });
+}
+
+/// Моделі as they are now, and the room the downloaded ones take («677 МБ»).
+pub fn models(list: &[ModelInfo], total: &str) {
+    with(|o| {
+        let rows: Vec<ModelRow> = list
+            .iter()
+            .map(|m| ModelRow {
+                id: m.id.as_str().into(),
+                name: m.name.as_str().into(),
+                about: m.about.as_str().into(),
+                languages: m.languages.as_str().into(),
+                size: m.size.as_str().into(),
+                memory: m.memory.as_str().into(),
+                license: m.license.as_str().into(),
+                license_url: m.license_url.as_str().into(),
+                credits: strings(&m.credits),
+                state: match m.state {
+                    ModelState::BuiltIn => 0,
+                    ModelState::Missing => 1,
+                    ModelState::Downloading => 2,
+                    ModelState::Ready => 3,
+                    ModelState::Broken => 4,
+                },
+                percent: m.percent,
+                problem: m.problem.as_str().into(),
+                in_use: m.in_use,
+                records: m.records,
+            })
+            .collect();
+        // the open model stays open
+        let open: SharedString = o.ui.get_model_open();
+        if rows.iter().all(|r| r.id != open) {
+            o.ui.set_model_open(rows.first().map(|r| r.id.clone()).unwrap_or_default());
+        }
+        o.ui.set_models(ModelRc::new(VecModel::from(rows)));
+        o.ui.set_models_total(total.into());
     });
 }
 
@@ -834,6 +943,9 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_record_format_exts(strings(&f.record_formats.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>()));
     ui.set_record_format(f.record_format as i32);
     ui.set_records_delete_on_uninstall(f.records_delete_on_uninstall);
+    ui.set_records_model(f.records_model.as_str().into());
+    ui.set_records_langs(strings(&f.records_langs));
+    ui.set_records_lang(f.records_lang as i32);
     ui.set_threads_list(strings(&f.threads_list));
     ui.set_threads(f.threads as i32);
     ui.set_speeds(strings(&f.speeds));
@@ -885,6 +997,9 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         record_formats: f.record_formats.clone(),
         record_format: ui.get_record_format().max(0) as usize,
         records_delete_on_uninstall: ui.get_records_delete_on_uninstall(),
+        records_model: ui.get_records_model().into(),
+        records_langs: f.records_langs.clone(),
+        records_lang: ui.get_records_lang().max(0) as usize,
         threads_list: f.threads_list.clone(),
         threads: ui.get_threads().max(0) as usize,
         speeds: f.speeds.clone(),
