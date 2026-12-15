@@ -4,7 +4,7 @@
 python -X utf8 tools/run_checks.py           everything, the portable build included (~5 min after a warm build)
 python -X utf8 tools/run_checks.py --fast    lint, clippy and unit tests only
 
-None of them needs the focus or the mouse (windows open inactive and off screen; the pill shows for ~7 s at its place),
+None of them needs the focus or the mouse (windows open on a desktop nobody sees, desktop-tools' run_hidden.ps1, or inactive and off screen),
 so the PC can be used meanwhile, also beside the daily copy. Builds and tests run through tools/build-low.ps1 (below
 normal priority, 4 cargo jobs, guarded-run limits); the other checks under guarded-run.ps1, except check_wav.py, which
 guards each of its runs itself.
@@ -23,6 +23,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GUARD = Path.home() / ".claude" / "tools" / "sandbox-run" / "guarded-run.ps1"
 REPORT = ROOT / "dev-docs" / "checks-latest.md"
+# desktop-tools (shared tools of our Windows apps): its run_hidden.ps1 keeps the checks' windows off the screen.
+# Without it they run on the user's desktop, as before: the pill is then seen for a few seconds.
+HIDDEN = next((f for d in (os.environ.get("DESKTOP_TOOLS_DIR"), ROOT.parent / "desktop-tools", ROOT.parent.parent / "desktop-tools")
+               if d and (f := Path(d) / "desktop" / "run_hidden.ps1").is_file()), None)
 SNAPSHOTS = Path(tempfile.gettempdir()) / "tinyasr-checks-settings"
 
 
@@ -34,6 +38,11 @@ def dev_model() -> str | None:
 
 def guarded(mem_mb: int, sec: int, *cmd) -> list:
     return ["pwsh", "-NoProfile", "-File", str(GUARD), "-MemMB", str(mem_mb), "-TimeSec", str(sec), "--", *map(str, cmd)]
+
+
+def hidden(mem_mb: int, sec: int, *cmd) -> list:
+    """A window check on a desktop nobody sees. Not for the tray icon: it only exists on the user's own desktop."""
+    return guarded(mem_mb, sec, *(["pwsh", "-NoProfile", "-File", HIDDEN, "--"] if HIDDEN else []), *cmd)
 
 
 def low(*cmd) -> list:
@@ -52,11 +61,11 @@ FAST = [
 ]
 FULL = [
     ("release build", low("cargo", "build", "--release", "--workspace", "--examples", "--bins")),
-    ("pill window (probe)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "probe.exe")),
-    ("settings window (show --check)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
-                                               "--check", SNAPSHOTS)),
-    ("settings window in English (show --check --lang en)", guarded(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
-                                                                  "--check", SNAPSHOTS, "--lang", "en")),
+    ("pill window (probe)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "probe.exe")),
+    ("settings window (show --check)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+                                              "--check", SNAPSHOTS)),
+    ("settings window in English (show --check --lang en)", hidden(1024, 90, ROOT / "target" / "release" / "examples" / "show.exe",
+                                                                 "--check", SNAPSHOTS, "--lang", "en")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
     ("portable build", low(*py(ROOT / "tools" / "make_portable.py"))),
