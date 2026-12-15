@@ -50,7 +50,14 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
             State::Failed if r.can_retry() => tr("Запис не вдалося обробити; аудіо збережено.").into(),
             State::Failed => tr("Запис не вдалося обробити.").into(),
             State::Stopped => tr("Обробку зупинено; показано чернетку.").into(),
-            State::Done => String::new(),
+            State::Done => match &r.meta.fallback {
+                // the chosen model was not downloaded or broken: the user learns who wrote the text and what to do
+                Some(id) => {
+                    let name = catalog::find(id).map_or(id.as_str(), |m| m.name.as_str());
+                    trf("Модель «{}» недоступна, тому текст розпізнала вбудована модель. Модель можна завантажити в налаштуваннях, у розділі «Моделі».", &[&name])
+                }
+                None => String::new(),
+            },
         },
         busy: r.unfinished(),
         stoppable: r.meta.state == State::Processing,
@@ -180,6 +187,10 @@ mod tests {
         std::fs::write(stopped.dir.join("them.wav"), b"RIFF").unwrap();
         let p = page(&stopped, records::today());
         assert!(p.retry && p.audio && !p.busy && p.note.contains("зупинено"), "{}", p.note);
+        let mut fell_back = record(&d, State::Done, None);
+        fell_back.update_meta(|m| m.fallback = Some("parakeet-uk".into())).unwrap();
+        let p = page(&fell_back, records::today());
+        assert!(p.note.contains("Parakeet UK") && p.note.contains("вбудована"), "{}", p.note);
         let row = &rows(&[stopped], records::today())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
         let _ = std::fs::remove_dir_all(&d);

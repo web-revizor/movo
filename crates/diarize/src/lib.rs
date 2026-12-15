@@ -1,6 +1,8 @@
-//! Speaker labels for one recorded stream: who speaks when, speakers numbered by first appearance. The only code
-//! that knows sherpa-onnx; voice fingerprints live in memory only.
+//! Speaker labels for one recorded stream (who speaks when, speakers numbered by first appearance) and speech to text
+//! with a downloaded transducer model (`asr`). The only code that knows sherpa-onnx; voice fingerprints live in memory
+//! only.
 
+pub mod asr;
 pub mod voices;
 
 use std::path::PathBuf;

@@ -11,6 +11,7 @@ texts = { path = "../texts" }
 engine = { path = "../engine" }
 diarize = { path = "../diarize" }
 records = { path = "../records" }
+catalog = { path = "../catalog" }
 input = { path = "../input" }
 audio = { path = "../audio" }
 pill = { path = "../pill" }

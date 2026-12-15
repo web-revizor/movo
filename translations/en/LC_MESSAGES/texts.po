@@ -388,6 +388,9 @@ msgstr "Could not process the record again"
 msgid "Обробку зупинено; показано чернетку."
 msgstr "Processing stopped; the draft is shown."
 
+msgid "Модель «{}» недоступна, тому текст розпізнала вбудована модель. Модель можна завантажити в налаштуваннях, у розділі «Моделі»."
+msgstr "The model “{}” is not available, so the built-in model recognized the text. You can download the model in Settings, under Models."
+
 msgid "Що нового: {}"
 msgstr "What's new: {}"
 

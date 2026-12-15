@@ -16,6 +16,8 @@ pub struct Paths {
     pub seg: PathBuf,
     pub emb: PathBuf,
     pub threshold: f32,
+    /// the models the user downloaded (`Settings::models_store`); None: the built-in one only
+    pub store: Option<catalog::store::Store>,
 }
 
 impl Paths {
@@ -25,12 +27,15 @@ impl Paths {
             seg: model.with_file_name("segmentation.onnx"),
             emb: model.with_file_name("embedding.onnx"),
             threshold: 0.75,
+            store: None,
         }
     }
 
-    /// Beside the speech model; where they are not, the repository's `models/diarize` under `dir` (dev builds).
+    /// Beside the speech model; where they are not, the repository's `models/diarize` under `dir` (dev builds). The
+    /// downloaded models are those of the settings folder `dir`.
     pub fn find(model: &Path, dir: &Path) -> Paths {
         let mut p = Paths::beside(model);
+        p.store = Some(Settings::models_store(dir));
         let dev = dir.join("models").join("diarize");
         if !p.seg.is_file() && dev.join("segmentation.onnx").is_file() {
             p.seg = dev.join("segmentation.onnx");
@@ -60,6 +65,43 @@ impl records::Recognize for FileMode<'_> {
     fn text(&self, piece: &[f32]) -> Option<String> {
         Some(engine::file::recognize(self.m, piece, &self.langs, self.beam))
     }
+}
+
+/// A downloaded transducer (Parakeet) on each piece; a piece of noise only («Mm-hmm», «Okay») gives no text.
+struct Transducer(diarize::asr::Transducer);
+
+impl records::Recognize for Transducer {
+    fn text(&self, piece: &[f32]) -> Option<String> {
+        self.0.text(piece).map(catalog::fillers::clean)
+    }
+}
+
+/// The model a pass writes the text with.
+enum Speech {
+    BuiltIn(Box<Models>),
+    /// held in use (not deleted) and in memory until the pass ends
+    Transducer(Transducer, catalog::store::Lease),
+}
+
+/// The chosen model for the records (`records_model`) when it is downloaded and whole, else the built-in one; the
+/// second value is the id of a chosen model that could not be used (the record tells the user).
+fn speech(s: &Settings, p: &Paths) -> Result<(Speech, Option<String>), String> {
+    let builtin = || load(&p.model, s.cpu_threads()).map(|m| Speech::BuiltIn(Box::new(m)));
+    let id = s.records_model.as_str();
+    if id == catalog::BUILT_IN {
+        return Ok((builtin()?, None));
+    }
+    let model = catalog::find(id).filter(|m| m.does(catalog::Task::Records) && !m.built_in);
+    let ready = match (model, &p.store) {
+        (Some(m), Some(store)) if m.engine == catalog::Engine::NemoTransducer => store.lease(m).ok(),
+        _ => None,
+    };
+    if let Some((dir, lease)) = ready
+        && let Ok(t) = diarize::asr::Transducer::new(&dir, s.cpu_threads())
+    {
+        return Ok((Speech::Transducer(Transducer(t), lease), None));
+    }
+    Ok((builtin()?, Some(id.to_string())))
 }
 
 struct Voices(diarize::Diarizer);
@@ -142,7 +184,8 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sy
             return Err(e);
         }
     }
-    let m = load(&p.model, s.cpu_threads())?;
+    let (speech, fallback) = speech(s, p)?;
+    rec.update_meta(|m| m.fallback = fallback)?;
     // without the speaker models the other side is one «Вони»
     let voices = diarizer(s, p, rec.meta.voices)?;
     let speakers = voices.is_some();
@@ -156,8 +199,12 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sy
         stop,
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };
-    let r = FileMode { m: &m, langs: langs(&s.lang), beam: s.beam };
-    records::run(rec, &r, voices.as_ref().map(|v| v as &dyn records::Speakers), &o)
+    let speakers = voices.as_ref().map(|v| v as &dyn records::Speakers);
+    match &speech {
+        Speech::BuiltIn(m) => records::run(rec, &FileMode { m, langs: langs(s.records_langs()), beam: s.beam }, speakers, &o),
+        // the model leaves memory (and may be deleted) once the pass ends
+        Speech::Transducer(t, _lease) => records::run(rec, t, speakers, &o),
+    }
 }
 
 /// The live draft of one stream: a thread with its own model copy and pipeline; `push` hands it audio and returns the

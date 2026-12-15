@@ -270,6 +270,7 @@ mod tests {
             names: Default::default(),
             file: None,
             voices: 0,
+            fallback: None,
         }
     }
 

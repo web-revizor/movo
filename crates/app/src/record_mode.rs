@@ -8,9 +8,9 @@
 //! - `movo --record-import <file> [--into <root>]`: a record made from an audio or video file as Імпортувати does
 //!   (under `<root>`, else the records folder), then its pass; prints the new folder.
 //!
-//! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx]
-//! [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings file. `<dir>` is the record
-//! folder itself (made when missing).
+//! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--records-model id]
+//! [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings
+//! file (`--lang` sets the pass's languages too). `<dir>` is the record folder itself (made when missing).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,7 +57,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         pass: true,
         voices: None,
         file: PathBuf::new(),
-        paths: Paths::beside(&s.model_path(dir, &exe_dir)),
+        paths: Paths { store: Some(Settings::models_store(dir)), ..Paths::beside(&s.model_path(dir, &exe_dir)) },
         s: s.clone(),
     };
     let (mut seg, mut emb) = (None, None);
@@ -85,11 +85,15 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
                 }
             }
             "--keep-audio" => a.s.records_keep_audio = true,
-            "--model" => a.paths = Paths::beside(Path::new(&val("--model")?)),
+            "--model" => a.paths = Paths { store: a.paths.store.take(), ..Paths::beside(Path::new(&val("--model")?)) },
+            "--records-model" => a.s.records_model = val("--records-model")?,
             "--seg" => seg = Some(PathBuf::from(val("--seg")?)),
             "--emb" => emb = Some(PathBuf::from(val("--emb")?)),
             "--threshold" => a.paths.threshold = val("--threshold")?.parse().map_err(|e| format!("--threshold: {e}"))?,
-            "--lang" => a.s.lang = val("--lang")?,
+            "--lang" => {
+                a.s.lang = val("--lang")?;
+                a.s.records_lang = a.s.lang.clone();
+            }
             "--beam" => a.s.beam = val("--beam")?.parse().map_err(|e| format!("--beam: {e}"))?,
             "--threads" => a.s.threads = val("--threads")?.parse().map_err(|e| format!("--threads: {e}"))?,
             o => return Err(format!("unknown option {o}")),
@@ -104,7 +108,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--records-model tinyasr|parakeet-uk] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }

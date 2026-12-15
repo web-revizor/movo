@@ -95,6 +95,11 @@ pub struct Settings {
     pub records_format: String,
     /// Uninstalling Movo deletes the records too (else they stay, like the settings).
     pub records_delete_on_uninstall: bool,
+    /// The model the pass writes a record's text with: a catalog id (`catalog::BUILT_IN`, tinyasr, by default). One
+    /// that is not downloaded or is broken falls back to tinyasr, and the record says so.
+    pub records_model: String,
+    /// The pass's languages, as `lang`; empty: the dictation's (`records_langs`).
+    pub records_lang: String,
     /// Save each dictation's audio and text for diagnostics (`keep`).
     pub keep_dictations: bool,
     /// New versions are looked for, downloaded and installed at a start (off: none of it).
@@ -142,6 +147,8 @@ impl Default for Settings {
             records_pill_at: None,
             records_format: "md".into(),
             records_delete_on_uninstall: false,
+            records_model: catalog::BUILT_IN.into(),
+            records_lang: String::new(),
             keep_dictations: false,
             auto_update: true,
             last_seen_version: String::new(),
@@ -227,6 +234,17 @@ impl Settings {
         (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).clamp(2, 8)
     }
 
+    /// The languages the pass of a record uses: its own, or the dictation's when none is chosen.
+    pub fn records_langs(&self) -> &str {
+        if self.records_lang.is_empty() { &self.lang } else { &self.records_lang }
+    }
+
+    /// Where downloaded models are kept: `models` in the settings folder (never the program folder an update
+    /// replaces).
+    pub fn models_store(dir: &Path) -> catalog::store::Store {
+        catalog::store::Store::beside_settings(dir)
+    }
+
     /// Reads `path`; a missing file gives the defaults. Returns the problems found, one line each, in the user's words.
     /// A file that is there but cannot be read (another program holds it) is waited for a few seconds; after that it
     /// is an error, never the defaults, which a save would then write over the user's settings.
@@ -267,8 +285,7 @@ impl Settings {
             model: r.get("model", d.model, |v| v.as_str().filter(|s| !s.trim().is_empty()).map(str::to_string)),
             lang: r.get("lang", d.lang, |v| {
                 let s = v.as_str()?;
-                let ok = !s.trim().is_empty() && s.split(',').all(|l| !l.trim().is_empty() && l.trim().chars().all(|c| c.is_ascii_alphabetic()));
-                ok.then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
+                langs_ok(s).then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
             }),
             beam: r.get("beam", d.beam, |v| int_in(v, 1, 16)),
             threads: r.get("threads", d.threads, |v| if v.as_str() == Some("auto") { Some(AUTO_THREADS) } else { int_in(v, 1, 64) }),
@@ -311,6 +328,17 @@ impl Settings {
             }),
             records_format: r.get("records_format", d.records_format, |v| one_of(v, &RECORD_FORMATS)),
             records_delete_on_uninstall: r.get("records_delete_on_uninstall", d.records_delete_on_uninstall, Value::as_bool),
+            records_model: r.get("records_model", d.records_model, |v| {
+                let s = v.as_str()?;
+                (!s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| s.to_string())
+            }),
+            records_lang: r.get("records_lang", d.records_lang, |v| {
+                let s = v.as_str()?;
+                if s.trim().is_empty() {
+                    return Some(String::new());
+                }
+                langs_ok(s).then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
+            }),
             keep_dictations: r.get("keep_dictations", d.keep_dictations, Value::as_bool),
             auto_update: r.get("auto_update", d.auto_update, Value::as_bool),
             last_seen_version: r.get("last_seen_version", d.last_seen_version, |v| v.as_str().map(str::to_string)),
@@ -361,6 +389,8 @@ impl Settings {
             ("records_pill_at", json!(self.records_pill_at.map(|(x, y)| [x, y]))),
             ("records_format", json!(self.records_format)),
             ("records_delete_on_uninstall", json!(self.records_delete_on_uninstall)),
+            ("records_model", json!(self.records_model)),
+            ("records_lang", json!(self.records_lang)),
             ("keep_dictations", json!(self.keep_dictations)),
             ("auto_update", json!(self.auto_update)),
             ("last_seen_version", json!(self.last_seen_version)),
@@ -469,6 +499,11 @@ fn num_in(v: &Value, lo: f64, hi: f64) -> Option<f64> {
     v.as_f64().filter(|n| (lo..=hi).contains(n))
 }
 
+/// One language code or several, comma-separated ("uk", "uk,ru").
+fn langs_ok(s: &str) -> bool {
+    !s.trim().is_empty() && s.split(',').all(|l| !l.trim().is_empty() && l.trim().chars().all(|c| c.is_ascii_alphabetic()))
+}
+
 fn one_of(v: &Value, allowed: &[&str]) -> Option<String> {
     v.as_str().filter(|s| allowed.contains(s)).map(str::to_string)
 }
@@ -524,6 +559,16 @@ mod tests {
         let (back, _) = Settings::parse(&s.to_json());
         assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers && back.records_live_text);
         assert!(!Settings::default().records_live_text, "off unless turned on");
+        let d = Settings::default();
+        assert_eq!((d.records_model.as_str(), d.records_langs()), ("tinyasr", "uk"), "the pass as before");
+        let (s, bad) = Settings::parse(r#"{"lang": "uk", "records_model": "parakeet-uk", "records_lang": "uk, ru"}"#);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!((s.records_model.as_str(), s.records_langs()), ("parakeet-uk", "uk,ru"));
+        let back = Settings::parse(&s.to_json()).0;
+        assert_eq!((back.records_model, back.records_lang), (s.records_model.clone(), s.records_lang.clone()));
+        let (s, bad) = Settings::parse(r#"{"records_model": "../x", "records_lang": "u k"}"#);
+        assert_eq!(bad.len(), 2);
+        assert_eq!((s.records_model.as_str(), s.records_lang.as_str()), ("tinyasr", ""));
         let (at, bad) = Settings::parse(r#"{"records_pill_at": [0.25, 1]}"#);
         assert!(bad.is_empty() && at.records_pill_at == Some((0.25, 1.0)));
         assert_eq!(Settings::parse(&at.to_json()).0.records_pill_at, Some((0.25, 1.0)));

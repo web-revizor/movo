@@ -2809,6 +2809,7 @@ name = "movo"
 version = "1.2.7"
 dependencies = [
  "audio",
+ "catalog",
  "diarize",
  "engine",
  "input 0.1.0",

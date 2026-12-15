@@ -37,6 +37,8 @@ pub struct Meta {
     pub file: Option<String>,
     /// how many voices the other side has, as the user said (an imported file: everyone in it); 0: found by the pass
     pub voices: u32,
+    /// the model chosen for the pass (a catalog id) when it could not be used and the built-in one wrote the text
+    pub fallback: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -180,6 +182,7 @@ impl Meta {
             names: Default::default(),
             file: None,
             voices: 0,
+            fallback: None,
         }
     }
 
@@ -197,6 +200,7 @@ impl Meta {
             "names": self.names,
             "file": self.file,
             "voices": self.voices,
+            "fallback": self.fallback,
         });
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
@@ -219,6 +223,7 @@ impl Meta {
                 .unwrap_or_default(),
             file: v["file"].as_str().map(str::to_string),
             voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
+            fallback: v["fallback"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
         })
     }
 }
@@ -353,7 +358,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2 };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()) };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
