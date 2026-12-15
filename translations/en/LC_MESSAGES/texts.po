@@ -207,6 +207,9 @@ msgid "Скасовано"
 msgstr "Cancelled"
 
 # updates
+msgid "Перевірити оновлення"
+msgstr "Check for updates"
+
 msgid "Оновити до {}…"
 msgstr "Update to {}…"
 

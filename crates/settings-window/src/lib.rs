@@ -792,6 +792,11 @@ pub fn show_records() {
     with(|o| o.ui.set_page(0));
 }
 
+/// Brings the open window to the Про програму section, which says how the look for updates goes.
+pub fn show_about() {
+    with(|o| o.ui.set_page(6));
+}
+
 /// The record whose page is open now.
 pub fn shown_record() -> Option<String> {
     with(|o| o.record.clone().filter(|_| o.ui.get_record_open())).flatten()

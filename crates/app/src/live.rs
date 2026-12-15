@@ -89,6 +89,8 @@ const OPEN_RECORD: usize = 5;
 const UPDATE_NOW: usize = 6;
 /// «Перевірити оновлення» in the settings window: not a menu line (checks post its WM_COMMAND, id + 1)
 const UPDATE_CHECK: usize = 7;
+/// «Перевірити оновлення» in the menu: the same, with the window opened to show how it goes
+const UPDATE_LOOK: usize = 8;
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -429,6 +431,8 @@ fn control(
         ];
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
             lines.push((UPDATE, trf("Оновити до {}…", &[&v]), false));
+        } else if UPDATE_VIEW.lock().is_ok_and(|u| !matches!(*u, Update::Unavailable)) {
+            lines.push((UPDATE_LOOK, tr("Перевірити оновлення").to_string(), false));
         }
         lines.push((QUIT, tr("Вийти").to_string(), false));
         lines.into_iter().map(|(id, label, disabled)| Item { id, label, checked: false, disabled }).collect()
@@ -873,7 +877,11 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                 }
             }
-            Event::Menu(UPDATE_CHECK) => {
+            Event::Menu(i @ (UPDATE_CHECK | UPDATE_LOOK)) => {
+                if i == UPDATE_LOOK {
+                    open_settings(c, rv, cmd, &tx, false);
+                    pill::on_ui(settings_window::show_about);
+                }
                 if let Some(r) = parked.take() {
                     // found earlier with updating off (the looking has stopped): offered now that it was asked for
                     offer_line(&offer, Some(r.version.clone()));
@@ -881,6 +889,8 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     ready = Some(r);
                 } else if let Some(r) = &ready {
                     show_update(Update::Ready(r.version.clone()));
+                } else if UPDATE_VIEW.lock().is_ok_and(|u| matches!(*u, Update::Checking | Update::Downloading(_))) {
+                    asked = true; // the look in progress answers
                 } else {
                     asked = true;
                     show_update(Update::Checking);

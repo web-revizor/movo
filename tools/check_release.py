@@ -11,7 +11,7 @@ Needs the portable folder (tools/make_portable.py). Packs it twice with tools/ma
   above the program's folder is taken over into the user's settings folder (MOVO_SETTINGS_DIR, a temporary one in
   place of %AppData%\\Movo), and those settings are kept through what follows;
   started again with 2.0.1 in the feed and updating turned off, it downloads nothing until Перевірити оновлення
-  (id 8, as the settings window sends it) asks, then downloads it; the tray's update line (id 4) opens
+  (id 9, the menu's line) opens the settings window and asks, then downloads it; the tray's update line (id 4) opens
   «Що нового», its Оновити й перезапустити (id 7, as the window sends it) quits it, Update.exe applies 2.0.1 and
   starts it again, the settings are still there;
   Setup.exe run again over the install keeps them too;
@@ -133,12 +133,17 @@ def steps(feed: Path, root: Path, env: dict):
     downloaded = lambda: packages.is_dir() and any(packages.glob("*2.0.1-full.nupkg"))  # noqa: E731
     check(not until(downloaded, 8), "with updating off nothing is looked for by itself")
     if tray:
-        check_app.u.PostMessageW(tray, 0x0111, 8, 0)
+        check_app.u.PostMessageW(tray, 0x0111, 9, 0)  # the menu's line; the window's button sends 8
+        shown = lambda: windows_of(started[0], "Window Class", check_app.SETTINGS_TITLE)  # noqa: E731
+        check(bool(until(shown, 10)), "Перевірити оновлення in the menu opens the settings window")
     got = until(downloaded, 90)
     check(bool(got), "Перевірити оновлення finds 2.0.1 and downloads it in the background, updating off")
     if not (got and tray):
         return
     check(version_of(root) == "2.0.0", "nothing changes before the update line is chosen")
+    for w in shown():
+        check_app.u.PostMessageW(w, 0x0010, 0, 0)
+    until(lambda: not shown(), 5)
 
     def opened():
         # the line shows once the copy has taken the download; until then choosing it does nothing
