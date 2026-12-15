@@ -379,6 +379,7 @@ pub(crate) mod tests {
             disk_bytes: files.iter().map(|f| f.size).sum(),
             memory_mb: 1,
             memory_long_mb: None,
+            memory_records_mb: None,
             license: License { name: "x".into(), url: "u".into() },
             credits: Vec::<Credit>::new(),
             modified: false,

@@ -209,7 +209,7 @@ fn show_models(percent: Option<f32>) {
                 about: tr("Диктування й записи розмов").into(),
                 languages: "Українська, англійська й російська".into(),
                 size: "37 МБ".into(),
-                memory: "до 300 МБ".into(),
+                memory: texts::trf("{} МБ, для записів від {} МБ", &[&100, &400]),
                 license: "GPL-3.0".into(),
                 license_url: "https://github.com/dkaraush/tinyasr/blob/main/LICENSE".into(),
                 credits: vec!["Автор: dkaraush".into()],
@@ -225,7 +225,7 @@ fn show_models(percent: Option<f32>) {
                 about: tr("Текст записів розмов").into(),
                 languages: "Українська".into(),
                 size: "640 МБ".into(),
-                memory: "1–2 ГБ".into(),
+                memory: texts::trf("{}–{} ГБ", &[&1, &2]),
                 license: "CC BY 4.0".into(),
                 license_url: "https://creativecommons.org/licenses/by/4.0/".into(),
                 credits: vec![

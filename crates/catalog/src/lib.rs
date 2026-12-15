@@ -83,6 +83,8 @@ pub struct Model {
     pub memory_mb: u64,
     /// what the program took with it on a recording of about an hour, where that is much more than `memory_mb`
     pub memory_long_mb: Option<u64>,
+    /// for a model of both tasks: what the program took with it on a recording of a few minutes (`memory_mb` is dictation's)
+    pub memory_records_mb: Option<u64>,
     pub license: License,
     pub credits: Vec<Credit>,
     /// changed from the model its authors published (another language, compressed)
@@ -248,6 +250,7 @@ fn model(v: &Value) -> Result<Model, String> {
         disk_bytes,
         memory_mb: number(v, "memory_mb")?,
         memory_long_mb: v["memory_long_mb"].as_u64(),
+        memory_records_mb: v["memory_records_mb"].as_u64(),
         license,
         credits,
         modified: flag(v, "modified")?,

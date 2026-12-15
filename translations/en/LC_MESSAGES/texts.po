@@ -463,6 +463,9 @@ msgstr "{} GB"
 msgid "{} МБ"
 msgstr "{} MB"
 
+msgid "{} МБ, для записів від {} МБ"
+msgstr "{} MB, from {} MB for recordings"
+
 msgid "{}–{} ГБ"
 msgstr "{}–{} GB"
 

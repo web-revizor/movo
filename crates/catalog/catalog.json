@@ -10,6 +10,7 @@
       "built_in": true,
       "disk_bytes": 38257705,
       "memory_mb": 100,
+      "memory_records_mb": 400,
       "license": { "name": "GPL-3.0", "url": "https://github.com/dkaraush/tinyasr/blob/main/LICENSE" },
       "credits": [
         { "role": "author", "name": "dkaraush", "url": "https://github.com/dkaraush/tinyasr" }

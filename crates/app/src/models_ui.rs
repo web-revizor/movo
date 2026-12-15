@@ -134,6 +134,8 @@ pub fn list() -> (Vec<ModelInfo>, String) {
                 size: size_label(m.disk_bytes),
                 memory: if let Some(long) = m.memory_long_mb {
                     trf("{}–{} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0), &decimal(long as f64 / 1000.0)])
+                } else if let Some(records) = m.memory_records_mb {
+                    trf("{} МБ, для записів від {} МБ", &[&m.memory_mb, &records])
                 } else if m.memory_mb >= 1000 {
                     trf("до {} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0)])
                 } else {
@@ -254,7 +256,8 @@ mod tests {
         assert_eq!(p.memory, "1–2 ГБ", "a long recording takes more than a short one");
         assert!(p.credits.iter().any(|c| c.contains("NVIDIA")) && p.credits.iter().any(|c| c.contains("byte24")));
         assert!(p.credits.iter().any(|c| c.contains("ihnatov-yuri")));
-        assert_eq!(rows.iter().find(|r| r.id == "tinyasr").unwrap().state, ModelState::BuiltIn);
+        let t = rows.iter().find(|r| r.id == "tinyasr").unwrap();
+        assert_eq!((t.state, t.memory.as_str()), (ModelState::BuiltIn, "100 МБ, для записів від 400 МБ"));
         assert!(!total.is_empty());
     }
 }
