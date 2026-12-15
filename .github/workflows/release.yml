@@ -58,6 +58,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Release text (this version's changes and the download notes)
+        run: python -X utf8 tools/release_text.py --out dist/github-release.md
+
       - name: Speaker models (checked against their SHA-256)
         run: python -X utf8 tools/fetch_diarize_models.py --emb 3dspeaker-campp-vox
 
@@ -89,4 +92,4 @@ jobs:
           files=("$r/movo-win-Setup.exe" "$r/movo-win-Portable.zip" "$r/releases.win.json" "$r/assets.win.json" "$r/RELEASES")
           files+=("$r"/movo-"$VERSION"-*.nupkg)
           ls -l "${files[@]}"
-          gh release create "$GITHUB_REF_NAME" --title "Movo $VERSION" --notes-file .github/release-notes.md "${files[@]}"
+          gh release create "$GITHUB_REF_NAME" --title "Movo $VERSION" --notes-file dist/github-release.md "${files[@]}"
