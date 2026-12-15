@@ -478,3 +478,12 @@ msgstr "This model recognizes the text of recordings."
 
 msgid "для записів"
 msgstr "for recordings"
+
+msgid "{}%"
+msgstr "{}%"
+
+msgid "Чекає"
+msgstr "Waiting"
+
+msgid "У черзі: {}"
+msgstr "Queued: {}"

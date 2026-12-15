@@ -114,6 +114,15 @@ pub fn probe(path: &Path) -> Result<(), DecodeError> {
     open(path).map(|_| ())
 }
 
+/// How long `path` plays, in seconds, as the file itself says; None when it does not say.
+pub fn length(path: &Path) -> Option<f64> {
+    let r = open(path).ok()?;
+    // SAFETY: a COM call on the reader owned here.
+    let pv = unsafe { r.reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }.ok()?;
+    // in units of 100 ns
+    u64::try_from(&pv).ok().filter(|&d| d > 0).map(|d| d as f64 / 1e7)
+}
+
 /// Decodes the first audio track of `path`, handing `out` blocks of 16 kHz mono samples as they come; stops between
 /// blocks once `stop` is set. An error from `out` ends it with that error.
 pub fn decode(path: &Path, stop: &AtomicBool, mut out: impl FnMut(&[f32]) -> Result<(), String>) -> Result<Decoded, DecodeError> {

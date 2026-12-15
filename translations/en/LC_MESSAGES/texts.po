@@ -528,3 +528,15 @@ msgstr "A recording is being processed with this model. Delete it when processin
 
 msgid "Як для диктування"
 msgstr "Same as dictation"
+
+msgid "ще менше хвилини"
+msgstr "less than a minute left"
+
+msgid "ще ≈ {} хв"
+msgstr "about {} min left"
+
+msgid "ще ≈ {} год"
+msgstr "about {} h left"
+
+msgid "ще ≈ {} год {} хв"
+msgstr "about {} h {} min left"

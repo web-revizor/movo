@@ -254,7 +254,7 @@ const OPENED: &str = "2026-12-05_16-30-00";
 fn show_records() {
     use settings_window::{RecordPhase, Row, RowState};
     use texts::{tr, trf};
-    let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped) };
+    let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped), percent: None };
     // in the words the program writes them in the window's language (records::view)
     let (today, yesterday) = (|t: &str| trf("Сьогодні, {}", &[&t]), |t: &str| trf("Вчора, {}", &[&t]));
     let meta = |parts: &[String]| parts.join(" · ");
@@ -269,6 +269,25 @@ fn show_records() {
         ],
         RecordPhase::Recording,
     );
+}
+
+const PASSING: &str = "2026-12-06_11-00-00";
+
+/// The records with one in its pass, `percent` of it done, and one waiting after it.
+fn show_queue(percent: u8) {
+    use settings_window::{PassCard, RecordPhase, Row, RowState};
+    use texts::{tr, trf};
+    let row = |key: &str, when: String, title: &str, state, percent| Row { key: key.into(), when, title: title.into(), meta: String::new(), state, retry: false, percent };
+    let today = |t: &str| trf("Сьогодні, {}", &[&t]);
+    settings_window::records(
+        &[
+            row("2026-12-06_14-05-00", today("14:05"), tr("Розмова"), RowState::Recording, None),
+            row(PASSING, today("11:00"), "Zoom", RowState::Processing, Some(42)),
+            row("2026-12-06_10-00-00", today("10:00"), "Telegram", RowState::Waiting, None),
+        ],
+        RecordPhase::Recording,
+    );
+    settings_window::pass_card(Some(PassCard { key: PASSING.into(), title: "Zoom".into(), percent, left: trf("ще ≈ {} хв", &[&7]), waiting: 1 }));
 }
 
 /// The open record with its first `n` lines (a record still recording grows).
@@ -784,10 +803,31 @@ fn main() {
                 ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.get_confirm_model_delete()) == Some(false), "Esc closes the delete question");
                 w(|ui| ui.invoke_model_delete("parakeet-uk".into()));
                 ok(asked.borrow().last().map(String::as_str) == Some("delete model parakeet-uk"), "Так, видалити asks the program to delete the model");
+                // the progress of processing: one record in its pass, another waiting
+                w(|ui| ui.set_page(0));
+                show_queue(42);
+            }
+            41 => {
+                shot("records-progress");
+                ok(w(|ui| ui.get_records().iter().map(|r| (r.state, r.percent)).take(3).collect::<Vec<_>>()) == Some(vec![(1, -1), (2, 42), (5, -1)]), "the row in its pass shows how far it is, the next one waits");
+                ok(w(|ui| ui.get_pass_key() == PASSING && ui.get_pass_percent() == 42 && !ui.get_pass_left().is_empty() && ui.get_pass_waiting() == 1) == Some(true), "the card shows the record in its pass, the time left and the queue");
+                show_queue(57);
+                ok(w(|ui| ui.get_records().row_data(1).is_some_and(|r| r.percent == 57) && ui.get_pass_percent() == 57) == Some(true), "the row and the card follow the pass");
+                w(|ui| ui.set_page(5));
+            }
+            42 => {
+                shot("progress-system");
+                ok(w(|ui| ui.get_pass_key() == PASSING) == Some(true), "the card shows from every section");
+                w(|ui| ui.invoke_pass_open());
+                ok(w(|ui| ui.get_page() == 0) == Some(true) && asked.borrow().last() == Some(&format!("open {PASSING}")), "a click on the card opens its record");
+                settings_window::pass_card(None);
+            }
+            43 => {
+                ok(w(|ui| ui.get_pass_key().is_empty()) == Some(true), "no pass: no card");
                 settings_window::close();
             }
-            41..=47 => whatsnew.step(i - 41, &ok),
-            48 => {
+            61..=67 => whatsnew.step(i - 61, &ok),
+            68 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1056,6 +1096,7 @@ mod tour {
             meta: format!("{} · {}", trf("{} хв", &[&min]), trf("{} учасники", &[&people])),
             state: RowState::Done,
             retry: false,
+            percent: None,
         };
         settings_window::records(
             &[

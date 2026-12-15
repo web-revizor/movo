@@ -182,7 +182,14 @@ pub struct Passes {
     tx: Sender<PathBuf>,
     /// the records queued or in their pass, each with its stop
     queued: Arc<Mutex<std::collections::HashMap<PathBuf, Arc<AtomicBool>>>>,
+    running: Running,
 }
+
+/// The record in its pass now and how far it is.
+pub type Running = Arc<Mutex<Option<(PathBuf, records::Shown)>>>;
+
+/// How far a pass is, told by the pass at most a few times a second.
+pub type Tell = Box<dyn Fn(records::Shown) + Send + Sync>;
 
 /// How a pass ended.
 #[derive(Clone, Debug, PartialEq)]
@@ -198,36 +205,55 @@ pub enum PassEnd {
 /// What a finished pass reports: the record folder and how it ended.
 pub type PassDone = Box<dyn Fn(PathBuf, PassEnd) + Send>;
 
-/// The pass of one record folder, stopped early once its flag is set.
-type PassWork = Box<dyn Fn(&Path, Arc<AtomicBool>) -> PassEnd + Send>;
+/// The pass of one record folder, stopped early once its flag is set, telling how far it is.
+type PassWork = Box<dyn Fn(&Path, Arc<AtomicBool>, Tell) -> PassEnd + Send>;
 
 impl Passes {
-    pub fn start(settings: Arc<Mutex<Settings>>, paths: Paths, done: PassDone) -> Result<Passes, String> {
-        let pass = move |dir: &Path, stop: Arc<AtomicBool>| -> Result<PassEnd, String> {
+    /// `moved`: the running pass got further (see `running`).
+    pub fn start(settings: Arc<Mutex<Settings>>, paths: Paths, done: PassDone, moved: Tick) -> Result<Passes, String> {
+        let pass = move |dir: &Path, stop: Arc<AtomicBool>, tell: Tell| -> Result<PassEnd, String> {
             let mut rec = records::open(dir, std::time::SystemTime::now())?;
             let s = settings.lock().map_err(|e| e.to_string())?.clone();
-            crate::records_pass::run(&mut rec, &s, &paths, stop)?;
+            crate::records_pass::run(&mut rec, &s, &paths, stop, tell)?;
             if rec.meta.state == records::State::Stopped {
                 return Ok(PassEnd::Stopped);
             }
             let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
             Ok(PassEnd::Done(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s)))
         };
-        Passes::with(Box::new(move |dir, stop| pass(dir, stop).unwrap_or_else(PassEnd::Failed)), done)
+        Passes::with(Box::new(move |dir, stop, tell| pass(dir, stop, tell).unwrap_or_else(PassEnd::Failed)), done, moved)
     }
 
     /// The worker running `work` per queued folder; a pass that panics fails its record and the worker goes on.
-    fn with(work: PassWork, done: PassDone) -> Result<Passes, String> {
+    fn with(work: PassWork, done: PassDone, moved: Tick) -> Result<Passes, String> {
         let (tx, rx) = channel::<PathBuf>();
         let queued: Arc<Mutex<std::collections::HashMap<PathBuf, Arc<AtomicBool>>>> = Arc::default();
         let mine = queued.clone();
+        let running: Running = Arc::default();
+        let now = running.clone();
         std::thread::Builder::new()
             .name("record-pass".into())
             .spawn(move || {
                 below_normal();
                 for dir in rx {
                     let stop = mine.lock().ok().and_then(|q| q.get(&dir).cloned()).unwrap_or_default();
-                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir, stop))).unwrap_or_else(|_| {
+                    if let Ok(mut n) = now.lock() {
+                        *n = Some((dir.clone(), records::Shown::default()));
+                    }
+                    moved();
+                    let tell: Tell = {
+                        let (now, moved, dir) = (now.clone(), moved.clone(), dir.clone());
+                        Box::new(move |shown| {
+                            if let Ok(mut n) = now.lock()
+                                && let Some((d, s)) = n.as_mut()
+                                && *d == dir
+                            {
+                                *s = shown;
+                            }
+                            moved();
+                        })
+                    };
+                    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir, stop, tell))).unwrap_or_else(|_| {
                         if let Ok(mut rec) = records::open(&dir, std::time::SystemTime::now()) {
                             let _ = rec.update_meta(|m| m.state = records::State::Failed);
                         }
@@ -236,11 +262,15 @@ impl Passes {
                     if let Ok(mut q) = mine.lock() {
                         q.remove(&dir);
                     }
+                    if let Ok(mut n) = now.lock() {
+                        *n = None;
+                    }
+                    moved();
                     done(dir, r);
                 }
             })
             .map_err(|e| e.to_string())?;
-        Ok(Passes { tx, queued })
+        Ok(Passes { tx, queued, running })
     }
 
     /// Queues the pass of `dir`; false when it is queued or in its pass already.
@@ -263,6 +293,17 @@ impl Passes {
     pub fn stop(&self, dir: &Path) -> bool {
         self.queued.lock().ok().and_then(|q| q.get(dir).map(|s| s.store(true, Ordering::SeqCst))).is_some()
     }
+
+    /// The record in its pass and how far it is, and the records waiting for theirs.
+    pub fn now(&self) -> (Option<(PathBuf, records::Shown)>, Vec<PathBuf>) {
+        let running = self.running.lock().ok().and_then(|n| n.clone());
+        let waiting = self
+            .queued
+            .lock()
+            .map(|q| q.keys().filter(|d| running.as_ref().is_none_or(|(r, _)| r != *d)).cloned().collect())
+            .unwrap_or_default();
+        (running, waiting)
+    }
 }
 
 /// Conversation records in the app: the phase, the running recording, the pass worker; records left unfinished by
@@ -281,9 +322,9 @@ pub struct Records {
 }
 
 impl Records {
-    pub fn start(s: &Settings, model: &Path, dir: &Path, done: PassDone, tick: Tick) -> Result<Records, String> {
+    pub fn start(s: &Settings, model: &Path, dir: &Path, done: PassDone, tick: Tick, moved: Tick) -> Result<Records, String> {
         let settings = Arc::new(Mutex::new(s.clone()));
-        let passes = Passes::start(settings.clone(), Paths::find(model, dir), done)?;
+        let passes = Passes::start(settings.clone(), Paths::find(model, dir), done, moved)?;
         let root = records::root();
         for r in records::list(&root).into_iter().rev().filter(records::Record::unfinished) {
             passes.add(r.dir);
@@ -294,6 +335,11 @@ impl Records {
     /// A record's pass is queued or running (the user's last recording, or one an earlier run left).
     pub fn passing(&self) -> bool {
         self.passes.busy()
+    }
+
+    /// The record in its pass and how far it is, and the records waiting for theirs.
+    pub fn passes_now(&self) -> (Option<(PathBuf, records::Shown)>, Vec<PathBuf>) {
+        self.passes.now()
     }
 
     /// The phase as the tray menu reads it.
@@ -573,7 +619,7 @@ mod tests {
             let _ = tx.send((d, matches!(r, PassEnd::Done(_))));
         });
         let b = bad.dir.clone();
-        let passes = Passes::with(Box::new(move |dir: &Path, _| if dir == b { panic!("broken file") } else { PassEnd::Done("T".into()) }), done).unwrap();
+        let passes = Passes::with(Box::new(move |dir: &Path, _, _| if dir == b { panic!("broken file") } else { PassEnd::Done("T".into()) }), done, Arc::new(|| {})).unwrap();
         passes.add(bad.dir.clone());
         passes.add(good.dir.clone());
         let first = rx.recv_timeout(Duration::from_secs(10));
@@ -594,7 +640,8 @@ mod tests {
             let _ = tx.send((d, r));
         });
         // a pass runs until it is stopped (at most 10 s), then says whether it was
-        let work: PassWork = Box::new(move |dir: &Path, stop: Arc<AtomicBool>| {
+        let work: PassWork = Box::new(move |dir: &Path, stop: Arc<AtomicBool>, tell: Tell| {
+            tell(records::Shown { percent: 40, left_s: Some(90) });
             let _ = began_tx.send(dir.to_path_buf());
             let end = Instant::now() + Duration::from_secs(10);
             while !stop.load(Ordering::SeqCst) && Instant::now() < end {
@@ -602,17 +649,25 @@ mod tests {
             }
             if stop.load(Ordering::SeqCst) { PassEnd::Stopped } else { PassEnd::Done("T".into()) }
         });
-        let passes = Passes::with(work, done).unwrap();
+        let moves = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let m = moves.clone();
+        let passes = Passes::with(work, done, Arc::new(move || {
+            m.fetch_add(1, Ordering::SeqCst);
+        }))
+        .unwrap();
         assert!(passes.add(a.clone()) && passes.add(b.clone()));
         assert!(!passes.add(b.clone()), "a record waiting already is not queued twice");
         assert!(passes.busy());
         assert_eq!(began.recv_timeout(Duration::from_secs(5)), Ok(a.clone()));
+        assert_eq!(passes.now(), (Some((a.clone(), records::Shown { percent: 40, left_s: Some(90) })), vec![b.clone()]), "the running one and how far, the other waits");
+        assert!(moves.load(Ordering::SeqCst) >= 2, "the window was told when the pass began and when it moved");
         assert!(passes.stop(&b), "the waiting one");
         assert!(passes.stop(&a), "the running one");
         assert!(!passes.stop(Path::new("c")), "one never queued");
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((a, PassEnd::Stopped)));
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok((b.clone(), PassEnd::Stopped)));
         assert!(!passes.busy(), "nothing left once both ended");
+        assert_eq!(passes.now(), (None, vec![]), "and nothing runs");
         // passed (or stopped) once, it can be queued again
         assert!(passes.add(b));
     }
@@ -637,7 +692,7 @@ mod tests {
         });
         let mut s = Settings::default();
         s.records_speakers = false;
-        let passes = Passes::start(Arc::new(Mutex::new(s)), Paths::beside(&model), done).unwrap();
+        let passes = Passes::start(Arc::new(Mutex::new(s)), Paths::beside(&model), done, Arc::new(|| {})).unwrap();
         passes.add(bad.dir.clone());
         passes.add(good.dir.clone());
         let first = rx.recv_timeout(Duration::from_secs(120));

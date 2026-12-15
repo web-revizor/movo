@@ -3,6 +3,7 @@
 mod folder;
 mod markdown;
 mod pass;
+mod progress;
 mod recorder;
 mod track;
 mod view;
@@ -11,6 +12,7 @@ mod wav;
 pub use folder::{MAX_VOICES, Meta, Record, State, create, import, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, clock, title, to_markdown, to_text, who};
 pub use pass::{PassOptions, Recognize, Speakers, lines, run};
+pub use progress::{Progress, Shown, Step, plan};
 pub use recorder::{Clock, DRAFT_EVERY, Recorder, Stream};
 pub use track::{Draft, Track};
 pub use view::{delete, delete_all, delete_audio, export, parse_draft, parse_markdown, rename, render, speaker_key, speaker_name, summary, text, when};

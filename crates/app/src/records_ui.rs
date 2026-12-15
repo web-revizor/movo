@@ -1,9 +1,9 @@
 //! Conversation records as the settings window shows them: the list rows and a record's page.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use records::{Record, State, Who};
-use settings_window::{RecordView, Row, RowState, Speaker, TextLine};
+use settings_window::{PassCard, RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
 use crate::settings::RECORD_FORMATS;
@@ -17,23 +17,59 @@ fn name(r: &Record) -> String {
     r.meta.app.clone().unwrap_or_else(|| tr("Розмова").to_string())
 }
 
-pub fn rows(list: &[Record], today: (i32, u32, u32)) -> Vec<Row> {
+/// The passes now: the record in its pass and how far it is, and the records waiting for theirs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PassesNow {
+    pub running: Option<(PathBuf, records::Shown)>,
+    pub waiting: Vec<PathBuf>,
+}
+
+pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row> {
     list.iter()
-        .map(|r| Row {
-            key: key(r),
-            when: records::when(&key(r), today),
-            title: name(r),
-            meta: if r.unfinished() { String::new() } else { records::summary(&r.meta) },
-            state: match r.meta.state {
-                State::Done => RowState::Done,
-                State::Recording => RowState::Recording,
-                State::Processing => RowState::Processing,
-                State::Failed => RowState::Failed,
-                State::Stopped => RowState::Stopped,
-            },
-            retry: r.can_retry(),
+        .map(|r| {
+            let running = now.running.as_ref().filter(|(d, _)| *d == r.dir);
+            Row {
+                key: key(r),
+                when: records::when(&key(r), today),
+                title: name(r),
+                meta: if r.unfinished() { String::new() } else { records::summary(&r.meta) },
+                state: match r.meta.state {
+                    _ if running.is_some() => RowState::Processing,
+                    _ if now.waiting.contains(&r.dir) => RowState::Waiting,
+                    State::Done => RowState::Done,
+                    State::Recording => RowState::Recording,
+                    State::Processing => RowState::Processing,
+                    State::Failed => RowState::Failed,
+                    State::Stopped => RowState::Stopped,
+                },
+                retry: r.can_retry() && running.is_none() && !now.waiting.contains(&r.dir),
+                percent: running.map(|(_, s)| s.percent),
+            }
         })
         .collect()
+}
+
+/// The card of the record in its pass; None when no pass runs.
+pub fn card(list: &[Record], now: &PassesNow) -> Option<PassCard> {
+    let (dir, shown) = now.running.as_ref()?;
+    let r = list.iter().find(|r| r.dir == *dir)?;
+    Some(PassCard { key: key(r), title: name(r), percent: shown.percent, left: left(shown.left_s), waiting: now.waiting.len() })
+}
+
+/// The time left of a pass as the card says it; "" while it is not known.
+pub fn left(seconds: Option<u64>) -> String {
+    match seconds {
+        None => String::new(),
+        Some(s) if s < 60 => tr("ще менше хвилини").to_string(),
+        Some(s) => {
+            let m = s.div_ceil(60);
+            match (m / 60, m % 60) {
+                (0, m) => trf("ще ≈ {} хв", &[&m]),
+                (h, 0) => trf("ще ≈ {} год", &[&h]),
+                (h, m) => trf("ще ≈ {} год {} хв", &[&h, &m]),
+            }
+        }
+    }
 }
 
 pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
@@ -152,12 +188,38 @@ mod tests {
         let d = root("rows");
         let done = record(&d, State::Done, Some("Teams"));
         let live = record(&d, State::Recording, None);
-        let rows = rows(&[done.clone(), live.clone()], records::today());
+        let rows = rows(&[done.clone(), live.clone()], records::today(), &PassesNow::default());
         assert_eq!((rows[0].title.as_str(), rows[0].state, rows[0].key.clone()), ("Teams", RowState::Done, key(&done)));
         assert_eq!(rows[0].meta, "32 хв · 3 учасники");
         assert_eq!((rows[1].title.as_str(), rows[1].state, rows[1].meta.as_str()), ("Розмова", RowState::Recording, ""));
         assert!(rows[1].when.starts_with("Сьогодні, "), "{}", rows[1].when);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_record_in_its_pass_shows_how_far_and_those_after_it_wait() {
+        let d = root("passes");
+        let running = record(&d, State::Processing, Some("Zoom"));
+        let waiting = record(&d, State::Stopped, None);
+        let done = record(&d, State::Done, Some("Teams"));
+        let list = [running.clone(), waiting.clone(), done];
+        let now = PassesNow { running: Some((running.dir.clone(), records::Shown { percent: 42, left_s: Some(400) })), waiting: vec![waiting.dir.clone()] };
+        let rows = rows(&list, records::today(), &now);
+        assert_eq!(rows.iter().map(|r| (r.state, r.percent)).collect::<Vec<_>>(), [(RowState::Processing, Some(42)), (RowState::Waiting, None), (RowState::Done, None)]);
+        assert!(!rows[1].retry, "a waiting record is not offered to process again");
+        assert_eq!(card(&list, &now), Some(PassCard { key: key(&running), title: "Zoom".into(), percent: 42, left: "ще ≈ 7 хв".into(), waiting: 1 }));
+        assert_eq!(card(&list, &PassesNow::default()), None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn time_left_in_whole_minutes_up() {
+        assert_eq!(left(None), "");
+        assert_eq!(left(Some(59)), "ще менше хвилини");
+        assert_eq!(left(Some(60)), "ще ≈ 1 хв");
+        assert_eq!(left(Some(61)), "ще ≈ 2 хв");
+        assert_eq!(left(Some(3600)), "ще ≈ 1 год");
+        assert_eq!(left(Some(5000)), "ще ≈ 1 год 24 хв");
     }
 
     #[test]
@@ -191,7 +253,7 @@ mod tests {
         fell_back.update_meta(|m| m.fallback = Some("parakeet-uk".into())).unwrap();
         let p = page(&fell_back, records::today());
         assert!(p.note.contains("Parakeet UK") && p.note.contains("вбудована"), "{}", p.note);
-        let row = &rows(&[stopped], records::today())[0];
+        let row = &rows(&[stopped], records::today(), &PassesNow::default())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
         let _ = std::fs::remove_dir_all(&d);
     }

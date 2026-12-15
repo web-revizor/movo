@@ -57,6 +57,8 @@ enum Event {
     PillMoved(f32, f32),
     /// a recording runs: the pill shows it anew
     RecordTick,
+    /// a record's pass began, ended or got further
+    RecordProgress,
     /// the settings window asks about a record, by its folder name
     RecordOpen(String),
     RecordCopy(String),
@@ -422,7 +424,7 @@ fn control(
         s.mic_only_recording,
     );
 
-    let (pass_tx, tick_tx) = (Mutex::new(tx.clone()), Mutex::new(tx.clone()));
+    let (pass_tx, tick_tx, moved_tx) = (Mutex::new(tx.clone()), Mutex::new(tx.clone()), Mutex::new(tx.clone()));
     let records = Records::start(
         &s,
         &model,
@@ -435,6 +437,11 @@ fn control(
         Arc::new(move || {
             if let Ok(t) = tick_tx.lock() {
                 let _ = t.send(Event::RecordTick);
+            }
+        }),
+        Arc::new(move || {
+            if let Ok(t) = moved_tx.lock() {
+                let _ = t.send(Event::RecordProgress);
             }
         }),
     )?;
@@ -603,10 +610,20 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     refresh_records(c);
 }
 
-/// The records list (and the open record's page) in the settings window, as they are now.
-fn refresh_records(c: &Controller<Live>) {
+/// The passes as the records list shows them.
+fn passes_now(c: &Controller<Live>) -> records_ui::PassesNow {
+    let (running, waiting) = c.parts.records.passes_now();
+    records_ui::PassesNow { running, waiting }
+}
+
+/// The records list (and the open record's page) in the settings window, as they are now, with the card of the
+/// pass; returns the card shown.
+fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     let list = records::list(c.parts.records.root());
-    let rows = records_ui::rows(&list, records::today());
+    let now = passes_now(c);
+    let rows = records_ui::rows(&list, records::today(), &now);
+    let card = records_ui::card(&list, &now);
+    let shown = card.clone();
     let phase = match c.parts.records.phase() {
         Phase::Idle => RecordPhase::Idle,
         Phase::Recording => RecordPhase::Recording,
@@ -616,11 +633,13 @@ fn refresh_records(c: &Controller<Live>) {
     models_ui::refresh();
     pill::on_ui(move || {
         settings_window::records(&rows, phase);
+        settings_window::pass_card(shown);
         if let Some(key) = settings_window::shown_record() {
             // a deleted record's page goes back to the list
             settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today())));
         }
     });
+    card
 }
 
 /// The settings window asked about a record.
@@ -834,6 +853,8 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     let mut page_at = Instant::now();
     // the record the last «Запис готовий» was about
     let mut done: Option<String> = None;
+    // the card of the pass as last shown: a pass that only got further changes just its numbers
+    let mut pass_card: Option<settings_window::PassCard> = None;
     let mut offers = Offers::default();
     for ev in rx {
         if c.parts.records.phase() != Phase::Recording {
@@ -890,6 +911,18 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if page_at.elapsed() >= records::DRAFT_EVERY {
                     page_at = Instant::now();
                     refresh_records(c);
+                }
+            }
+            Event::RecordProgress => {
+                let now = passes_now(c);
+                match (&now.running, &mut pass_card) {
+                    (Some((dir, shown)), Some(card)) if dir.file_name().is_some_and(|n| n.to_string_lossy() == card.key) => {
+                        (card.percent, card.left, card.waiting) = (shown.percent, records_ui::left(shown.left_s), now.waiting.len());
+                        let card = card.clone();
+                        pill::on_ui(move || settings_window::pass_card(Some(card)));
+                    }
+                    // a pass began or ended: rows change their state
+                    _ => pass_card = refresh_records(c),
                 }
             }
             ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..)) => {

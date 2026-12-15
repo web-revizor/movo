@@ -132,15 +132,37 @@ impl Diarizer {
 
     /// `audio_16k`: mono 16 kHz. Empty audio or no speech gives no turns.
     pub fn turns(&self, audio_16k: &[f32]) -> Result<Vec<Turn>, String> {
+        self.turns_with(audio_16k, &|_| {})
+    }
+
+    /// As `turns`, telling `done` (0..=1) how far it is. The model reports only while it fingerprints its segments:
+    /// finding them before and grouping them after are silent, so those parts are given fixed shares.
+    pub fn turns_with(&self, audio_16k: &[f32], done: &dyn Fn(f64)) -> Result<Vec<Turn>, String> {
+        const FOUND: f64 = 0.3; // segments found
+        const GROUPED: f64 = 0.85; // the model's own pass over
         if audio_16k.is_empty() {
             return Ok(vec![]);
         }
-        let r = self.d.process(audio_16k).ok_or("speaker labelling failed")?;
-        let pieces: Vec<voices::Piece> = r
-            .sort_by_start_time()
+        let r = self
+            .d
+            .process_with_callback(audio_16k, |n, total| {
+                // a panic here would end the whole program: the model calls back from C
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    done(FOUND + (GROUPED - FOUND) * f64::from(n) / f64::from(total.max(1)));
+                }));
+            })
+            .ok_or("speaker labelling failed")?;
+        done(GROUPED);
+        let segments: Vec<_> = r.sort_by_start_time().into_iter().filter(|s| s.end > s.start).collect();
+        let count = segments.len().max(1) as f64;
+        let pieces: Vec<voices::Piece> = segments
             .into_iter()
-            .filter(|s| s.end > s.start)
-            .map(|s| voices::Piece { start: s.start, end: s.end, voice: self.fingerprint(audio_16k, s.start, s.end) })
+            .enumerate()
+            .map(|(i, s)| {
+                let p = voices::Piece { start: s.start, end: s.end, voice: self.fingerprint(audio_16k, s.start, s.end) };
+                done(GROUPED + (1.0 - GROUPED) * (i + 1) as f64 / count);
+                p
+            })
             .collect();
         let of = voices::join(&pieces, self.speakers);
         let mut ids: Vec<usize> = vec![];

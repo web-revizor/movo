@@ -92,6 +92,8 @@ pub enum RowState {
     Processing,
     Failed,
     Stopped,
+    /// queued behind the record in its pass
+    Waiting,
 }
 
 /// A record in the list; `key`: its folder name; `retry`: its audio is there to process again.
@@ -103,6 +105,19 @@ pub struct Row {
     pub meta: String,
     pub state: RowState,
     pub retry: bool,
+    /// how far its pass is, while it runs
+    pub percent: Option<u8>,
+}
+
+/// The record in its pass, as the card under the sections shows it: its title, how far it is, the time left ("" not
+/// known yet) and how many records wait after it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PassCard {
+    pub key: String,
+    pub title: String,
+    pub percent: u8,
+    pub left: String,
+    pub waiting: usize,
 }
 
 /// One line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
@@ -616,8 +631,10 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
                     RowState::Processing => 2,
                     RowState::Failed => 3,
                     RowState::Stopped => 4,
+                    RowState::Waiting => 5,
                 },
                 retry: r.retry,
+                percent: r.percent.map_or(-1, i32::from),
             })
             .collect();
         o.ui.set_records(ModelRc::new(VecModel::from(model)));
@@ -626,6 +643,28 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
             RecordPhase::Recording => 1,
             RecordPhase::Processing => 2,
         });
+    });
+}
+
+/// The card of the record in its pass (None: no pass runs); its row in the list shows the same percent.
+pub fn pass_card(card: Option<PassCard>) {
+    with(|o| {
+        let c = card.unwrap_or_default();
+        o.ui.set_pass_key(c.key.as_str().into());
+        o.ui.set_pass_title(c.title.as_str().into());
+        o.ui.set_pass_percent(i32::from(c.percent));
+        o.ui.set_pass_left(c.left.as_str().into());
+        o.ui.set_pass_waiting(c.waiting as i32);
+        let rows = o.ui.get_records();
+        for i in 0..rows.row_count() {
+            if let Some(mut r) = rows.row_data(i)
+                && r.key == c.key.as_str()
+                && r.percent != i32::from(c.percent)
+            {
+                r.percent = i32::from(c.percent);
+                rows.set_row_data(i, r);
+            }
+        }
     });
 }
 

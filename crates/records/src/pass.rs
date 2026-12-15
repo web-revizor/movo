@@ -3,6 +3,7 @@
 
 use crate::folder::{Record, State, write_atomic};
 use crate::markdown::{Line, Who, to_markdown};
+use crate::progress::{Progress, Step};
 use crate::wav::{read, repair_header};
 use std::sync::atomic::{AtomicBool, Ordering};
 use texts::tr;
@@ -15,6 +16,11 @@ pub trait Recognize {
 /// Who speaks when in the other side's stream.
 pub trait Speakers {
     fn turns(&self, audio: &[f32]) -> Result<Vec<diarize::Turn>, String>;
+    /// As `turns`, telling `done` (0..=1) how far it is where it can.
+    fn turns_with(&self, audio: &[f32], done: &dyn Fn(f64)) -> Result<Vec<diarize::Turn>, String> {
+        let _ = done;
+        self.turns(audio)
+    }
 }
 
 pub struct PassOptions {
@@ -25,6 +31,8 @@ pub struct PassOptions {
     pub title: String,
     /// set from elsewhere: the pass stops at its next step and the record becomes Stopped, its audio kept
     pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// told how far the pass is
+    pub progress: Option<std::sync::Arc<Progress>>,
 }
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
@@ -39,12 +47,31 @@ pub(crate) fn lines_by(
     s: Option<&dyn Speakers>,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
 ) -> Result<Vec<Line>, String> {
+    lines_told(me, them, r, s, runs, &|_, _| {})
+}
+
+/// As `lines_by`, telling `tell` how far each step is: recognition by the seconds of audio recognised.
+fn lines_told(
+    me: &[f32],
+    them: &[f32],
+    r: &dyn Recognize,
+    s: Option<&dyn Speakers>,
+    runs: fn(&[f32]) -> Vec<(usize, usize)>,
+    tell: &dyn Fn(Step, f64),
+) -> Result<Vec<Line>, String> {
     const MAX_PIECE_S: f32 = 20.0; // tinyasr's file mode loses words past this
     const ECHO_SHARE: f64 = 0.6;
-    let text = |x: &[f32], range: (usize, usize)| -> String {
+    // samples recognised so far of the step's whole
+    let heard = std::cell::Cell::new(0usize);
+    let text = |x: &[f32], range: (usize, usize), step: Step, whole: usize| -> String {
         engine::vad::cut(x, range, MAX_PIECE_S)
             .into_iter()
-            .map(|(a, b)| r.text(&x[a..b]).unwrap_or_else(|| tr("[не розпізнано]").to_string()))
+            .map(|(a, b)| {
+                let t = r.text(&x[a..b]).unwrap_or_else(|| tr("[не розпізнано]").to_string());
+                heard.set(heard.get() + (b - a));
+                tell(step, heard.get() as f64 / whole.max(1) as f64);
+                t
+            })
             .filter(|t| !t.trim().is_empty())
             .collect::<Vec<_>>()
             .join(" ")
@@ -53,7 +80,7 @@ pub(crate) fn lines_by(
     // the other side: (start, end, who, text)
     let units: Vec<(usize, usize, Who)> = match s {
         Some(s) => {
-            let turns = s.turns(them)?;
+            let turns = s.turns_with(them, &|d| tell(Step::Voices, d))?;
             let mut order: Vec<u32> = vec![];
             for t in &turns {
                 if !order.contains(&t.speaker) {
@@ -72,14 +99,23 @@ pub(crate) fn lines_by(
         }
         None => runs(them).into_iter().map(|(a, b)| (a, b, Who::Them)).collect(),
     };
-    let theirs: Vec<(usize, usize, Who, String)> =
-        units.into_iter().map(|(a, b, w)| (a, b, w, text(them, (a, b)))).filter(|u| !u.3.is_empty()).collect();
+    let whole: usize = units.iter().map(|u| u.1 - u.0).sum();
+    tell(Step::Them, 0.0);
+    let theirs: Vec<(usize, usize, Who, String)> = units
+        .into_iter()
+        .map(|(a, b, w)| (a, b, w, text(them, (a, b), Step::Them, whole)))
+        .filter(|u| !u.3.is_empty())
+        .collect();
 
     // «Я»: each speech run is split where the other side starts or stops speaking, so an echo of their words that
     // runs straight into the user's own reply is judged apart from it
     const MIN_PART: usize = 16000 * 3 / 10;
     let mut out: Vec<Line> = vec![];
-    for (a, b) in runs(me) {
+    let mine = runs(me);
+    let whole: usize = mine.iter().map(|&(a, b)| b - a).sum();
+    heard.set(0);
+    tell(Step::Me, 0.0);
+    for (a, b) in mine {
         let mut edges: Vec<usize> = theirs
             .iter()
             .flat_map(|u| [u.0, u.1])
@@ -91,7 +127,7 @@ pub(crate) fn lines_by(
         let mut kept: Option<(usize, Vec<String>)> = None;
         for part in bounds.windows(2) {
             let (pa, pb) = (part[0], part[1]);
-            let t = text(me, (pa, pb));
+            let t = text(me, (pa, pb), Step::Me, whole);
             if t.is_empty() {
                 continue;
             }
@@ -181,7 +217,12 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         louder(&mut them);
     }
     let halt = Halting { r, stop: &o.stop };
-    let mut lines = lines(&me, &them, &halt, if o.speakers { s } else { None })?;
+    let tell = |step: Step, done: f64| {
+        if let Some(p) = &o.progress {
+            p.set(step, done);
+        }
+    };
+    let mut lines = lines_told(&me, &them, &halt, if o.speakers { s } else { None }, engine::vad::speech_runs, &tell)?;
     if o.speakers && s.is_some() && rec.meta.file.is_some() {
         // an imported file has no «Я» and no «Вони»: one voice in it is a speaker like any other
         for l in &mut lines {
@@ -371,6 +412,91 @@ mod tests {
         assert!((l[1].start - 12.0).abs() < 0.01, "{}", l[1].start);
     }
 
+    /// What `lines_told` reported, in order.
+    fn reported(me: &[f32], them: &[f32], s: Option<&dyn Speakers>) -> Vec<(Step, f64)> {
+        let got = std::cell::RefCell::new(vec![]);
+        lines_told(me, them, &Fake, s, nonzero, &|step, d| got.borrow_mut().push((step, d))).unwrap();
+        got.into_inner()
+    }
+
+    struct Telling(Vec<Turn>);
+    impl Speakers for Telling {
+        fn turns(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+            Ok(self.0.clone())
+        }
+        fn turns_with(&self, a: &[f32], done: &dyn Fn(f64)) -> Result<Vec<Turn>, String> {
+            for d in [0.3, 0.6, 1.0] {
+                done(d);
+            }
+            self.turns(a)
+        }
+    }
+
+    #[test]
+    fn progress_goes_through_the_steps_in_order_and_never_back() {
+        let them = audio(60.0, &[(1.0, 25.0, 2), (30.0, 32.0, 2)]);
+        let me = audio(60.0, &[(40.0, 45.0, 3), (50.0, 51.0, 1)]);
+        let got = reported(&me, &them, Some(&Telling(vec![turn(1.0, 25.0, 0), turn(30.0, 32.0, 1)])));
+        let order: Vec<Step> = got.iter().map(|g| g.0).fold(vec![], |mut v, s| {
+            if v.last() != Some(&s) {
+                v.push(s);
+            }
+            v
+        });
+        assert_eq!(order, [Step::Voices, Step::Them, Step::Me], "{got:?}");
+        for w in got.windows(2) {
+            if w[0].0 == w[1].0 {
+                assert!(w[1].1 >= w[0].1, "went back: {got:?}");
+            }
+        }
+        for step in [Step::Voices, Step::Them, Step::Me] {
+            let last = got.iter().rev().find(|g| g.0 == step).unwrap().1;
+            assert!((last - 1.0).abs() < 1e-9, "{step:?} ends whole: {got:?}");
+        }
+        // recognition is counted by seconds: the 24 s turn is cut in two, each piece moves the share by its length
+        let them_steps: Vec<f64> = got.iter().filter(|g| g.0 == Step::Them && g.1 > 0.0).map(|g| g.1).collect();
+        assert_eq!(them_steps.len(), 3, "{got:?}");
+        assert!(them_steps[0] > 0.3 && them_steps[0] < 0.6, "{them_steps:?}");
+    }
+
+    #[test]
+    fn nothing_to_recognise_reports_each_step_once() {
+        let got = reported(&[], &[], None);
+        assert_eq!(got, [(Step::Them, 0.0), (Step::Me, 0.0)]);
+    }
+
+    fn told(o: &mut PassOptions) -> std::sync::Arc<std::sync::Mutex<Vec<crate::Shown>>> {
+        let seen: std::sync::Arc<std::sync::Mutex<Vec<crate::Shown>>> = Default::default();
+        let s = seen.clone();
+        o.progress = Some(std::sync::Arc::new(crate::Progress::new(&crate::plan(None, 1.0, 1.0, true), move |p| s.lock().unwrap().push(p))));
+        seen
+    }
+
+    #[test]
+    fn a_pass_with_progress_ends_done_stopped_or_failed_as_without() {
+        let root = temp_root("progress");
+        let mut rec = record_with_audio(&root);
+        let mut o = opts(false);
+        let seen = told(&mut o);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &o).unwrap();
+        assert_eq!(crate::folder::list(&root)[0].meta.state, State::Done);
+        assert!(seen.lock().unwrap().iter().all(|s| s.percent < 100), "100 is never shown");
+
+        let mut rec = record_with_audio(&root);
+        let mut o = opts(false);
+        told(&mut o);
+        o.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &o).unwrap();
+        assert_eq!(crate::folder::open(&rec.dir, std::time::SystemTime::now()).unwrap().meta.state, State::Stopped);
+
+        let mut rec = record_with_audio(&root);
+        let mut o = opts(false);
+        told(&mut o);
+        assert!(run(&mut rec, &Fake, Some(&Broken), &o).is_err());
+        assert_eq!(crate::folder::open(&rec.dir, std::time::SystemTime::now()).unwrap().meta.state, State::Failed);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     fn temp_root(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("movo-pass-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -388,7 +514,7 @@ mod tests {
     }
 
     fn opts(keep_audio: bool) -> PassOptions {
-        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into(), stop: Default::default() }
+        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into(), stop: Default::default(), progress: None }
     }
 
     #[test]

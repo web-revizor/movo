@@ -5,8 +5,8 @@ import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
-// a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped; `retry`: its audio is
-// there to process again
+// a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
+// processing; `retry`: its audio is there to process again; `percent`: how far its processing is (-1 not known)
 export struct RecordRow {
     key: string,
     when: string,
@@ -14,6 +14,7 @@ export struct RecordRow {
     meta: string,
     state: int,
     retry: bool,
+    percent: int,
 }
 
 // one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
@@ -102,10 +103,11 @@ component RecordItem inherits Rectangle {
                     width: tag.preferred-width + 12px;
                     border-radius: 9px;
                     background: root.item.state == 1 ? #d1495b : root.item.state >= 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
+                    animate width { duration: 150ms; }
                     tag := Text {
                         // the line box keeps room below for descenders: 1px up centres the letters themselves
                         y: (parent.height - self.height) / 2 - 1px;
-                        text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : @tr("Не вдався");
+                        text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 && root.item.percent >= 0 ? @tr("{}%", root.item.percent) : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : root.item.state == 5 ? @tr("Чекає") : @tr("Не вдався");
                         font-size: 11px;
                         color: root.item.state == 1 ? white : Palette.foreground;
                     }
@@ -331,6 +333,72 @@ component Icon inherits Path {
     stroke: Palette.foreground;
     stroke-width: 1.6px;
     fill: transparent;
+}
+
+// the record being processed, under the sections: its title, how far it is and the time left; a click opens it
+component PassCard inherits Rectangle {
+    in property <string> title;
+    in property <int> percent;
+    in property <string> left;
+    in property <int> waiting;
+    callback clicked();
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Palette.border;
+    background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : Palette.control-background;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+        Text {
+            text: @tr("Обробляється");
+            font-size: 11px;
+            color: Palette.foreground.with-alpha(0.65);
+        }
+        Text {
+            text: root.title;
+            font-weight: 600;
+            color: Palette.foreground;
+            overflow: elide;
+        }
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Palette.foreground.with-alpha(0.12);
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.percent, 0, 100) / 100;
+                border-radius: 2px;
+                background: Palette.accent-background;
+                animate width { duration: 250ms; easing: ease-out; }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text {
+                text: @tr("{}%", root.percent);
+                font-size: 12px;
+                color: Palette.foreground;
+            }
+            Text {
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                text: root.left;
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.65);
+                overflow: elide;
+            }
+        }
+        if root.waiting > 0: Text {
+            text: @tr("У черзі: {}", root.waiting);
+            font-size: 11px;
+            color: Palette.foreground.with-alpha(0.65);
+        }
+    }
 }
 
 component NavItem inherits Rectangle {
@@ -612,6 +680,18 @@ export component SettingsWindow inherits Window {
     // Записи: the list, the recording now (0 none, 1 recording, 2 processing), the record page open
     in property <[RecordRow]> records;
     in property <int> record-phase;
+    // the record being processed now ("" none): its title, how far it is, the time left ("" not known yet), how many
+    // wait after it
+    in property <string> pass-key;
+    in property <string> pass-title;
+    in property <int> pass-percent;
+    in property <string> pass-left;
+    in property <int> pass-waiting;
+    public function pass-open() {
+        root.page = 0;
+        root.records-settings = false;
+        root.record-show(root.pass-key);
+    }
     in-out property <bool> record-open;
     // the recording settings page instead of the list
     in-out property <bool> records-settings;
@@ -842,7 +922,6 @@ export component SettingsWindow inherits Window {
                 padding: 8px;
                 padding-top: 12px;
                 spacing: 2px;
-                alignment: start;
                 NavItem {
                     text: @tr("Записи");
                     icon: "M 4 5 h 16 v 10 h -11 l -5 4 z";
@@ -896,6 +975,25 @@ export component SettingsWindow inherits Window {
                     icon: "M 12 3 a 9 9 0 1 0 0.01 0 z M 12 11 v 6 M 12 7.5 v 0.01";
                     selected: root.page == 6;
                     clicked => { root.page = 6; }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+                // shown from every section while a record is processed; it unfolds and folds
+                Rectangle {
+                    height: root.pass-key != "" ? pass.preferred-height : 0;
+                    opacity: root.pass-key != "" ? 1 : 0;
+                    clip: true;
+                    animate height, opacity { duration: 200ms; easing: ease-out; }
+                    pass := PassCard {
+                        y: 0;
+                        height: self.preferred-height;
+                        title: root.pass-title;
+                        percent: root.pass-percent;
+                        left: root.pass-left;
+                        waiting: root.pass-waiting;
+                        clicked => { root.pass-open(); }
+                    }
                 }
             }
 

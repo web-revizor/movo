@@ -110,6 +110,9 @@ impl records::Speakers for Voices {
     fn turns(&self, audio: &[f32]) -> Result<Vec<diarize::Turn>, String> {
         self.0.turns(audio)
     }
+    fn turns_with(&self, audio: &[f32], done: &dyn Fn(f64)) -> Result<Vec<diarize::Turn>, String> {
+        self.0.turns_with(audio, done)
+    }
 }
 
 /// Seconds of 16 kHz 16-bit audio in a WAV, from its size.
@@ -136,14 +139,19 @@ pub fn import_error(file: &Path, e: &audio::decode::DecodeError) -> String {
 
 /// An imported record whose audio is not in its folder: the file decoded into `them.wav` (everyone in it is the other
 /// side). False: stopped meanwhile (the record is Stopped, nothing left behind).
-fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool) -> Result<bool, String> {
+fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool, progress: &records::Progress, file_s: f64) -> Result<bool, String> {
     if rec.meta.file.is_none() || rec.has_audio() {
         return Ok(true);
     }
     let src = rec.source_file().ok_or_else(|| texts::tr("Файлу, з якого імпортовано запис, уже немає").to_string())?;
     let out = rec.dir.join("them.wav");
     let mut w = records::WavWriter::create(&out)?;
-    let r = audio::decode::decode(&src, stop, |x| w.write(x));
+    let mut decoded = 0usize;
+    let r = audio::decode::decode(&src, stop, |x| {
+        decoded += x.len();
+        progress.set(records::Step::Decode, decoded as f64 / 16000.0 / file_s.max(1.0));
+        w.write(x)
+    });
     let written = w.finish();
     match (r, written) {
         (Ok(audio::decode::Decoded::Done(_)), Ok(())) => Ok(true),
@@ -164,19 +172,38 @@ fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool
 /// The diarizer for a pass: none without the speaker models, with speakers off (unless the user gave a number for this
 /// record) or with one voice asked for; `voices` > 1 splits into exactly that many.
 fn diarizer(s: &Settings, p: &Paths, voices: u32) -> Result<Option<Voices>, String> {
-    let models = p.seg.is_file() && p.emb.is_file();
-    if !models || voices == 1 || (voices == 0 && !s.records_speakers) {
+    if !splits(s, p, voices) {
         return Ok(None);
     }
     let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices, min_on: diarize::Config::MIN_ON, min_off: diarize::Config::MIN_OFF };
     diarize::Diarizer::new(&c).map(|d| Some(Voices(d)))
 }
 
+/// Whether a pass splits the other side by voice.
+fn splits(s: &Settings, p: &Paths, voices: u32) -> bool {
+    let models = p.seg.is_file() && p.emb.is_file();
+    models && voices != 1 && (voices != 0 || s.records_speakers)
+}
+
+/// How long an imported file plays: as the file says, or guessed from its size at a common bit rate.
+fn file_seconds(f: &Path) -> f64 {
+    audio::decode::length(f).unwrap_or_else(|| std::fs::metadata(f).map_or(0.0, |m| m.len() as f64 / 16000.0))
+}
+
 /// The clean pass of a stopped (or interrupted) record with the settings' language, beam, threads, speakers and
 /// keep-audio choice; an imported record's file is decoded first. `stop` set ends it early (the record becomes
 /// Stopped).
-pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sync::atomic::AtomicBool>) -> Result<(), String> {
-    match decode_import(rec, &stop) {
+pub fn run(
+    rec: &mut records::Record,
+    s: &Settings,
+    p: &Paths,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    tell: impl Fn(records::Shown) + Send + Sync + 'static,
+) -> Result<(), String> {
+    let file_s = if rec.meta.file.is_some() && !rec.has_audio() { rec.source_file().map(|f| file_seconds(&f)) } else { None };
+    let plan = records::plan(file_s, seconds(&rec.dir.join("me.wav")), seconds(&rec.dir.join("them.wav")), splits(s, p, rec.meta.voices));
+    let progress = Arc::new(records::Progress::new(&plan, tell));
+    match decode_import(rec, &stop, &progress, file_s.unwrap_or_default()) {
         Ok(true) => {}
         Ok(false) => return Ok(()),
         Err(e) => {
@@ -197,6 +224,7 @@ pub fn run(rec: &mut records::Record, s: &Settings, p: &Paths, stop: Arc<std::sy
         keep_audio: rec.meta.keep_audio || (s.records_keep_audio && rec.meta.file.is_none()),
         gain: s.auto_gain,
         stop,
+        progress: Some(progress),
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
     };
     let speakers = voices.as_ref().map(|v| v as &dyn records::Speakers);
