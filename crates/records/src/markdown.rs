@@ -52,7 +52,12 @@ pub(crate) fn month(m: u32) -> &'static str {
 
 /// «Telegram · 6 грудня 2026, 14:05 · 32 хв»; the date and time come from the folder name (local start time).
 pub fn title(app: Option<&str>, folder: &str, duration_s: f64) -> String {
-    let mut parts = vec![app.map_or_else(|| tr("Розмова").to_string(), str::to_string)];
+    heading(vec![app.map_or_else(|| tr("Розмова").to_string(), str::to_string)], folder, duration_s)
+}
+
+/// `names` («Планування · Telegram») with the start and the length, as `title` has them.
+pub fn heading(names: Vec<String>, folder: &str, duration_s: f64) -> String {
+    let mut parts = names;
     let num = |r: std::ops::Range<usize>| folder.get(r).and_then(|v| v.parse::<u32>().ok());
     if let (Some(y), Some(m @ 1..=12), Some(d), Some(h), Some(min)) = (num(0..4), num(5..7), num(8..10), num(11..13), num(14..16)) {
         parts.push(format!("{d} {} {y}, {h:02}:{min:02}", month(m)));

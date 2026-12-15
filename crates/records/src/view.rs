@@ -110,8 +110,7 @@ pub fn text(rec: &Record) -> (String, Vec<Line>, bool) {
         let (title, lines) = parse_markdown(&md);
         return (title, lines, false);
     }
-    let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
-    let title = crate::markdown::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s);
+    let title = heading(&rec.meta, &folder(rec), rec.meta.duration_s);
     let draft = std::fs::read_to_string(rec.dir.join("draft.md")).map(|d| parse_draft(&d)).unwrap_or_default();
     (title, draft, true)
 }
@@ -187,9 +186,40 @@ pub fn rename(rec: &mut Record, key: &str, name: &str) -> Result<(), String> {
     })
 }
 
+/// The record's name: the one the user gave it, else its program («Розмова» when not known).
+pub fn name(meta: &Meta) -> String {
+    meta.title.clone().or_else(|| meta.app.clone()).unwrap_or_else(|| tr("Розмова").to_string())
+}
+
+/// The heading of a record's text: «Telegram · 6 грудня 2026, 14:05 · 32 хв», led by the name the user gave it.
+pub fn heading(meta: &Meta, folder: &str, duration_s: f64) -> String {
+    match &meta.title {
+        Some(t) => crate::markdown::heading(std::iter::once(t.clone()).chain(meta.app.clone()).collect(), folder, duration_s),
+        None => crate::markdown::title(meta.app.as_deref(), folder, duration_s),
+    }
+}
+
+fn folder(rec: &Record) -> String {
+    rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The longest name a record takes; a longer one is cut (it also names saved files).
+pub const MAX_TITLE: usize = 120;
+
+/// Gives the record its own name (blank: back to its program's) and saves it. Line breaks become spaces.
+pub fn retitle(rec: &mut Record, title: &str) -> Result<(), String> {
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE).collect();
+    let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
+    rec.update_meta(|m| m.title = title)
+}
+
 /// The record's text with its speakers' names, as Markdown or plain text (Копіювати, Зберегти як…).
 pub fn render(rec: &Record, plain: bool) -> String {
-    let (title, lines, _) = text(rec);
+    let (mut title, lines, _) = text(rec);
+    // named after its text was written: the heading follows the name
+    if rec.meta.title.is_some() {
+        title = heading(&rec.meta, &folder(rec), rec.meta.duration_s);
+    }
     let name = |w: Who| speaker_name(&rec.meta, w);
     if plain { crate::markdown::text_with(&title, &lines, &name) } else { crate::markdown::markdown_with(&title, &lines, &name) }
 }
@@ -271,6 +301,7 @@ mod tests {
             file: None,
             voices: 0,
             fallback: None,
+            title: None,
         }
     }
 

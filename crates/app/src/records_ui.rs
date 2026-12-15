@@ -14,7 +14,16 @@ pub fn key(r: &Record) -> String {
 }
 
 fn name(r: &Record) -> String {
-    r.meta.app.clone().unwrap_or_else(|| tr("Розмова").to_string())
+    records::name(&r.meta)
+}
+
+/// The program before the start time when the user named the record (its name no longer says it).
+fn when(r: &Record, today: (i32, u32, u32)) -> String {
+    let when = records::when(&key(r), today);
+    match (&r.meta.title, &r.meta.app) {
+        (Some(_), Some(app)) => format!("{app} · {when}"),
+        _ => when,
+    }
 }
 
 /// The passes now: the record in its pass and how far it is, and the records waiting for theirs.
@@ -30,7 +39,7 @@ pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row
             let running = now.running.as_ref().filter(|(d, _)| *d == r.dir);
             Row {
                 key: key(r),
-                when: records::when(&key(r), today),
+                when: when(r, today),
                 title: name(r),
                 meta: if r.unfinished() { String::new() } else { records::summary(&r.meta) },
                 state: match r.meta.state {
@@ -75,7 +84,7 @@ pub fn left(seconds: Option<u64>) -> String {
 pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
     let (_, lines, _) = records::text(r);
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
-    let when = records::when(&key(r), today);
+    let when = when(r, today);
     RecordView {
         key: key(r),
         title: name(r),
@@ -137,9 +146,15 @@ pub fn find(root: &Path, key: &str) -> Option<Record> {
     records::list(root).into_iter().find(|r| self::key(r) == key)
 }
 
-/// The file name the save dialog offers: the program and the start time, with `ext`.
+/// The file name the save dialog offers: the record's name and the start time, with `ext`; what Windows does not
+/// take in a file name is left out.
 pub fn file_name(r: &Record, ext: &str) -> String {
-    format!("{} {}.{ext}", name(r), key(r))
+    let name: String = name(r).chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    // a name of dots only would leave a file named by its extension alone
+    let name = name.trim_matches('.').trim();
+    let name = if name.is_empty() { tr("Розмова") } else { name };
+    format!("{name} {}.{ext}", key(r))
 }
 
 /// What a record can be saved as: (extension, its name in menus), in the order of `RECORD_FORMATS`.
@@ -304,6 +319,42 @@ mod tests {
         assert_eq!(find(&d, "nope"), None);
         let n = file_name(&r, "txt");
         assert!(n.starts_with("Zoom ") && n.ends_with(".txt") && !n.contains(':'), "{n}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_named_record_shows_its_name_everywhere_and_its_program_under_it() {
+        let d = root("named");
+        let mut r = record(&d, State::Done, Some("Zoom"));
+        let given = "План «Q1»: \"бюджет\" / п'ятниця ’ʼ C:\\temp\\x?";
+        records::retitle(&mut r, given).unwrap();
+        let list = records::list(&d);
+        let row = &rows(&list, (2026, 12, 6), &PassesNow::default())[0];
+        assert_eq!(row.title, given);
+        assert!(row.when.starts_with("Zoom · "), "{}", row.when);
+        let p = page(&list[0], (2026, 12, 6));
+        assert_eq!(p.title, given);
+        assert!(p.meta.starts_with("Zoom · ") && p.meta.ends_with("32 хв"), "{}", p.meta);
+        let now = PassesNow { running: Some((r.dir.clone(), records::Shown::default())), waiting: vec![] };
+        assert_eq!(card(&list, &now).unwrap().title, given);
+        // what Windows does not take in a file name is gone; the rest stays as typed
+        let n = file_name(&list[0], "md");
+        assert_eq!(n, format!("План «Q1» бюджет п'ятниця ’ʼ C temp x {}.md", key(&r)));
+        // blank: the program's name again
+        records::retitle(&mut r, "  \n ").unwrap();
+        let list = records::list(&d);
+        assert_eq!(list[0].meta.title, None);
+        assert_eq!(rows(&list, (2026, 12, 6), &PassesNow::default())[0].title, "Zoom");
+        assert!(!page(&list[0], (2026, 12, 6)).meta.starts_with("Zoom"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_name_of_signs_only_still_names_a_file() {
+        let d = root("signs");
+        let mut r = record(&d, State::Done, None);
+        records::retitle(&mut r, "..?*..").unwrap();
+        assert_eq!(file_name(&records::list(&d)[0], "txt"), format!("Розмова {}.txt", key(&r)));
         let _ = std::fs::remove_dir_all(&d);
     }
 

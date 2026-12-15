@@ -540,6 +540,26 @@ mod tests {
     }
 
     #[test]
+    fn the_name_given_stays_through_another_pass_and_leads_the_text() {
+        let root = temp_root("named");
+        let mut rec = record_with_audio(&root);
+        let given = "Зустріч «план» і \"бюджет\" о п'ятій ’ʼ C:\\x";
+        crate::view::retitle(&mut rec, given).unwrap();
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        let mut back = crate::folder::list(&root).remove(0);
+        assert_eq!(back.meta.title.as_deref(), Some(given));
+        back.process_again(0).unwrap();
+        run(&mut back, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        let back = crate::folder::list(&root).remove(0);
+        assert_eq!((back.meta.state, back.meta.title.as_deref()), (State::Done, Some(given)));
+        // record.md keeps the program's heading; what is copied or saved is headed by the name
+        assert!(std::fs::read_to_string(back.dir.join("record.md")).unwrap().starts_with("# T\n"));
+        assert!(crate::view::render(&back, false).starts_with(&format!("# {given} · ")), "{}", crate::view::render(&back, false));
+        assert!(crate::view::render(&back, true).starts_with(given));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn one_voice_of_an_imported_file_is_a_numbered_speaker() {
         let root = temp_root("imported");
         let mut rec = crate::folder::create(&root, std::time::SystemTime::now()).unwrap();

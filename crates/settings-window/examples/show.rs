@@ -139,7 +139,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (m1, m2, m3, m4) = (asked.clone(), asked.clone(), asked.clone(), asked);
+    let (m1, m2, m3, m4, t1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
@@ -154,6 +154,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_save: Box::new(move |k, f| r4.borrow_mut().push(format!("save {k} {f}"))),
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
+        record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
@@ -177,6 +178,7 @@ fn quiet_hooks() -> Hooks {
         record_save: Box::new(|_, _| {}),
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
+        record_retitle: Box::new(|_, _| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
         record_import: Box::new(|_| {}),
@@ -335,6 +337,10 @@ fn key(k: Key) -> String {
 }
 
 /// What renaming asked of the program.
+fn retitles(asked: &RefCell<Vec<String>>) -> Vec<String> {
+    asked.borrow().iter().filter(|a| a.starts_with("retitle")).cloned().collect()
+}
+
 fn renames(asked: &RefCell<Vec<String>>) -> Vec<String> {
     asked.borrow().iter().filter(|a| a.starts_with("rename")).cloned().collect()
 }
@@ -824,6 +830,40 @@ fn main() {
             }
             43 => {
                 ok(w(|ui| ui.get_pass_key().is_empty()) == Some(true), "no pass: no card");
+                ok(w(|ui| ui.get_record_open() && ui.get_record_title() == "Teams") == Some(true), "the record of the card is open");
+                // the pencil beside the record's name
+                w(|ui| ui.set_record_editing("title".into()));
+            }
+            44 => {
+                shot("record-title");
+                ok(w(|ui| ui.get_record_edit_text() == "Teams") == Some(true), "the name turns into a field with the name in it");
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.get_record_editing().is_empty() && ui.get_record_open()) == Some(true) && retitles(&asked).is_empty(), "Esc leaves the name as it was, the page stays");
+                w(|ui| ui.set_record_editing("title".into()));
+            }
+            45 => {
+                keys(&[" ", "П", "л", "а", "н", " ", "«", "Q", "1", "»", " ", "'", "’", "\"", "\\", " ", &key(Key::Return)]);
+                let given = "План «Q1» '’\"\\";
+                ok(retitles(&asked) == [format!("retitle {OPENED} [{given}]")], "Enter gives the record and the trimmed name to the program");
+                ok(w(|ui| ui.get_record_title() == given && ui.get_record_editing().is_empty()) == Some(true), "the new name shows at once");
+                w(|ui| ui.set_record_editing("title".into()));
+            }
+            46 => {
+                keys(&[&key(Key::Backspace)]);
+                // what the field leaving its focus does
+                w(|ui| ui.invoke_record_finish_rename(true));
+                ok(retitles(&asked).get(1) == Some(&format!("retitle {OPENED} []")), "an emptied name asks for the program's name back");
+                w(|ui| ui.set_record_editing("title".into()));
+            }
+            47 => {
+                // a speaker's chip clicked while the name is open keeps the typed name
+                keys(&["X"]);
+                w(|ui| {
+                    ui.invoke_record_finish_rename(true);
+                    ui.set_record_editing("speaker:1".into());
+                });
+                ok(retitles(&asked).get(2) == Some(&format!("retitle {OPENED} [X]")) && w(|ui| ui.get_record_editing() == "speaker:1") == Some(true), "one field at a time, the other keeps what was typed");
+                keys(&[&key(Key::Escape)]);
                 settings_window::close();
             }
             61..=67 => whatsnew.step(i - 61, &ok),

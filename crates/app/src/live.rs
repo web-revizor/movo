@@ -77,6 +77,8 @@ enum Event {
     RecordImport(PathBuf),
     /// (record key, speaker key, name)
     RecordRename(String, String, String),
+    /// (record key, the record's own name)
+    RecordRetitle(String, String),
     /// a program took or released the microphone
     Call(crate::calls::Change),
     /// the call prompt's answer (true: Записати)
@@ -541,6 +543,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let retitle = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
@@ -583,6 +586,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             }),
             record_rename: Box::new(move |key, speaker, name| {
                 let _ = rename.send(Event::RecordRename(key, speaker, name));
+            }),
+            record_retitle: Box::new(move |key, name| {
+                let _ = retitle.send(Event::RecordRetitle(key, name));
             }),
             update_check: Box::new(move || {
                 let _ = check.send(Event::Menu(UPDATE_CHECK));
@@ -663,6 +669,14 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         Event::RecordRename(key, speaker, name) => {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::rename(&mut r, &speaker, &name)
+            {
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordRetitle(key, name) => {
+            if let Some(mut r) = records_ui::find(&root, &key)
+                && let Err(e) = records::retitle(&mut r, &name)
             {
                 c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
             }
@@ -925,7 +939,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     _ => pass_card = refresh_records(c),
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

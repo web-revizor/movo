@@ -219,7 +219,7 @@ impl Passes {
                 return Ok(PassEnd::Stopped);
             }
             let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
-            Ok(PassEnd::Done(records::title(rec.meta.app.as_deref(), &folder, rec.meta.duration_s)))
+            Ok(PassEnd::Done(records::heading(&rec.meta, &folder, rec.meta.duration_s)))
         };
         Passes::with(Box::new(move |dir, stop, tell| pass(dir, stop, tell).unwrap_or_else(PassEnd::Failed)), done, moved)
     }

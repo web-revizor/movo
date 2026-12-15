@@ -487,3 +487,6 @@ msgstr "Waiting"
 
 msgid "У черзі: {}"
 msgstr "Queued: {}"
+
+msgid "Перейменувати"
+msgstr "Rename"

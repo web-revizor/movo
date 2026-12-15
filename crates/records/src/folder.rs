@@ -39,6 +39,8 @@ pub struct Meta {
     pub voices: u32,
     /// the model chosen for the pass (a catalog id) when it could not be used and the built-in one wrote the text
     pub fallback: Option<String>,
+    /// the name the user gave the record; none: its program's (`view::name`)
+    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -183,11 +185,12 @@ impl Meta {
             file: None,
             voices: 0,
             fallback: None,
+            title: None,
         }
     }
 
     fn to_json(&self) -> String {
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "version": self.version,
             "started": self.started,
             "app": self.app,
@@ -202,6 +205,10 @@ impl Meta {
             "voices": self.voices,
             "fallback": self.fallback,
         });
+        // only when given: meta.json of a record nobody named stays as before
+        if let Some(t) = &self.title {
+            v["title"] = t.as_str().into();
+        }
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
 
@@ -224,6 +231,7 @@ impl Meta {
             file: v["file"].as_str().map(str::to_string),
             voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
             fallback: v["fallback"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
+            title: v["title"].as_str().filter(|s| !s.trim().is_empty()).map(str::to_string),
         })
     }
 }
@@ -358,7 +366,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()) };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()) };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
@@ -501,7 +509,8 @@ mod tests {
     #[test]
     fn meta_of_an_older_version_reads_without_file_and_voices() {
         let m = Meta::from_json(r#"{"version":1,"started":"2026-12-06T12:05:00Z","state":"done"}"#).unwrap();
-        assert_eq!((m.file.as_deref(), m.voices), (None, 0));
+        assert_eq!((m.file.as_deref(), m.voices, m.title.as_deref()), (None, 0, None));
+        assert!(!m.to_json().contains("\"title\""), "a record nobody named keeps its meta.json as it was");
         let mut m = m;
         m.file = Some("C:/a b.m4a".into());
         m.voices = 4;

@@ -15,5 +15,5 @@ pub use pass::{PassOptions, Recognize, Speakers, lines, run};
 pub use progress::{Progress, Shown, Step, plan};
 pub use recorder::{Clock, DRAFT_EVERY, Recorder, Stream};
 pub use track::{Draft, Track};
-pub use view::{delete, delete_all, delete_audio, export, parse_draft, parse_markdown, rename, render, speaker_key, speaker_name, summary, text, when};
+pub use view::{MAX_TITLE, delete, delete_all, delete_audio, export, heading, name, parse_draft, parse_markdown, rename, render, retitle, speaker_key, speaker_name, summary, text, when};
 pub use wav::{WavWriter, read, repair_header};

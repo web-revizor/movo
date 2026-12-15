@@ -325,6 +325,96 @@ component SpeakerChip inherits Rectangle {
     }
 }
 
+// The record's name on its page with a pencil; a click opens a field in its place, as SpeakerChip does
+component TitleEdit inherits Rectangle {
+    in property <string> title;
+    in property <bool> editing;
+    callback start();
+    // the tick, Enter or the field left: keep the typed name; Esc: drop it
+    callback commit();
+    callback cancel();
+    callback typed(string);
+    height: 32px;
+    HorizontalLayout {
+        spacing: 4px;
+        opacity: root.editing ? 0 : 1;
+        visible: self.opacity > 0;
+        animate opacity { duration: 120ms; }
+        name := Text {
+            text: root.title;
+            font-size: 17px;
+            font-weight: 600;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.start(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: Icons.pencil;
+                tip: @tr("Перейменувати");
+                clicked => { root.start(); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.editing: HorizontalLayout {
+        spacing: 2px;
+        field := LineEdit {
+            horizontal-stretch: 1;
+            font-size: 15px;
+            init => {
+                self.text = root.title;
+                root.typed(self.text);
+                self.focus();
+                self.select-all();
+            }
+            edited(t) => { root.typed(t); }
+            accepted => { root.commit(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.cancel();
+                    return accept;
+                }
+                reject
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    root.commit();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 4px;
+                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
+                animate background { duration: 120ms; }
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
+                    stroke: Palette.accent-background;
+                    stroke-width: 2.2px;
+                    fill: transparent;
+                }
+                tick := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.commit(); }
+                }
+            }
+        }
+    }
+}
+
 component Icon inherits Path {
     width: 18px;
     height: 18px;
@@ -715,7 +805,7 @@ export component SettingsWindow inherits Window {
     in-out property <string> retry-pending;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
-    // the speaker being renamed (its key; "" none) and the name typed so far
+    // the speaker being renamed (its key; "title": the record itself; "" none) and the name typed so far
     in-out property <string> record-editing;
     in-out property <string> record-edit-text;
     // after Копіювати / Зберегти як…: 1 copied, 2 saved to a file; shown for a moment
@@ -726,13 +816,17 @@ export component SettingsWindow inherits Window {
     out property <bool> record-at-bottom: lines.content-y <= lines.visible-height - lines.content-height + 2px;
     // the record's speaker `key` gets `name` (as typed; "" back to the usual one)
     callback record-rename(string, string);
+    // the record gets `name` (as typed; "" back to its program's)
+    callback record-retitle(string);
     public function record-finish-rename(keep: bool) {
         if root.record-editing == "" {
             return;
         }
         let key = root.record-editing;
         root.record-editing = "";
-        if keep {
+        if keep && key == "title" {
+            root.record-retitle(root.record-edit-text);
+        } else if keep {
             root.record-rename(key, root.record-edit-text);
         }
     }
@@ -1098,11 +1192,28 @@ export component SettingsWindow inherits Window {
                                             VerticalLayout {
                                                 horizontal-stretch: 1;
                                                 alignment: center;
-                                                Text {
-                                                    text: root.record-title;
-                                                    font-size: 17px;
-                                                    font-weight: 600;
-                                                    overflow: elide;
+                                                TitleEdit {
+                                                    title: root.record-title;
+                                                    editing: root.record-editing == "title";
+                                                    start => {
+                                                        root.record-finish-rename(true);
+                                                        root.record-editing = "title";
+                                                    }
+                                                    typed(t) => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-edit-text = t;
+                                                        }
+                                                    }
+                                                    commit => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-finish-rename(true);
+                                                        }
+                                                    }
+                                                    cancel => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-finish-rename(false);
+                                                        }
+                                                    }
                                                 }
                                                 // after Копіювати / Зберегти the line under the title says so for a moment; in the
                                                 // row of buttons it would take their room

@@ -247,6 +247,9 @@ pub struct Hooks {
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
     /// with `record_page`; the window shows a non-empty name at once
     pub record_rename: Box<dyn Fn(String, String, String)>,
+    /// (record key, its new name trimmed; empty: back to its program's): answer later, outside the call, with
+    /// `records` and `record_page`; the window shows a non-empty name at once
+    pub record_retitle: Box<dyn Fn(String, String)>,
     /// Перевірити оновлення: answer with `update_state` as the look goes
     pub update_check: Box<dyn Fn()>,
     /// Що нового / Оновити… of a downloaded version: its notes with Оновити й перезапустити
@@ -517,6 +520,19 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             (o.hooks.record_rename)(record, speaker.into(), name);
         });
     });
+    ui.on_record_retitle(|name| {
+        with(|o| {
+            let Some(record) = o.record.clone().filter(|_| o.ui.get_record_open()) else { return };
+            let name = name.trim().to_string();
+            if o.ui.get_record_title() == name.as_str() {
+                return;
+            }
+            if !name.is_empty() {
+                o.ui.set_record_title(name.as_str().into());
+            }
+            (o.hooks.record_retitle)(record, name);
+        });
+    });
     let (speakers, lines) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     ui.set_record_speakers(ModelRc::from(speakers.clone()));
     ui.set_record_lines(ModelRc::from(lines.clone()));
@@ -753,7 +769,7 @@ pub fn record_page(view: Option<RecordView>) {
                 speaker: l.speaker.as_str().into(),
             });
             update(&o.lines, lines.collect(), same);
-            if same && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
+            if same && o.ui.get_record_editing() != "title" && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
                 o.ui.set_record_editing("".into());
             }
             o.ui.set_record_key(v.key.as_str().into());
