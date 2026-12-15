@@ -55,6 +55,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
 - The first letter and the end of the text as you choose, or automatic: a capital letter at the start of a sentence, no period when you dictate into the middle of one.
 - Conversation records: your microphone and the other side's sound apart, the text with times and who said what (speakers can be renamed), copy or save as .md / .txt. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
+- A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 75 MB of memory while idle, one program.
 
@@ -91,6 +92,7 @@ Open the tray menu, **Settings**.
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
 | Microphone | the device; open only while recording |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
+| Models | download or delete Parakeet UK, choose the model that writes the text of recordings |
 | System | the program's language, start with Windows |
 
 ![Settings: text](docs/screenshots/en/text.png)
@@ -151,4 +153,5 @@ Movo is free software under the GNU GPL v3 or later (see [LICENSE](LICENSE)), th
 - [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): voice activity detection ([licence text](licenses/earshot-MIT.txt)).
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0) with [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT, [licence text](licenses/onnxruntime-MIT.txt)): telling the speakers of a recorded conversation apart.
 - [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) (MIT, [licence text](licenses/pyannote-segmentation-3.0-MIT.txt)) and [3D-Speaker](https://github.com/modelscope/3D-Speaker) CAM++ VoxCeleb (Apache-2.0, [model card](licenses/3D-Speaker-CAMPP-VoxCeleb-model-card.md)): the speaker models.
+- Parakeet UK (CC BY 4.0), downloaded only when you ask: [NVIDIA](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) (base model), [ihnatov-yuri](https://huggingface.co/ihnatov-yuri/parakeet-tdt-0.6b-v3-uk) (training for Ukrainian), [byte24](https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa) (compressed build). The files come from [movo-models](https://github.com/web-revizor/movo-models).
 - [Slint](https://slint.dev) for the windows, [Velopack](https://velopack.io) for the installer and updates, and the Rust crates listed in `Cargo.lock`.

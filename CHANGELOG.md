@@ -1,5 +1,16 @@
 # What's new in Movo
 
+## 1.3.0 — 2026-12-16
+
+### New
+- There is a new «Models» section. From it you can download Parakeet UK, a model that recognizes Ukrainian conversations more accurately. It takes 640 MB on disk and 1–2 GB of memory while a recording is processed. The download starts only when you click, can be cancelled, and goes on from where it stopped if the connection breaks. To have it write the text of your recordings, press «Use for recordings» and «Save». Dictation still uses the built-in model.
+- Conversations are still recognized on your PC: only the model itself comes from the internet, and recordings are never sent anywhere.
+- The recording settings let you choose the conversation languages separately when they differ from the dictation ones.
+- In «Recordings» the list is now on the left, and the recording you choose opens beside it.
+
+### Fixed
+- Movo splits one person into several speakers much less often. To fix a recording you already have with its audio, open it and choose «Process again» in the «…» menu.
+
 ## 1.2.7 — 2026-12-15
 
 ### Fixed
