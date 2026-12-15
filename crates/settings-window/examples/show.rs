@@ -225,7 +225,7 @@ fn show_models(percent: Option<f32>) {
                 about: tr("Текст записів розмов").into(),
                 languages: "Українська".into(),
                 size: "640 МБ".into(),
-                memory: "до 2 ГБ".into(),
+                memory: "1–2 ГБ".into(),
                 license: "CC BY 4.0".into(),
                 license_url: "https://creativecommons.org/licenses/by/4.0/".into(),
                 credits: vec![

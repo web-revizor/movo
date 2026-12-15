@@ -27,7 +27,8 @@
       "languages": ["uk"],
       "built_in": false,
       "disk_bytes": 671130513,
-      "memory_mb": 1200,
+      "memory_mb": 1000,
+      "memory_long_mb": 2000,
       "license": { "name": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/" },
       "credits": [
         { "role": "base", "name": "NVIDIA" },

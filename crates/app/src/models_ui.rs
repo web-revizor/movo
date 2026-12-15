@@ -132,7 +132,9 @@ pub fn list() -> (Vec<ModelInfo>, String) {
                 about: about(m),
                 languages: crate::settings_form::langs_label(&m.languages),
                 size: size_label(m.disk_bytes),
-                memory: if m.memory_mb >= 1000 {
+                memory: if let Some(long) = m.memory_long_mb {
+                    trf("{}–{} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0), &decimal(long as f64 / 1000.0)])
+                } else if m.memory_mb >= 1000 {
                     trf("до {} ГБ", &[&decimal(m.memory_mb as f64 / 1000.0)])
                 } else {
                     trf("до {} МБ", &[&m.memory_mb])
@@ -249,6 +251,7 @@ mod tests {
         let (rows, total) = list();
         let p = rows.iter().find(|r| r.id == "parakeet-uk").unwrap();
         assert!(p.records && !p.languages.is_empty());
+        assert_eq!(p.memory, "1–2 ГБ", "a long recording takes more than a short one");
         assert!(p.credits.iter().any(|c| c.contains("NVIDIA")) && p.credits.iter().any(|c| c.contains("byte24")));
         assert!(p.credits.iter().any(|c| c.contains("ihnatov-yuri")));
         assert_eq!(rows.iter().find(|r| r.id == "tinyasr").unwrap().state, ModelState::BuiltIn);
