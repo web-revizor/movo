@@ -200,6 +200,7 @@ pub fn run(
     stop: Arc<std::sync::atomic::AtomicBool>,
     tell: impl Fn(records::Shown) + Send + Sync + 'static,
 ) -> Result<(), String> {
+    let began = std::time::Instant::now();
     let file_s = if rec.meta.file.is_some() && !rec.has_audio() { rec.source_file().map(|f| file_seconds(&f)) } else { None };
     let plan = records::plan(file_s, seconds(&rec.dir.join("me.wav")), seconds(&rec.dir.join("them.wav")), splits(s, p, rec.meta.voices));
     let progress = Arc::new(records::Progress::new(&plan, tell));
@@ -218,6 +219,11 @@ pub fn run(
     let speakers = voices.is_some();
     let audio_s = seconds(&rec.dir.join("me.wav")).max(seconds(&rec.dir.join("them.wav")));
     let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
+    // the model that writes the text, as the record's details name it
+    let (model, languages) = match &speech {
+        Speech::BuiltIn(_) => (catalog::BUILT_IN.to_string(), langs(s.records_langs()).into_iter().map(str::to_string).collect()),
+        Speech::Transducer(..) => (s.records_model.clone(), catalog::find(&s.records_model).map(|m| m.languages.clone()).unwrap_or_default()),
+    };
     let o = records::PassOptions {
         speakers,
         // an imported file is still where it was: no copy of its audio is kept
@@ -226,6 +232,9 @@ pub fn run(
         stop,
         progress: Some(progress),
         title: records::title(rec.meta.app.as_deref(), &folder, audio_s),
+        model: Some(model),
+        langs: languages,
+        began,
     };
     let speakers = voices.as_ref().map(|v| v as &dyn records::Speakers);
     match &speech {

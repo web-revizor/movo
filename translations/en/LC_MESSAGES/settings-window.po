@@ -490,3 +490,9 @@ msgstr "Queued: {}"
 
 msgid "Перейменувати"
 msgstr "Rename"
+
+msgid "Відомості"
+msgstr "Details"
+
+msgid "Про обробку цього запису ще нічого не відомо."
+msgstr "Nothing is known yet about how this recording was processed."

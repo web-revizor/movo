@@ -329,6 +329,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
         voices: 0,
         speakers: speakers.into(),
         lines,
+        details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} хв {} с", &[&3, &20])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
     }
 }
 
@@ -864,6 +865,22 @@ fn main() {
                 });
                 ok(retitles(&asked).get(2) == Some(&format!("retitle {OPENED} [X]")) && w(|ui| ui.get_record_editing() == "speaker:1") == Some(true), "one field at a time, the other keeps what was typed");
                 keys(&[&key(Key::Escape)]);
+                // Відомості from the Ще menu
+                w(|ui| ui.set_details_open(true));
+            }
+            48 => {
+                shot("record-details");
+                ok(w(|ui| ui.get_record_details().row_count()) == Some(3), "the details list what is known, one line each");
+                ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| !ui.get_details_open() && ui.get_record_open()) == Some(true), "Esc closes the details, the page stays");
+                // a record whose pass was before details were kept
+                settings_window::record_page(Some(settings_window::RecordView { key: PASSING.into(), details: vec![], ..record_view(2) }));
+                w(|ui| ui.set_details_open(true));
+            }
+            49 => {
+                shot("record-details-none");
+                ok(w(|ui| ui.get_record_details().row_count() == 0 && ui.get_details_open()) == Some(true), "nothing known: nothing made up, a line says so");
+                settings_window::record_page(Some(record_view(4)));
+                ok(w(|ui| !ui.get_details_open()) == Some(true), "another record opens with its details closed");
                 settings_window::close();
             }
             61..=67 => whatsnew.step(i - 61, &ok),
@@ -1195,6 +1212,7 @@ mod tour {
             voices: 0,
             speakers: speakers.into(),
             lines,
+            details: vec![],
         }
     }
 

@@ -81,10 +81,54 @@ pub fn left(seconds: Option<u64>) -> String {
     }
 }
 
+/// How long a pass took: «40 с», «3 хв 20 с», «1 год 5 хв».
+pub fn took(seconds: f64) -> String {
+    let s = seconds.round().max(1.0) as u64;
+    match (s / 3600, s / 60 % 60, s % 60) {
+        (0, 0, s) => trf("{} с", &[&s]),
+        (0, m, 0) => trf("{} хв", &[&m]),
+        (0, m, s) => trf("{} хв {} с", &[&m, &s]),
+        (h, 0, _) => trf("{} год", &[&h]),
+        (h, m, _) => trf("{} год {} хв", &[&h, &m]),
+    }
+}
+
+/// The record's Відомості: what is known of it and its last pass, in the order the page lists them. A record whose
+/// pass was before these were kept lists only what its folder shows; nothing is guessed.
+pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
+    let m = &r.meta;
+    let mut out = vec![];
+    if let Some(s) = m.pass_s {
+        out.push((tr("Обробка тривала").to_string(), took(s)));
+    }
+    if let Some(at) = records::processed_at(m) {
+        out.push((tr("Оброблено").to_string(), at));
+    }
+    if let Some(id) = &m.model {
+        out.push((tr("Модель").to_string(), catalog::find(id).map_or_else(|| id.clone(), |c| c.name.clone())));
+    }
+    if !m.langs.is_empty() {
+        out.push((tr("Мови").to_string(), crate::settings_form::langs_label(&m.langs)));
+    }
+    if voices > 0 {
+        out.push((tr("Голоси").to_string(), voices.to_string()));
+    }
+    // its own audio, else the imported file it is made from
+    let own: u64 = ["me.wav", "them.wav"].iter().filter_map(|n| std::fs::metadata(r.dir.join(n)).ok()).map(|f| f.len()).sum();
+    let size = if own > 0 { Some(own) } else { r.source_file().and_then(|f| std::fs::metadata(f).ok()).map(|f| f.len()) };
+    if let Some(b) = size.filter(|b| *b > 0) {
+        out.push((tr("Розмір аудіо").to_string(), crate::models_ui::size_label(b)));
+    }
+    out
+}
+
 pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
     let (_, lines, _) = records::text(r);
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
     let when = when(r, today);
+    let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
+    heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
+    heard.dedup();
     RecordView {
         key: key(r),
         title: name(r),
@@ -110,15 +154,11 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
         audio: !r.unfinished() && r.has_audio(),
         imported: r.meta.file.is_some(),
         voices: r.meta.voices,
-        speakers: {
-            let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
-            heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
-            heard.dedup();
-            heard
-                .into_iter()
-                .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
-                .collect()
-        },
+        details: details(r, heard.len()),
+        speakers: heard
+            .into_iter()
+            .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
+            .collect(),
         lines: lines
             .iter()
             .map(|l| TextLine {
@@ -347,6 +387,44 @@ mod tests {
         assert_eq!(rows(&list, (2026, 12, 6), &PassesNow::default())[0].title, "Zoom");
         assert!(!page(&list[0], (2026, 12, 6)).meta.starts_with("Zoom"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn details_list_only_what_is_known() {
+        let d = root("details");
+        let mut r = record(&d, State::Done, Some("Zoom"));
+        // a record processed before details were kept: no audio, nothing of its pass
+        assert_eq!(details(&r, 0), vec![]);
+        std::fs::write(r.dir.join("them.wav"), vec![0u8; 3000]).unwrap();
+        let labels = |v: &[(String, String)]| v.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>();
+        assert_eq!(labels(&details(&r, 2)), ["Голоси", "Розмір аудіо"]);
+        r.update_meta(|m| {
+            m.pass_s = Some(200.4);
+            m.processed = Some("2026-12-06T12:40:10Z".into());
+            m.model = Some(catalog::BUILT_IN.into());
+            m.langs = vec!["uk".into(), "en".into()];
+        })
+        .unwrap();
+        let all = details(&r, 3);
+        assert_eq!(labels(&all), ["Обробка тривала", "Оброблено", "Модель", "Мови", "Голоси", "Розмір аудіо"]);
+        assert_eq!(all[0].1, "3 хв 20 с");
+        assert!(all[1].1.contains("грудня 2026"), "{}", all[1].1);
+        assert_eq!(all[2].1, catalog::find(catalog::BUILT_IN).unwrap().name);
+        assert_eq!(all[4].1, "3");
+        // a model no longer in the catalog keeps its id rather than nothing
+        r.update_meta(|m| m.model = Some("gone-model".into())).unwrap();
+        assert_eq!(details(&r, 0)[2].1, "gone-model");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn processing_time_reads_in_whole_units() {
+        assert_eq!(took(0.2), "1 с");
+        assert_eq!(took(40.4), "40 с");
+        assert_eq!(took(180.0), "3 хв");
+        assert_eq!(took(200.0), "3 хв 20 с");
+        assert_eq!(took(3600.0), "1 год");
+        assert_eq!(took(3900.0), "1 год 5 хв");
     }
 
     #[test]

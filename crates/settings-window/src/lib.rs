@@ -163,6 +163,8 @@ pub struct RecordView {
     pub voices: u32,
     pub speakers: Vec<Speaker>,
     pub lines: Vec<TextLine>,
+    /// Відомості: (what, its value), only what is known
+    pub details: Vec<(String, String)>,
 }
 
 /// A model on its own disk: what Моделі shows for it and what can be done with it.
@@ -733,6 +735,7 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_confirm_delete(false);
                 o.ui.set_confirm_audio(false);
                 o.ui.set_confirm_retry(false);
+                o.ui.set_details_open(false);
                 o.ui.set_record_editing("".into());
                 o.ui.set_record_done(false);
                 o.ui.set_record_scroll(0.0);
@@ -746,6 +749,8 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_has_audio(v.audio);
             o.ui.set_record_imported(v.imported);
             o.ui.set_record_voices(v.voices as i32);
+            let details: Vec<RecordDetail> = v.details.iter().map(|(l, d)| RecordDetail { label: l.as_str().into(), value: d.as_str().into() }).collect();
+            o.ui.set_record_details(ModelRc::new(VecModel::from(details)));
             if !v.audio {
                 o.ui.set_confirm_audio(false); // the audio is gone already
             }

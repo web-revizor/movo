@@ -540,3 +540,30 @@ msgstr "about {} h left"
 
 msgid "ще ≈ {} год {} хв"
 msgstr "about {} h {} min left"
+
+msgid "Обробка тривала"
+msgstr "Processing took"
+
+msgid "Оброблено"
+msgstr "Processed"
+
+msgid "Модель"
+msgstr "Model"
+
+msgid "Мови"
+msgstr "Languages"
+
+msgid "Голоси"
+msgstr "Voices"
+
+msgid "Розмір аудіо"
+msgstr "Audio size"
+
+msgid "{} хв {} с"
+msgstr "{} min {} s"
+
+msgid "{} год"
+msgstr "{} h"
+
+msgid "{} год {} хв"
+msgstr "{} h {} min"

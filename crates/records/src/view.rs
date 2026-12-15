@@ -203,6 +203,12 @@ fn folder(rec: &Record) -> String {
     rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
+/// When the record's last pass ended, in local time: «6 грудня 2026, 14:05»; none when not kept.
+pub fn processed_at(meta: &Meta) -> Option<String> {
+    let (y, m, d, h, min) = crate::folder::local(meta.processed.as_deref()?)?;
+    Some(format!("{d} {} {y}, {h:02}:{min:02}", crate::markdown::month(m)))
+}
+
 /// The longest name a record takes; a longer one is cut (it also names saved files).
 pub const MAX_TITLE: usize = 120;
 
@@ -302,6 +308,10 @@ mod tests {
             voices: 0,
             fallback: None,
             title: None,
+            processed: None,
+            pass_s: None,
+            model: None,
+            langs: vec![],
         }
     }
 

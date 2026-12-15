@@ -34,6 +34,12 @@ export struct RecordSpeaker {
     color: int,
 }
 
+// a line of a record's Відомості
+export struct RecordDetail {
+    label: string,
+    value: string,
+}
+
 // a model in Моделі; `state`: 0 built in, 1 not downloaded (`percent` > 0: cut short), 2 downloading, 3 ready,
 // 4 broken; `in-use`: a record is processed with it now; `records`: it can write records' text
 export struct ModelRow {
@@ -803,6 +809,9 @@ export component SettingsWindow inherits Window {
     in-out property <int> retry-voices;
     // a row's «process again» opens the record's page with that question
     in-out property <string> retry-pending;
+    // Відомості of the open record: what is known of it and its last pass, and whether they show
+    in property <[RecordDetail]> record-details;
+    in-out property <bool> details-open;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
     // the speaker being renamed (its key; "title": the record itself; "" none) and the name typed so far
@@ -973,11 +982,12 @@ export component SettingsWindow inherits Window {
     // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
-        if root.confirm-delete || root.confirm-audio || root.confirm-retry || root.confirm-model-delete {
+        if root.confirm-delete || root.confirm-audio || root.confirm-retry || root.confirm-model-delete || root.details-open {
             root.confirm-delete = false;
             root.confirm-audio = false;
             root.confirm-retry = false;
             root.confirm-model-delete = false;
+            root.details-open = false;
             return true;
         }
         if root.page == 0 && root.records-settings {
@@ -1294,17 +1304,21 @@ export component SettingsWindow inherits Window {
                                                 text: @tr("Ні");
                                                 clicked => { root.confirm-delete = false; }
                                             }
-                                            // the rarer actions: copying the text, processing the record again
-                                            if (root.record-lines.length > 0 || root.record-can-retry) && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
+                                            // the rarer actions: copying the text, processing the record again, its details
+                                            if !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
+                                                property <bool> copy: root.record-lines.length > 0;
                                                 icon: Icons.more;
                                                 tip: @tr("Ще");
-                                                items: root.record-lines.length > 0 && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз")]
-                                                    : root.record-lines.length > 0 ? [@tr("Копіювати")] : [@tr("Обробити ще раз")];
+                                                items: self.copy && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз"), @tr("Відомості")]
+                                                    : self.copy ? [@tr("Копіювати"), @tr("Відомості")]
+                                                    : root.record-can-retry ? [@tr("Обробити ще раз"), @tr("Відомості")] : [@tr("Відомості")];
                                                 pick(i) => {
-                                                    if root.record-lines.length > 0 && i == 0 {
+                                                    if self.copy && i == 0 {
                                                         root.record-copy();
-                                                    } else {
+                                                    } else if root.record-can-retry && i == (self.copy ? 1 : 0) {
                                                         root.record-ask-retry();
+                                                    } else {
+                                                        root.details-open = !root.details-open;
                                                     }
                                                 }
                                             }
@@ -1351,6 +1365,60 @@ export component SettingsWindow inherits Window {
                                                         small: true;
                                                         text: @tr("Скасувати");
                                                         clicked => { root.confirm-retry = false; }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        // Відомості: what is known of the record and its last pass; what is not known is not listed
+                                        Rectangle {
+                                            height: root.details-open ? details.preferred-height + 8px : 0;
+                                            clip: true;
+                                            animate height { duration: 180ms; easing: ease-out; }
+                                            Rectangle {
+                                                y: 4px;
+                                                height: details.height;
+                                                border-radius: 6px;
+                                                border-width: 1px;
+                                                border-color: Palette.border;
+                                            }
+                                            details := VerticalLayout {
+                                                y: 4px;
+                                                height: self.preferred-height;
+                                                VerticalLayout {
+                                                    padding: 10px;
+                                                    padding-top: 6px;
+                                                    spacing: 4px;
+                                                    HorizontalLayout {
+                                                        Text {
+                                                            text: @tr("Відомості");
+                                                            font-weight: 600;
+                                                            vertical-alignment: center;
+                                                        }
+                                                        Rectangle { horizontal-stretch: 1; }
+                                                        IconBtn {
+                                                            icon: Icons.close;
+                                                            tip: @tr("Закрити");
+                                                            clicked => { root.details-open = false; }
+                                                        }
+                                                    }
+                                                    if root.record-details.length == 0: Text {
+                                                        text: @tr("Про обробку цього запису ще нічого не відомо.");
+                                                        color: Palette.foreground.with-alpha(0.65);
+                                                        wrap: word-wrap;
+                                                    }
+                                                    for d in root.record-details: HorizontalLayout {
+                                                        spacing: 12px;
+                                                        Text {
+                                                            width: 150px;
+                                                            text: d.label;
+                                                            color: Palette.foreground.with-alpha(0.65);
+                                                            overflow: elide;
+                                                        }
+                                                        Text {
+                                                            horizontal-stretch: 1;
+                                                            text: d.value;
+                                                            wrap: word-wrap;
+                                                        }
                                                     }
                                                 }
                                             }

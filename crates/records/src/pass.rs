@@ -33,6 +33,11 @@ pub struct PassOptions {
     pub stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// told how far the pass is
     pub progress: Option<std::sync::Arc<Progress>>,
+    /// what the record keeps of its pass: the model and the languages that wrote the text, when the pass began
+    /// (an imported file's decoding counts)
+    pub model: Option<String>,
+    pub langs: Vec<String>,
+    pub began: std::time::Instant,
 }
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
@@ -246,11 +251,16 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     let speakers = if voices.is_empty() { u32::from(lines.iter().any(|l| l.who == Who::Them)) } else { voices.len() as u32 };
     let audio = STREAMS.iter().any(|n| rec.dir.join(n).exists());
     let duration_s = me.len().max(them.len()) as f64 / 16000.0;
+    let processed = crate::folder::stamp(std::time::SystemTime::now());
     rec.update_meta(|m| {
         m.speakers = speakers;
         m.audio = audio;
         m.duration_s = duration_s;
         m.state = State::Done;
+        m.processed = processed;
+        m.pass_s = Some(o.began.elapsed().as_secs_f64());
+        m.model.clone_from(&o.model);
+        m.langs.clone_from(&o.langs);
     })
 }
 
@@ -514,7 +524,17 @@ mod tests {
     }
 
     fn opts(keep_audio: bool) -> PassOptions {
-        PassOptions { speakers: true, keep_audio, gain: true, title: "T".into(), stop: Default::default(), progress: None }
+        PassOptions {
+            speakers: true,
+            keep_audio,
+            gain: true,
+            title: "T".into(),
+            stop: Default::default(),
+            progress: None,
+            model: Some("tinyasr".into()),
+            langs: vec!["uk".into(), "en".into()],
+            began: std::time::Instant::now(),
+        }
     }
 
     #[test]
@@ -556,6 +576,24 @@ mod tests {
         assert!(std::fs::read_to_string(back.dir.join("record.md")).unwrap().starts_with("# T\n"));
         assert!(crate::view::render(&back, false).starts_with(&format!("# {given} · ")), "{}", crate::view::render(&back, false));
         assert!(crate::view::render(&back, true).starts_with(given));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_finished_pass_keeps_what_wrote_the_text_and_a_stopped_one_does_not() {
+        let root = temp_root("details");
+        let mut rec = record_with_audio(&root);
+        let o = opts(true);
+        o.stop.store(true, Ordering::SeqCst);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &o).unwrap();
+        let m = &crate::folder::list(&root)[0].meta;
+        assert_eq!((m.processed.as_deref(), m.pass_s, m.model.as_deref()), (None, None, None));
+        let mut rec = crate::folder::list(&root).remove(0);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        let m = &crate::folder::list(&root)[0].meta;
+        assert!(crate::view::processed_at(m).is_some(), "{:?}", m.processed);
+        assert!(m.pass_s.is_some_and(|s| (0.0..60.0).contains(&s)), "{:?}", m.pass_s);
+        assert_eq!((m.model.as_deref(), m.langs.clone()), (Some("tinyasr"), vec!["uk".to_string(), "en".to_string()]));
         let _ = std::fs::remove_dir_all(&root);
     }
 

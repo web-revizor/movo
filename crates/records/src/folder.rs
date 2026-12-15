@@ -41,6 +41,12 @@ pub struct Meta {
     pub fallback: Option<String>,
     /// the name the user gave the record; none: its program's (`view::name`)
     pub title: Option<String>,
+    /// its last pass: when it ended (UTC, as `started`), how long it took, the model (a catalog id) and the languages
+    /// (ISO 639-1) that wrote the text; none in a record whose pass was before these were kept
+    pub processed: Option<String>,
+    pub pass_s: Option<f64>,
+    pub model: Option<String>,
+    pub langs: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +108,30 @@ pub fn import(root: &Path, file: &Path, now: SystemTime) -> Result<Record, Strin
 /// Today's local date (year, month, day).
 pub fn today() -> (i32, u32, u32) {
     times(SystemTime::now()).map_or((1970, 1, 1), |(_, l)| (i32::from(l.wYear), u32::from(l.wMonth), u32::from(l.wDay)))
+}
+
+/// `t` in UTC as meta.json keeps times: "2026-12-06T12:05:00Z".
+pub(crate) fn stamp(t: SystemTime) -> Option<String> {
+    let (u, _) = times(t).ok()?;
+    Some(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", u.wYear, u.wMonth, u.wDay, u.wHour, u.wMinute, u.wSecond))
+}
+
+/// A time as meta.json keeps it, in local time: (year, month, day, hour, minute).
+pub fn local(stamp: &str) -> Option<(i32, u32, u32, u32, u32)> {
+    let num = |r: std::ops::Range<usize>| stamp.get(r).and_then(|v| v.parse::<i64>().ok());
+    let (y, m, d, h, min, s) = (num(0..4)?, num(5..7)?, num(8..10)?, num(11..13)?, num(14..16)?, num(17..19)?);
+    if stamp.len() != 20 || !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || min > 59 || s > 60 {
+        return None;
+    }
+    // days since 1970-01-01 of a date (Howard Hinnant's days_from_civil)
+    let y2 = if m <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    let secs = u64::try_from(days * 86_400 + h * 3600 + min * 60 + s).ok()?;
+    let (_, l) = times(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).ok()?;
+    Some((i32::from(l.wYear), u32::from(l.wMonth), u32::from(l.wDay), u32::from(l.wHour), u32::from(l.wMinute)))
 }
 
 /// (UTC, local) calendar time of `t`.
@@ -186,6 +216,10 @@ impl Meta {
             voices: 0,
             fallback: None,
             title: None,
+            processed: None,
+            pass_s: None,
+            model: None,
+            langs: vec![],
         }
     }
 
@@ -208,6 +242,18 @@ impl Meta {
         // only when given: meta.json of a record nobody named stays as before
         if let Some(t) = &self.title {
             v["title"] = t.as_str().into();
+        }
+        if let Some(p) = &self.processed {
+            v["processed"] = p.as_str().into();
+        }
+        if let Some(s) = self.pass_s {
+            v["pass_s"] = s.into();
+        }
+        if let Some(m) = &self.model {
+            v["model"] = m.as_str().into();
+        }
+        if !self.langs.is_empty() {
+            v["langs"] = self.langs.clone().into();
         }
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
@@ -232,6 +278,10 @@ impl Meta {
             voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
             fallback: v["fallback"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
             title: v["title"].as_str().filter(|s| !s.trim().is_empty()).map(str::to_string),
+            processed: v["processed"].as_str().filter(|s| local(s).is_some()).map(str::to_string),
+            pass_s: v["pass_s"].as_f64().filter(|s| s.is_finite() && *s >= 0.0),
+            model: v["model"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
+            langs: v["langs"].as_array().map(|a| a.iter().filter_map(|l| l.as_str()).map(str::to_string).collect()).unwrap_or_default(),
         })
     }
 }
@@ -366,7 +416,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()) };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()] };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);
@@ -507,10 +557,26 @@ mod tests {
     }
 
     #[test]
+    fn a_time_kept_in_meta_reads_back_in_local_time() {
+        let t = UNIX_EPOCH + Duration::from_secs(T);
+        let s = stamp(t).unwrap();
+        assert_eq!(s, "2026-12-06T12:05:00Z");
+        let (_, l) = times(t).unwrap();
+        assert_eq!(local(&s), Some((i32::from(l.wYear), u32::from(l.wMonth), u32::from(l.wDay), u32::from(l.wHour), u32::from(l.wMinute))));
+        for bad in ["", "2026-13-01T00:00:00Z", "2026-12-06 12:05", "2026-12-06T12:05:00Zx", "абвгґдеєжзиіїйклмн'\\"] {
+            assert_eq!(local(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn meta_of_an_older_version_reads_without_file_and_voices() {
         let m = Meta::from_json(r#"{"version":1,"started":"2026-12-06T12:05:00Z","state":"done"}"#).unwrap();
         assert_eq!((m.file.as_deref(), m.voices, m.title.as_deref()), (None, 0, None));
         assert!(!m.to_json().contains("\"title\""), "a record nobody named keeps its meta.json as it was");
+        assert_eq!((m.processed.as_deref(), m.pass_s, m.model.as_deref(), m.langs.len()), (None, None, None, 0), "nothing made up for an older pass");
+        for k in ["processed", "pass_s", "model", "langs"] {
+            assert!(!m.to_json().contains(&format!("\"{k}\"")), "{k}");
+        }
         let mut m = m;
         m.file = Some("C:/a b.m4a".into());
         m.voices = 4;
