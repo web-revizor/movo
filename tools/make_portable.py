@@ -5,8 +5,8 @@ python -X utf8 tools/make_portable.py [--out dist]
 
 Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
 CPU; cargo runs every time and is a no-op when nothing changed; the home folder, cargo registry and checkout paths
-in it are mapped to neutral names, the C runtime is linked in, and the build stops if the user name or a DLL of the
-Visual C++ Redistributable is still named inside), the model the settings name (default
+in it are mapped to neutral names, the C runtime is linked in, and the build stops if the user name is
+still inside or it needs a DLL of the Visual C++ Redistributable), the model the settings name (default
 models/en-ru-uk.tzf) and the paragraph model beside it (tinypar.tpar; unpacked from vendor/tinyasr/models when it is
 not there), the speaker models beside them (models/segmentation.onnx: pyannote segmentation-3.0, MIT;
 models/embedding.onnx: 3D-Speaker CAM++ VoxCeleb, Apache-2.0; from models/diarize, which
@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -86,11 +87,36 @@ def build_exe() -> Path:
     return exe
 
 
+def imported_dlls(f: Path) -> list[str]:
+    """Names in the import and delay-import tables of a 64-bit exe or DLL."""
+    data = f.read_bytes()
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    sections, optional = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    if data[pe:pe + 4] != b"PE\0\0" or struct.unpack_from("<H", data, pe + 24)[0] != 0x20B:
+        sys.exit(f"{f} is not a 64-bit program")
+    table = [struct.unpack_from("<4I", data, pe + 24 + optional + 40 * n + 8) for n in range(sections)]
+
+    def offset(rva: int) -> int:
+        return next(rva - start + raw for size, start, raw_size, raw in table if start <= rva < start + max(size, raw_size))
+
+    names = []
+    # data directory index, descriptor size, place of the DLL name's address in it
+    for directory, step, at in ((1, 20, 12), (13, 32, 4)):
+        rva = struct.unpack_from("<I", data, pe + 24 + 112 + 8 * directory)[0]
+        pos = offset(rva) if rva else None
+        while pos is not None and (name := struct.unpack_from("<I", data, pos + at)[0]):
+            start = offset(name)
+            names.append(data[start:data.index(b"\0", start)].decode("ascii"))
+            pos += step
+    return names
+
+
 def check_no_redistributable(f: Path) -> None:
-    """Stops when the file names a DLL of the Visual C++ Redistributable: without it the program would not start."""
-    found = {m.decode().lower() for m in re.findall(rb"(?i)(?:vcruntime|msvcp|concrt|vcomp)\d+\w*\.dll", f.read_bytes())}
+    """Stops when the file loads a DLL of the Visual C++ Redistributable: without it the program would not start.
+    Reads the import tables, not the text: the changelog inside the exe may name such a DLL."""
+    found = [n for n in imported_dlls(f) if re.match(r"(?i)(vcruntime|msvcp|concrt|vcomp)\d", n)]
     if found:
-        sys.exit(f"{f} needs the Visual C++ Redistributable: {sorted(found)}")
+        sys.exit(f"{f} needs the Visual C++ Redistributable: {found}")
 
 
 def check_no_private_paths(f: Path) -> None:
