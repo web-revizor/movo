@@ -29,6 +29,11 @@ pub struct Offers {
 }
 
 impl Offers {
+    /// A program is in a call now.
+    pub fn in_call(&self) -> bool {
+        !self.calls.is_empty()
+    }
+
     /// A change from the call watcher; `may_ask`: Movo is idle and «Пропонувати запис…» is on.
     pub fn change(&mut self, ch: Change, may_ask: bool, now: Instant) -> Vec<Do> {
         match &ch {

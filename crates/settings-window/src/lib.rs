@@ -81,6 +81,7 @@ pub struct Form {
     /// faster, usual, more accurate
     pub speeds: Vec<String>,
     pub speed: usize,
+    pub check_updates: bool,
     pub auto_update: bool,
 }
 
@@ -260,7 +261,12 @@ pub enum Update {
     Downloading(String),
     Latest,
     Failed,
+    /// downloaded
     Ready(String),
+    /// there, not downloaded
+    Found(String),
+    /// there, its download failed
+    NotDownloaded(String),
 }
 
 impl Update {
@@ -274,6 +280,8 @@ impl Update {
             Update::Latest => (4, ""),
             Update::Failed => (5, ""),
             Update::Ready(v) => (6, v),
+            Update::Found(v) => (7, v),
+            Update::NotDownloaded(v) => (8, v),
         }
     }
 }
@@ -955,6 +963,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_threads(f.threads as i32);
     ui.set_speeds(strings(&f.speeds));
     ui.set_speed(f.speed as i32);
+    ui.set_check_updates(f.check_updates);
     ui.set_auto_update(f.auto_update);
     let (sw, sh) = screen(f);
     ui.set_screen_w(sw);
@@ -1009,6 +1018,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         threads: ui.get_threads().max(0) as usize,
         speeds: f.speeds.clone(),
         speed: ui.get_speed().max(0) as usize,
+        check_updates: ui.get_check_updates(),
         auto_update: ui.get_auto_update(),
         screen_w: f.screen_w,
         screen_h: f.screen_h,

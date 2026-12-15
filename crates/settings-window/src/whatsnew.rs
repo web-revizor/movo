@@ -28,10 +28,22 @@ pub struct WhatsNew {
     pub notes: Vec<Notes>,
 }
 
+/// How updating stands, while the window is open before an update.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stand {
+    /// updating must wait: a record runs
+    pub busy: bool,
+    pub downloading: bool,
+    /// the last download failed
+    pub failed: bool,
+    /// put off, the update installs by itself later
+    pub by_itself: bool,
+}
+
 /// What the window asks of the program.
 pub struct Hooks {
-    /// asked every half second while open before an update: whether updating must wait (a record runs)
-    pub busy: Box<dyn Fn() -> bool>,
+    /// asked every half second while open before an update
+    pub stand: Box<dyn Fn() -> Stand>,
     /// Оновити й перезапустити
     pub update: Box<dyn Fn()>,
 }
@@ -63,6 +75,13 @@ fn fill(ui: &WhatsNewWindow, w: &WhatsNew) {
     ui.set_versions(ModelRc::new(VecModel::from(rows)));
 }
 
+fn show(ui: &WhatsNewWindow, s: Stand) {
+    ui.set_busy(s.busy);
+    ui.set_downloading(s.downloading);
+    ui.set_failed(s.failed);
+    ui.set_by_itself(s.by_itself);
+}
+
 /// Shows the window (or the open one with this content). `focus`: brought to the front and given the focus (opened
 /// by a click; not at a start).
 pub fn open(w: WhatsNew, hooks: Hooks, focus: bool) -> Result<(), String> {
@@ -87,7 +106,7 @@ pub fn open(w: WhatsNew, hooks: Hooks, focus: bool) -> Result<(), String> {
     };
     let _ = slint::select_bundled_translation(texts::slint_code(texts::current()));
     fill(&ui, &w);
-    ui.set_busy(w.before && (hooks.busy)());
+    show(&ui, if w.before { (hooks.stand)() } else { Stand::default() });
     let fresh = !ui.window().is_visible();
     if fresh {
         ui.show().map_err(|e| texts::trf("Що нового: {}", &[&e]))?;
@@ -100,7 +119,7 @@ pub fn open(w: WhatsNew, hooks: Hooks, focus: bool) -> Result<(), String> {
                 && let Some(ui) = ui.upgrade()
                 && ui.get_before()
             {
-                ui.set_busy((h.busy)());
+                show(&ui, (h.stand)());
             }
         })
     });

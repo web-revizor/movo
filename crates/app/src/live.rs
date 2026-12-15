@@ -45,6 +45,10 @@ enum Event {
     Update(updates::Status),
     /// a day has passed since this version was offered: say it once more if it is still waiting
     UpdateRemind(String),
+    /// a moment to see whether a downloaded version can be installed by itself
+    UpdateTick,
+    /// ... and no window of Movo is open
+    UpdateFree,
     /// a conversation record's clean pass ended: its folder, its title or why it failed
     RecordDone(PathBuf, PassEnd),
     /// the pill's stop of a conversation recording
@@ -94,6 +98,24 @@ const UPDATE_LOOK: usize = 8;
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+/// A downloaded version installs by itself once nothing was dictated or recorded for this long.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+const QUIET_LOOK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// A newer version on offer.
+struct Offered {
+    v: updates::Version,
+    /// downloaded
+    ready: Option<updates::Ready>,
+}
+
+impl Offered {
+    fn view(&self) -> Update {
+        let v = self.v.version.clone();
+        if self.ready.is_some() { Update::Ready(v) } else { Update::Found(v) }
+    }
+}
+
 /// The page «Сторінка Movo» opens.
 const SITE: &str = "https://github.com/web-revizor/movo";
 
@@ -269,7 +291,8 @@ fn listen(s: &Settings, tx: &Sender<Event>) -> Result<Listener, String> {
     Ok(l)
 }
 
-pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
+/// `updated`: started after an update the person asked for, so the window opens.
+pub fn run(exe: &Path, settings_path: &Path, updated: bool) -> Result<(), String> {
     if !win::single_instance(settings_path) {
         return Err(tr("Movo вже запущено (значок в області сповіщень). Спершу закрийте його: клацніть значок правою кнопкою → Вийти.").into());
     }
@@ -331,7 +354,7 @@ pub fn run(exe: &Path, settings_path: &Path) -> Result<(), String> {
     let control = std::thread::Builder::new()
         .name("control".into())
         .spawn(move || {
-            if let Err(e) = control(s, dir, feed, pill, tx, rx, &exe2, &path2, run_value, cmd)
+            if let Err(e) = control(s, dir, feed, pill, tx, rx, &exe2, &path2, run_value, cmd, updated)
                 && let Ok(mut f) = fail.lock()
             {
                 *f = Some(e);
@@ -362,6 +385,7 @@ fn control(
     settings_path: &Path,
     run_value: RunValue,
     cmd: String,
+    updated: bool,
 ) -> Result<(), String> {
     let done = Mutex::new(tx.clone());
     let p2 = pill.clone();
@@ -459,8 +483,8 @@ fn control(
     if let Err(e) = c.parts.mic.sync(false) {
         c.parts.show(Show::Failure(trf("Мікрофон не відкрився: {}", &[&e])));
     }
-    if first {
-        open_settings(&c, &run_value, &cmd, &tx, true);
+    if first || updated {
+        open_settings(&c, &run_value, &cmd, &tx, first);
     }
     if !first {
         c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
@@ -473,13 +497,13 @@ fn control(
     let current = env!("CARGO_PKG_VERSION");
     if c.parts.s.last_seen_version != current {
         if let Some(w) = whatsnew::due(&c.parts.s.last_seen_version, !first, current).and_then(|from| whatsnew::after(&from, current, texts::current())) {
-            show_whatsnew(w, None, None, false);
+            show_whatsnew(w, None, None, false, false);
         }
         c.parts.s.last_seen_version = current.into();
         save_one(settings_path, |s| s.last_seen_version = current.into());
     }
     let found = tx.clone();
-    let looking = updates::start(c.parts.s.auto_update, move |s| {
+    let looking = updates::start(c.parts.s.check_updates, c.parts.s.installs_updates(), move |s| {
         let _ = found.send(Event::Update(s));
     });
     if !looking.available() {
@@ -743,10 +767,18 @@ fn apply_live(c: &mut Controller<Live>, new: Settings, tx: &Sender<Event>) {
 
 /// Opens «Що нового» (or shows the open one with `w`) on the UI thread. Before an update: `phase` makes it wait while
 /// a record runs, `tx` gets Оновити й перезапустити.
-fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sender<Event>>, focus: bool) {
+fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sender<Event>>, by_itself: bool, focus: bool) {
     pill::on_ui(move || {
         let hooks = settings_window::whatsnew::Hooks {
-            busy: Box::new(move || phase.as_ref().is_some_and(|p| p.lock().is_ok_and(|g| *g != Phase::Idle))),
+            stand: Box::new(move || {
+                let view = UPDATE_VIEW.lock().map_or(Update::Idle, |g| g.clone());
+                settings_window::whatsnew::Stand {
+                    busy: phase.as_ref().is_some_and(|p| p.lock().is_ok_and(|g| *g != Phase::Idle)),
+                    downloading: matches!(view, Update::Downloading(_)),
+                    failed: matches!(view, Update::NotDownloaded(_)),
+                    by_itself,
+                }
+            }),
             update: Box::new(move || {
                 if let Some(t) = &tx {
                     let _ = t.send(Event::Menu(UPDATE_NOW));
@@ -759,6 +791,26 @@ fn show_whatsnew(w: WhatsNew, phase: Option<Arc<Mutex<Phase>>>, tx: Option<Sende
     });
 }
 
+/// Nothing runs that a restart would break.
+fn free(c: &Controller<Live>) -> bool {
+    c.is_idle() && c.parts.records.phase() == Phase::Idle && !c.parts.records.passing()
+}
+
+/// Has the update applied; true: the program must end now.
+fn install(r: &updates::Ready, asked: bool) -> bool {
+    match updates::apply_after_exit(r, asked) {
+        Ok(()) => true,
+        Err(e) if asked => {
+            win::error_box(&trf("Не вдалося оновити: {}", &[&e]));
+            false
+        }
+        Err(e) => {
+            eprintln!("updates: {e}");
+            false
+        }
+    }
+}
+
 /// The tray's update line: the version offered, or none.
 fn offer_line(offer: &Mutex<Option<String>>, version: Option<String>) {
     if let Ok(mut g) = offer.lock() {
@@ -768,10 +820,14 @@ fn offer_line(offer: &Mutex<Option<String>>, version: Option<String>) {
 
 #[allow(clippy::too_many_arguments)] // the run's parts, each used here
 fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path: &Path, rv: &RunValue, cmd: &str, offer: Arc<Mutex<Option<String>>>, looking: &updates::Updates) {
-    let mut ready: Option<updates::Ready> = None;
-    // found while updating is off: kept for when it is turned on again
-    let mut parked: Option<updates::Ready> = None;
-    // the person asked for the look in progress: what it finds is offered even with updating off
+    // a newer version on offer; `hidden`: found while looking was turned off since, kept for when it is on again
+    let mut offered: Option<Offered> = None;
+    let mut hidden = false;
+    // Оновити й перезапустити was pressed: installed as soon as it is downloaded and no recording runs
+    let mut wanted = false;
+    let mut ticking = false;
+    let mut used_at = Instant::now();
+    // the person asked for the look in progress: what it finds is offered even with looking off
     let mut asked = false;
     // set while listening for a new button: stops it
     let mut learning: Option<Arc<AtomicBool>> = None;
@@ -783,8 +839,12 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
         if c.parts.records.phase() != Phase::Recording {
             offers.recording_ended();
         }
+        if !c.is_idle() || c.parts.records.phase() != Phase::Idle {
+            used_at = Instant::now();
+        }
         match ev {
             Event::Input(i, t) => {
+                used_at = Instant::now();
                 // dictation is paused while a conversation is recorded or processed
                 if learning.is_none() && c.parts.records.dictation_allowed() {
                     c.input(i, t);
@@ -860,20 +920,55 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 record_done(c, &dir, r);
             }
             Event::Menu(UPDATE) => {
-                if let Some(r) = &ready {
-                    let w = whatsnew::before(r.notes(), env!("CARGO_PKG_VERSION"), &r.version, texts::current());
-                    show_whatsnew(w, Some(c.parts.records.view()), Some(tx.clone()), true);
+                if let Some(o) = offered.as_ref().filter(|_| !hidden) {
+                    let w = whatsnew::before(&o.v.notes, env!("CARGO_PKG_VERSION"), &o.v.version, texts::current());
+                    let by_itself = c.parts.s.installs_updates() && c.parts.s.update_tried != o.v.version;
+                    show_whatsnew(w, Some(c.parts.records.view()), Some(tx.clone()), by_itself, true);
                 }
             }
-            Event::Menu(UPDATE_NOW) => {
-                // never in the middle of a recording; the line stays for later
-                if let Some(r) = &ready
-                    && c.is_idle()
-                    && c.parts.records.phase() == Phase::Idle
+            Event::Menu(UPDATE_NOW) => match &offered {
+                Some(o) if !hidden => match &o.ready {
+                    Some(r) if free(c) => {
+                        if install(r, true) {
+                            break;
+                        }
+                    }
+                    // never in the middle of a recording; the line stays for later
+                    Some(_) => {}
+                    None if wanted => {}
+                    None => {
+                        wanted = true;
+                        show_update(Update::Downloading(o.v.version.clone()));
+                        looking.download();
+                    }
+                },
+                _ => {}
+            },
+            Event::UpdateTick => {
+                let by_itself = |o: &Offered| c.parts.s.installs_updates() && c.parts.s.update_tried != o.v.version;
+                let quiet = if std::env::var_os(updates::SOURCE_ENV).is_some() { QUIET_LOOK / 10 } else { QUIET };
+                if let Some(o) = offered.as_ref().filter(|o| !hidden && o.ready.is_some()) {
+                    if wanted {
+                        let _ = tx.send(Event::Menu(UPDATE_NOW));
+                    } else if by_itself(o) && free(c) && !offers.in_call() && used_at.elapsed() >= quiet {
+                        let tx = tx.clone();
+                        pill::on_ui(move || {
+                            if !settings_window::is_open() && !settings_window::whatsnew::is_open() {
+                                let _ = tx.send(Event::UpdateFree);
+                            }
+                        });
+                    }
+                }
+            }
+            Event::UpdateFree => {
+                if let Some(r) = offered.as_ref().filter(|_| !hidden).and_then(|o| o.ready.as_ref())
+                    && free(c)
                 {
-                    match updates::apply_after_exit(r) {
-                        Ok(()) => break,
-                        Err(e) => win::error_box(&trf("Не вдалося оновити: {}", &[&e])),
+                    let v = r.version.version.clone();
+                    c.parts.s.update_tried = v.clone();
+                    save_one(path, |s| s.update_tried = v);
+                    if install(r, false) {
+                        break;
                     }
                 }
             }
@@ -882,13 +977,13 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     open_settings(c, rv, cmd, &tx, false);
                     pill::on_ui(settings_window::show_about);
                 }
-                if let Some(r) = parked.take() {
-                    // found earlier with updating off (the looking has stopped): offered now that it was asked for
-                    offer_line(&offer, Some(r.version.clone()));
-                    show_update(Update::Ready(r.version.clone()));
-                    ready = Some(r);
-                } else if let Some(r) = &ready {
-                    show_update(Update::Ready(r.version.clone()));
+                if let Some(o) = &offered {
+                    // found earlier, maybe with looking off since: offered now that it was asked for
+                    hidden = false;
+                    offer_line(&offer, Some(o.v.version.clone()));
+                    if !wanted {
+                        show_update(o.view());
+                    }
                 } else if UPDATE_VIEW.lock().is_ok_and(|u| matches!(*u, Update::Checking | Update::Downloading(_))) {
                     asked = true; // the look in progress answers
                 } else {
@@ -898,44 +993,70 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Menu(_) => break,
-            Event::Update(updates::Status::Ready(r)) => {
-                if c.parts.s.auto_update || asked {
-                    offer_line(&offer, Some(r.version.clone()));
-                    // asked in the open window: it says so there, no notice on top
-                    if !asked {
-                        c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&r.version]), Some(UPDATE));
-                    }
-                    show_update(Update::Ready(r.version.clone()));
-                    let (remind, v) = (tx.clone(), r.version.clone());
-                    let _ = std::thread::Builder::new().name("update-remind".into()).spawn(move || {
-                        std::thread::sleep(REMIND_AFTER);
-                        let _ = remind.send(Event::UpdateRemind(v));
-                    });
-                    ready = Some(r);
-                } else {
-                    parked = Some(r);
-                }
+            Event::Update(updates::Status::Checking | updates::Status::Latest | updates::Status::Failed(_)) if offered.is_some() => {}
+            Event::Update(updates::Status::Checking) => show_update(Update::Checking),
+            Event::Update(updates::Status::Latest) => {
                 asked = false;
+                show_update(Update::Latest);
             }
-            Event::Update(s) => {
-                let shown = match s {
-                    updates::Status::Checking => Update::Checking,
-                    updates::Status::Downloading(v) => Update::Downloading(v),
-                    updates::Status::Latest => Update::Latest,
-                    updates::Status::Failed(e) => {
-                        eprintln!("updates: {e}");
-                        Update::Failed
-                    }
-                    updates::Status::Ready(_) => continue, // the arm above
-                };
-                if matches!(shown, Update::Latest | Update::Failed) {
-                    asked = false;
+            Event::Update(updates::Status::Failed(e)) => {
+                eprintln!("updates: {e}");
+                asked = false;
+                show_update(Update::Failed);
+            }
+            Event::Update(updates::Status::Downloading(v)) => show_update(Update::Downloading(v.version)),
+            Event::Update(updates::Status::NotDownloaded(e)) => {
+                eprintln!("updates: {e}");
+                wanted = false;
+                asked = false;
+                if let Some(o) = offered.as_ref().filter(|_| !hidden) {
+                    show_update(Update::NotDownloaded(o.v.version.clone()));
+                } else {
+                    show_update(Update::Failed);
                 }
-                show_update(shown);
+            }
+            Event::Update(s @ (updates::Status::Found(_) | updates::Status::Ready(_))) => {
+                let o = match s {
+                    updates::Status::Ready(r) => Offered { v: r.version.clone(), ready: Some(r) },
+                    updates::Status::Found(v) => Offered { v, ready: None },
+                    _ => continue,
+                };
+                let version = o.v.version.clone();
+                let new = offered.as_ref().is_none_or(|old| old.v != o.v);
+                hidden = !(c.parts.s.check_updates || asked || wanted);
+                if o.ready.is_some() && !ticking {
+                    ticking = true;
+                    let tick = tx.clone();
+                    let _ = std::thread::Builder::new().name("update-tick".into()).spawn(move || {
+                        while tick.send(Event::UpdateTick).is_ok() {
+                            std::thread::sleep(if std::env::var_os(updates::SOURCE_ENV).is_some() { QUIET_LOOK / 30 } else { QUIET_LOOK });
+                        }
+                    });
+                }
+                if !hidden {
+                    offer_line(&offer, Some(version.clone()));
+                    show_update(o.view());
+                    if new {
+                        // asked in the open window: it says so there; one that installs by itself says so after
+                        if !asked && !(c.parts.s.installs_updates() && c.parts.s.update_tried != version) {
+                            c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&version]), Some(UPDATE));
+                        }
+                        let remind = tx.clone();
+                        let _ = std::thread::Builder::new().name("update-remind".into()).spawn(move || {
+                            std::thread::sleep(REMIND_AFTER);
+                            let _ = remind.send(Event::UpdateRemind(version));
+                        });
+                    }
+                }
+                offered = Some(o);
+                asked = false;
+                if wanted {
+                    let _ = tx.send(Event::Menu(UPDATE_NOW));
+                }
             }
             Event::UpdateRemind(v) => {
-                if ready.as_ref().is_some_and(|r| r.version == v) {
-                    c.parts.tray.notice_click(tr("Нова версія Movo чекає"), &trf("Версія {} готова: натисніть, щоб оновити.", &[&v]), Some(UPDATE));
+                if !hidden && offered.as_ref().is_some_and(|o| o.v.version == v) {
+                    c.parts.tray.notice_click(tr("Нова версія Movo чекає"), &trf("Версія {}: натисніть, щоб оновити.", &[&v]), Some(UPDATE));
                 }
             }
             Event::LearnStart => {
@@ -999,18 +1120,18 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 let started = c.parts.s.trigger.is_empty() && !new.trigger.is_empty();
                 apply_live(c, new, &tx);
                 c.parts.records.settings_changed(&c.parts.s);
-                looking.set(c.parts.s.auto_update);
-                // a found update is offered only while updating is on
-                if c.parts.s.auto_update {
-                    if let Some(r) = parked.take() {
-                        offer_line(&offer, Some(r.version.clone()));
-                        show_update(Update::Ready(r.version.clone()));
-                        ready = Some(r);
+                let installs = c.parts.s.installs_updates();
+                looking.set(c.parts.s.check_updates, installs);
+                // a found version is offered only while looking is on
+                if let Some(o) = &offered {
+                    if hidden == c.parts.s.check_updates {
+                        hidden = !hidden;
+                        offer_line(&offer, (!hidden).then(|| o.v.version.clone()));
+                        show_update(if hidden { Update::Idle } else { o.view() });
                     }
-                } else if let Some(r) = ready.take() {
-                    offer_line(&offer, None);
-                    show_update(Update::Idle);
-                    parked = Some(r);
+                    if installs && o.ready.is_none() {
+                        looking.download();
+                    }
                 }
                 if started {
                     c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));

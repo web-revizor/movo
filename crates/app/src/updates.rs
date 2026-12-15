@@ -1,19 +1,22 @@
 //! Updates of a copy installed by Setup.exe or unpacked from its portable zip: looked for soon after the start and
-//! once a day (or at once when asked), downloaded in the background, then offered; the next start applies a downloaded
-//! one anyway. Copies made otherwise (dev builds, the plain portable folder) never look.
+//! once a day (or at once when asked), then offered, or downloaded by itself when so set; the next start applies a
+//! downloaded one anyway. Copies made otherwise (dev builds, the plain portable folder) never look.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use velopack::sources::{FileSource, GithubSource, HttpSource};
-use velopack::{UpdateCheck, UpdateManager, VelopackAsset};
+use velopack::{UpdateCheck, UpdateInfo, UpdateManager, VelopackAsset};
 
 /// Where releases are published (a GitHub repository URL; its releases must be public to be found).
 pub const RELEASES_REPO: &str = "https://github.com/web-revizor/movo";
 /// For checks: a folder or an http(s) address with releases, used instead of `RELEASES_REPO`, looked at at once.
 pub const SOURCE_ENV: &str = "MOVO_UPDATES";
+
+/// The argument the program is started with after an update the person asked for.
+pub const BY_HAND: &str = "--updated";
 
 const FIRST_LOOK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
@@ -22,26 +25,36 @@ const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 #[derive(Clone, Debug)]
 pub enum Status {
     Checking,
-    /// a newer version found, its download running
-    Downloading(String),
     Latest,
-    /// the look or the download failed (no connection, the server refused): why
+    /// the look failed (no connection, the server refused): why
     Failed(String),
+    /// a newer version is there, not downloaded
+    Found(Version),
+    Downloading(Version),
+    /// the download failed: why
+    NotDownloaded(String),
     Ready(Ready),
+}
+
+/// A newer version as its release describes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Version {
+    pub version: String,
+    /// its notes as packed, Markdown; empty when it has none
+    pub notes: String,
+}
+
+impl Version {
+    fn of(asset: &VelopackAsset) -> Version {
+        Version { version: asset.Version.clone(), notes: asset.NotesMarkdown.clone() }
+    }
 }
 
 /// A downloaded update, ready to apply.
 #[derive(Clone, Debug)]
 pub struct Ready {
-    pub version: String,
+    pub version: Version,
     asset: VelopackAsset,
-}
-
-impl Ready {
-    /// What the release says it changed (its notes as packed, Markdown; empty when it has none).
-    pub fn notes(&self) -> &str {
-        &self.asset.NotesMarkdown
-    }
 }
 
 fn manager() -> Option<UpdateManager> {
@@ -56,9 +69,10 @@ fn manager() -> Option<UpdateManager> {
     um.ok()
 }
 
-/// The looking for updates, turned on and off by the setting; dropped when the program ends.
+/// The looking for updates, turned on and off by the settings; dropped when the program ends.
 pub struct Updates {
     on: Arc<AtomicBool>,
+    install: Arc<AtomicBool>,
     kick: Sender<Kick>,
     available: bool,
 }
@@ -70,11 +84,14 @@ enum Kick {
     On,
     /// the person asked: look even with the setting off
     Now,
+    /// download the version found
+    Download,
 }
 
 impl Updates {
-    /// Turned on, it looks at once (not after the day's wait).
-    pub fn set(&self, on: bool) {
+    /// `on`: look once a day (turned on, at once); `install`: download what is found without asking.
+    pub fn set(&self, on: bool, install: bool) {
+        self.install.store(install, Ordering::SeqCst);
         if on && !self.on.swap(true, Ordering::SeqCst) {
             let _ = self.kick.send(Kick::On);
         }
@@ -86,80 +103,112 @@ impl Updates {
         let _ = self.kick.send(Kick::Now);
     }
 
+    /// Downloads the version found last: `Downloading`, then `Ready` or `NotDownloaded`.
+    pub fn download(&self) {
+        let _ = self.kick.send(Kick::Download);
+    }
+
     /// Whether this copy can update itself at all.
     pub fn available(&self) -> bool {
         self.available
     }
 }
 
-/// Looks for updates in the background while `on` (or when asked with `check_now`); `report` gets each step, the
-/// looking stops at `Status::Ready`.
-pub fn start(on: bool, report: impl Fn(Status) + Send + 'static) -> Updates {
+/// Looks for updates in the background while `on` (or when asked with `check_now`) and downloads what it finds when
+/// `install` (or when asked with `download`); `report` gets each step, all of it ends at `Status::Ready`.
+pub fn start(on: bool, install: bool, report: impl Fn(Status) + Send + 'static) -> Updates {
     let (kick, rx) = std::sync::mpsc::channel();
-    let Some(um) = manager() else { return Updates { on: Arc::new(AtomicBool::new(on)), kick, available: false } };
-    let u = Updates { on: Arc::new(AtomicBool::new(on)), kick, available: true };
-    let flag = u.on.clone();
+    let um = manager();
+    let u = Updates { on: Arc::new(AtomicBool::new(on)), install: Arc::new(AtomicBool::new(install)), kick, available: um.is_some() };
+    let Some(um) = um else { return u };
+    let (flag, install) = (u.on.clone(), u.install.clone());
     let soon = if std::env::var(SOURCE_ENV).is_ok() { Duration::ZERO } else { FIRST_LOOK };
     let _ = std::thread::Builder::new().name("updates".into()).spawn(move || {
         // downloaded before and not applied yet: offered at once
-        let pending = |um: &UpdateManager| um.get_update_pending_restart().map(|asset| Ready { version: asset.Version.clone(), asset });
+        let pending = |um: &UpdateManager| um.get_update_pending_restart().map(|asset| Ready { version: Version::of(&asset), asset });
         if flag.load(Ordering::SeqCst)
             && let Some(r) = pending(&um)
         {
             report(Status::Ready(r));
             return;
         }
-        watch(&flag, &rx, soon, EVERY, || pending(&um).or_else(|| look(&um, &report)), |r| report(Status::Ready(r)));
+        let mut found: Option<UpdateInfo> = None;
+        watch(&flag, &rx, soon, EVERY, |download| {
+            if !download {
+                if let Some(r) = pending(&um) {
+                    report(Status::Ready(r));
+                    return true;
+                }
+                found = look(&um, &report);
+            }
+            match &found {
+                Some(info) if download || install.load(Ordering::SeqCst) => get(&um, info, &report),
+                Some(info) => {
+                    report(Status::Found(Version::of(&info.TargetFullRelease)));
+                    false
+                }
+                None => false,
+            }
+        });
     });
     u
 }
 
-/// Waits `first`, then `every` between looks, looking only while `on` or when asked with `Kick::Now`; `Kick::On` ends
-/// a wait early, the sender gone ends the watch.
-fn watch<R>(on: &AtomicBool, kick: &Receiver<Kick>, first: Duration, every: Duration, mut look: impl FnMut() -> Option<R>, found: impl FnOnce(R)) {
-    let mut wait = first;
+/// Waits `first`, then `every` between looks, looking (`act(false)`) only while `on` or when asked with `Kick::Now`;
+/// `Kick::On` ends a wait early, `Kick::Download` downloads (`act(true)`). Ends when `act` says so or the sender is gone.
+fn watch(on: &AtomicBool, kick: &Receiver<Kick>, first: Duration, every: Duration, mut act: impl FnMut(bool) -> bool) {
+    let mut next = Instant::now() + first;
     loop {
-        let asked = match kick.recv_timeout(wait) {
+        let asked = match kick.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Kick::Download) => {
+                if act(true) {
+                    return;
+                }
+                continue;
+            }
             Ok(Kick::Now) => true,
             Ok(Kick::On) | Err(RecvTimeoutError::Timeout) => false,
         };
-        wait = every;
-        if (asked || on.load(Ordering::SeqCst))
-            && let Some(r) = look()
-        {
-            found(r);
+        next = Instant::now() + every;
+        if (asked || on.load(Ordering::SeqCst)) && act(false) {
             return;
         }
     }
 }
 
-fn look(um: &UpdateManager, report: &impl Fn(Status)) -> Option<Ready> {
+fn look(um: &UpdateManager, report: &impl Fn(Status)) -> Option<UpdateInfo> {
     report(Status::Checking);
-    let info = match um.check_for_updates() {
-        Ok(UpdateCheck::UpdateAvailable(info)) => info,
-        Ok(_) => {
-            report(Status::Latest);
-            return None;
-        }
-        Err(e) => {
-            report(Status::Failed(e.to_string()));
-            return None;
-        }
-    };
-    let asset = info.TargetFullRelease.clone();
-    report(Status::Downloading(asset.Version.clone()));
-    if let Err(e) = um.download_updates(&info, None) {
-        report(Status::Failed(e.to_string()));
-        return None;
+    match um.check_for_updates() {
+        Ok(UpdateCheck::UpdateAvailable(info)) => return Some(*info),
+        Ok(_) => report(Status::Latest),
+        Err(e) => report(Status::Failed(e.to_string())),
     }
-    Some(Ready { version: asset.Version.clone(), asset })
+    None
 }
 
-/// Has the update applied once this process has ended (the caller then quits as usual), and the program started again.
-pub fn apply_after_exit(r: &Ready) -> Result<(), String> {
+/// Whether the download came to its end.
+fn get(um: &UpdateManager, info: &UpdateInfo, report: &impl Fn(Status)) -> bool {
+    let asset = info.TargetFullRelease.clone();
+    let version = Version::of(&asset);
+    report(Status::Downloading(version.clone()));
+    match um.download_updates(info, None) {
+        Ok(()) => {
+            report(Status::Ready(Ready { version, asset }));
+            true
+        }
+        Err(e) => {
+            report(Status::NotDownloaded(e.to_string()));
+            false
+        }
+    }
+}
+
+/// Has the update applied once this process has ended (the caller then quits as usual), and the program started again;
+/// `asked`: at the person's word, so it opens its window (`BY_HAND`).
+pub fn apply_after_exit(r: &Ready, asked: bool) -> Result<(), String> {
     let um = manager().ok_or_else(|| "no updates here".to_string())?;
-    um.wait_exit_then_apply_updates(&r.asset, false, true, Vec::<String>::new()).map_err(|e| e.to_string())
+    um.wait_exit_then_apply_updates(&r.asset, false, true, if asked { vec![BY_HAND] } else { vec![] }).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -170,44 +219,49 @@ mod tests {
 
     const MS: Duration = Duration::from_millis(1);
 
-    /// `watch` on its own thread; the number of looks so far and what `found` got.
-    fn run(on: bool, answer: Option<u32>, first: Duration, every: Duration) -> (Arc<AtomicBool>, mpsc::Sender<Kick>, Arc<AtomicUsize>, mpsc::Receiver<u32>) {
-        let (flag, (kick, rx), looks, (tx, got)) = (Arc::new(AtomicBool::new(on)), mpsc::channel(), Arc::new(AtomicUsize::new(0)), mpsc::channel());
-        let (f, l) = (flag.clone(), looks.clone());
+    /// `watch` on its own thread, ending at the first find when `answer`; the number of looks and of downloads so far.
+    fn run(on: bool, answer: bool, first: Duration, every: Duration) -> (Arc<AtomicBool>, mpsc::Sender<Kick>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+        let (flag, (kick, rx), looks, gets) = (Arc::new(AtomicBool::new(on)), mpsc::channel(), Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let (f, l, g) = (flag.clone(), looks.clone(), gets.clone());
         std::thread::spawn(move || {
-            watch(&f, &rx, first, every, || {
-                l.fetch_add(1, Ordering::SeqCst);
+            watch(&f, &rx, first, every, |download| {
+                if download { &g } else { &l }.fetch_add(1, Ordering::SeqCst);
                 answer
-            }, |r| {
-                let _ = tx.send(r);
             })
         });
-        (flag, kick, looks, got)
+        (flag, kick, looks, gets)
+    }
+
+    fn reaches(n: &AtomicUsize, want: usize) -> bool {
+        let t0 = Instant::now();
+        while n.load(Ordering::SeqCst) < want && t0.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(5 * MS);
+        }
+        n.load(Ordering::SeqCst) == want
     }
 
     #[test]
     fn turned_off_never_looks() {
-        let (_flag, _kick, looks, got) = run(false, Some(7), 20 * MS, 20 * MS);
+        let (_flag, _kick, looks, _) = run(false, true, 20 * MS, 20 * MS);
         std::thread::sleep(200 * MS);
         assert_eq!(looks.load(Ordering::SeqCst), 0);
-        assert!(got.try_recv().is_err());
     }
 
     #[test]
-    fn turned_on_looks_at_once_and_stops_at_a_find() {
+    fn turned_on_looks_at_once_and_stops_when_done() {
         let day = Duration::from_secs(10);
-        let (flag, kick, looks, got) = run(false, Some(7), day, day);
+        let (flag, kick, looks, _) = run(false, true, day, day);
         std::thread::sleep(50 * MS);
         flag.store(true, Ordering::SeqCst);
         kick.send(Kick::On).unwrap();
-        assert_eq!(got.recv_timeout(Duration::from_secs(2)), Ok(7), "looked when turned on, not after the wait");
-        std::thread::sleep(150 * MS);
-        assert_eq!(looks.load(Ordering::SeqCst), 1, "the looking stops once one is found");
+        assert!(reaches(&looks, 1), "looked when turned on, not after the wait");
+        std::thread::sleep(50 * MS);
+        assert!(kick.send(Kick::Now).is_err(), "the looking stops once a version is ready");
     }
 
     #[test]
     fn on_looks_soon_then_again_each_period() {
-        let (_flag, _kick, looks, _got) = run(true, None, 100 * MS, 100 * MS);
+        let (_flag, _kick, looks, _) = run(true, false, 100 * MS, 100 * MS);
         std::thread::sleep(30 * MS);
         assert_eq!(looks.load(Ordering::SeqCst), 0, "not before the first wait");
         std::thread::sleep(500 * MS);
@@ -216,10 +270,20 @@ mod tests {
     }
 
     #[test]
+    fn a_download_asked_for_looks_nowhere_and_keeps_the_next_look() {
+        let (_flag, kick, looks, gets) = run(true, false, 300 * MS, Duration::from_secs(10));
+        std::thread::sleep(100 * MS);
+        kick.send(Kick::Download).unwrap();
+        assert!(reaches(&gets, 1));
+        assert_eq!(looks.load(Ordering::SeqCst), 0);
+        assert!(reaches(&looks, 1), "the look still comes at its time");
+    }
+
+    #[test]
     fn ends_when_the_program_lets_go() {
         let (flag, (kick, rx)) = (AtomicBool::new(true), mpsc::channel::<Kick>());
         drop(kick);
-        let done = std::thread::spawn(move || watch(&flag, &rx, Duration::from_secs(10), Duration::from_secs(10), || None::<u32>, |_| {}));
+        let done = std::thread::spawn(move || watch(&flag, &rx, Duration::from_secs(10), Duration::from_secs(10), |_| false));
         std::thread::sleep(200 * MS);
         assert!(done.is_finished(), "no 10 s wait once the sender is gone");
     }
@@ -227,16 +291,11 @@ mod tests {
     #[test]
     fn asking_looks_at_once_even_when_turned_off() {
         let day = Duration::from_secs(10);
-        let (_flag, kick, looks, got) = run(false, None, day, day);
+        let (_flag, kick, looks, _) = run(false, false, day, day);
         kick.send(Kick::Now).unwrap();
-        let t0 = std::time::Instant::now();
-        while looks.load(Ordering::SeqCst) == 0 && t0.elapsed() < Duration::from_secs(2) {
-            std::thread::sleep(5 * MS);
-        }
-        assert_eq!(looks.load(Ordering::SeqCst), 1, "looked once when asked, the setting off");
+        assert!(reaches(&looks, 1), "looked once when asked, the setting off");
         kick.send(Kick::On).unwrap();
         std::thread::sleep(100 * MS);
         assert_eq!(looks.load(Ordering::SeqCst), 1, "a turn-on kick while off does not look");
-        assert!(got.try_recv().is_err());
     }
 }

@@ -102,8 +102,12 @@ pub struct Settings {
     pub records_lang: String,
     /// Save each dictation's audio and text for diagnostics (`keep`).
     pub keep_dictations: bool,
-    /// New versions are looked for, downloaded and installed at a start (off: none of it).
+    /// New versions are looked for once a day and offered (off: only when asked).
+    pub check_updates: bool,
+    /// ... and downloaded and installed by themselves (`installs_updates`).
     pub auto_update: bool,
+    /// The version installed by itself last: never tried twice, so one that fails cannot restart Movo over and over.
+    pub update_tried: String,
     /// The version whose changes were shown last («Що нового» after an update); empty: none yet.
     pub last_seen_version: String,
     /// The file as read (key order, unknown keys); rewritten with the fields above on save.
@@ -150,7 +154,9 @@ impl Default for Settings {
             records_model: catalog::BUILT_IN.into(),
             records_lang: String::new(),
             keep_dictations: false,
+            check_updates: true,
             auto_update: true,
+            update_tried: String::new(),
             last_seen_version: String::new(),
             doc: Map::new(),
             broken: false,
@@ -340,7 +346,10 @@ impl Settings {
                 langs_ok(s).then(|| s.split(',').map(str::trim).collect::<Vec<_>>().join(","))
             }),
             keep_dictations: r.get("keep_dictations", d.keep_dictations, Value::as_bool),
+            // up to 1.3.0 one switch, `auto_update`, meant both
+            check_updates: r.get("check_updates", doc.get("auto_update").and_then(Value::as_bool).unwrap_or(d.check_updates), Value::as_bool),
             auto_update: r.get("auto_update", d.auto_update, Value::as_bool),
+            update_tried: r.get("update_tried", d.update_tried, |v| v.as_str().map(str::to_string)),
             last_seen_version: r.get("last_seen_version", d.last_seen_version, |v| v.as_str().map(str::to_string)),
             doc: Map::new(),
             broken: false,
@@ -392,7 +401,9 @@ impl Settings {
             ("records_model", json!(self.records_model)),
             ("records_lang", json!(self.records_lang)),
             ("keep_dictations", json!(self.keep_dictations)),
+            ("check_updates", json!(self.check_updates)),
             ("auto_update", json!(self.auto_update)),
+            ("update_tried", json!(self.update_tried)),
             ("last_seen_version", json!(self.last_seen_version)),
         ];
         for (k, v) in known {
@@ -468,6 +479,11 @@ impl Settings {
             v[..=i].rotate_right(1);
         }
         v
+    }
+
+    /// New versions install by themselves.
+    pub fn installs_updates(&self) -> bool {
+        self.check_updates && self.auto_update
     }
 
     pub fn langs(&self) -> Vec<&str> {
@@ -582,9 +598,14 @@ mod tests {
     #[test]
     fn updates_on_unless_turned_off() {
         let (s, _) = Settings::parse(OLD);
-        assert!(s.auto_update);
+        assert!(s.check_updates && s.installs_updates());
         let (mut s, bad) = Settings::parse(r#"{"auto_update": false}"#);
-        assert!(bad.is_empty() && !s.auto_update);
+        assert!(bad.is_empty() && !s.auto_update && !s.check_updates, "the one switch up to 1.3.0 meant both");
+        s.check_updates = true;
+        let s2 = Settings::parse(&s.to_json()).0;
+        assert!(s2.check_updates && !s2.installs_updates(), "only looked for");
+        let (s3, _) = Settings::parse(r#"{"check_updates": false, "auto_update": true}"#);
+        assert!(s3.auto_update && !s3.installs_updates(), "never installed without looking");
         s.auto_update = true;
         assert!(Settings::parse(&s.to_json()).0.auto_update);
         assert_eq!(s.last_seen_version, "", "no version seen yet");

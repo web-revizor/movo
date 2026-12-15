@@ -2,18 +2,20 @@
 
 python -X utf8 tools/check_release.py
 
-Needs the portable folder (tools/make_portable.py). Packs it twice with tools/make_release.py under its own id
-(movo-check, no shortcuts) into a temporary update feed: as 2.0.0 and as 2.0.1. Then:
+Needs the portable folder (tools/make_portable.py). Packs it three times with tools/make_release.py under its own id
+(movo-check, no shortcuts) into a temporary update feed: as 2.0.0, 2.0.1 and 2.0.2. Then:
   Setup.exe --silent installs 2.0.0 into a temporary folder (a silent install does not start it: the stub its Start
   menu shortcut runs does, windows open off screen and inactive through
   MOVO_QUIET_WINDOWS; updates come from the feed through MOVO_UPDATES); its first start makes the settings folder
   and file with no message box; a settings file an earlier version kept
   above the program's folder is taken over into the user's settings folder (MOVO_SETTINGS_DIR, a temporary one in
   place of %AppData%\\Movo), and those settings are kept through what follows;
-  started again with 2.0.1 in the feed and updating turned off, it downloads nothing until Перевірити оновлення
-  (id 9, the menu's line) opens the settings window and asks, then downloads it; the tray's update line (id 4) opens
-  «Що нового», its Оновити й перезапустити (id 7, as the window sends it) quits it, Update.exe applies 2.0.1 and
-  starts it again, the settings are still there;
+  started again with 2.0.1 in the feed and both update switches off, it looks for nothing until Перевірити оновлення
+  (id 9, the menu's line) opens the settings window and finds it, not downloading it; the tray's update line (id 4)
+  opens «Що нового», its Оновити й перезапустити (id 7, as the window sends it) downloads it and quits, Update.exe
+  applies 2.0.1 and starts it again with its window open, the settings are still there;
+  with both switches on 2.0.2 is downloaded and installed by itself while nobody uses the copy, which starts again
+  without a window;
   Setup.exe run again over the install keeps them too;
   uninstalling removes the folder and the copy's entry in the installed programs, leaves the settings and the user's
   own start-with-Windows value as they were.
@@ -119,7 +121,7 @@ def steps(feed: Path, root: Path, env: dict):
 
     release(feed, "2.0.1")
     check(any(f.name.endswith("2.0.1-delta.nupkg") for f in feed.iterdir()), "2.0.1 comes with a delta from 2.0.0")
-    s["auto_update"] = False
+    s["check_updates"] = s["auto_update"] = False
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     # where a downloaded model is kept (crates/catalog, store.rs)
     model = settings.parent / "models" / "parakeet-uk" / "tokens.txt"
@@ -136,17 +138,16 @@ def steps(feed: Path, root: Path, env: dict):
         check_app.u.PostMessageW(tray, 0x0111, 9, 0)  # the menu's line; the window's button sends 8
         shown = lambda: windows_of(started[0], "Window Class", check_app.SETTINGS_TITLE)  # noqa: E731
         check(bool(until(shown, 10)), "Перевірити оновлення in the menu opens the settings window")
-    got = until(downloaded, 90)
-    check(bool(got), "Перевірити оновлення finds 2.0.1 and downloads it in the background, updating off")
-    if not (got and tray):
+    if not tray:
         return
+    check(not until(downloaded, 8), "a found version is not downloaded by itself")
     check(version_of(root) == "2.0.0", "nothing changes before the update line is chosen")
     for w in shown():
         check_app.u.PostMessageW(w, 0x0010, 0, 0)
     until(lambda: not shown(), 5)
 
     def opened():
-        # the line shows once the copy has taken the download; until then choosing it does nothing
+        # the line shows once the version is found; until then choosing it does nothing
         check_app.u.PostMessageW(tray, 0x0111, 4, 0)
         # a window titled Movo besides the tray's own hidden one
         return bool(until(lambda: len(windows_of(started[0], None, "Movo")) > len(windows_of(started[0], "movo-tray")), 2))
@@ -163,16 +164,33 @@ def steps(feed: Path, root: Path, env: dict):
     check(bool(until(chosen, 90)), f"Оновити й перезапустити applies 2.0.1 ({version_of(root)!r})")
     again = until(lambda: pids(exe), 30)
     check(bool(again) and (not started or again[0] != started[0]), "and starts it again")
+    windows = lambda: windows_of(pids(exe)[0], "Window Class", check_app.SETTINGS_TITLE) if pids(exe) else []  # noqa: E731
+    check(bool(until(windows, 20)), "updated at the person's word, it opens its window")
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135", "settings kept through the update")
     check(model.is_file(), "a downloaded model kept through the update")
     quit_app(exe)
 
+    release(feed, "2.0.2")
+    s["check_updates"] = s["auto_update"] = True
+    settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    subprocess.Popen([str(exe)], env=env)
+    before = until(lambda: pids(exe), 30)
+    check(bool(until(lambda: version_of(root) == "2.0.2", 120)), f"both switches on: 2.0.2 installs by itself ({version_of(root)!r})")
+    again = until(lambda: [p for p in pids(exe) if p not in (before or [])], 30)
+    check(bool(again), "and Movo starts again")
+    if again:
+        tray_of(again[0])
+        check(not until(windows, 5), "updated by itself, it opens no window")
+    quit_app(exe)
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    check(s.get("update_tried") == "2.0.2" and s.get("trigger") == "key:135", "the version tried is kept, the settings too")
+
     # Setup run again over the install (a reinstall) replaces the whole install folder
     s["overlay_size"] = 140
     settings.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
     subprocess.run([str(feed / f"{ID}-win-Setup.exe"), "--silent", "--installto", str(root)], env=env, timeout=180)
-    check(version_of(root) == "2.0.1", f"Setup run again installs over the copy ({version_of(root)!r})")
+    check(version_of(root) == "2.0.2", f"Setup run again installs over the copy ({version_of(root)!r})")
     quit_app(exe)  # a reinstall may start it
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 140 and s.get("trigger") == "key:135", "settings kept through a reinstall")

@@ -36,7 +36,7 @@ fn main() -> ExitCode {
     let auto_update = std::env::current_exe()
         .ok()
         .and_then(|e| settings::Settings::load(&live::settings_path(&e)).ok())
-        .is_none_or(|(s, _)| s.auto_update);
+        .is_none_or(|(s, _)| s.installs_updates());
     // first: Setup.exe, updates and uninstalling start the exe with their own arguments and expect it to end
     velopack::VelopackApp::build()
         .set_auto_apply_on_startup(auto_update)
@@ -86,7 +86,8 @@ fn main() -> ExitCode {
                 }
             };
         }
-        None => live::run(&exe, &path),
+        None => live::run(&exe, &path, false),
+        Some(updates::BY_HAND) => live::run(&exe, &path, true),
         Some(o) => Err(texts::trf("Невідомий параметр {}", &[&o])),
     };
     match r {

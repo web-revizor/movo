@@ -180,6 +180,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
             .map(|l| l.as_ref().map_or_else(|| tr("Як для диктування").to_string(), |l| langs_label(l)))
             .collect(),
         records_lang,
+        check_updates: s.check_updates,
         auto_update: s.auto_update,
     };
     (f, Lists { langs, records_langs, devices: devs, threads, beams, clicks, shortest })
@@ -243,6 +244,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     if let Some(l) = lists.records_langs.get(f.records_lang) {
         s.records_lang = l.as_ref().map(|l| l.join(",")).unwrap_or_default();
     }
+    s.check_updates = f.check_updates;
     s.auto_update = f.auto_update;
     if let Some(t) = lists.threads.get(f.threads) {
         s.threads = *t;
@@ -423,11 +425,14 @@ mod tests {
     fn update_switch_reaches_the_settings() {
         let s = settings(|_| {});
         let (mut f, lists) = form(&s, &model(), &[], false);
-        assert!(f.auto_update);
+        assert!(f.check_updates && f.auto_update);
         f.auto_update = false;
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
-        assert!(!back.auto_update);
+        assert!(back.check_updates && !back.auto_update);
+        f.check_updates = false;
+        apply(&f, &lists, &mut back);
+        assert!(!back.check_updates);
     }
 
     #[test]

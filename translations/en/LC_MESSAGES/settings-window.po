@@ -146,11 +146,17 @@ msgstr "Show the text while recording"
 msgid "Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису"
 msgstr "Adds load on the computer during the call. The text appears after the recording either way"
 
-msgid "Оновлюватися автоматично"
-msgstr "Update automatically"
+msgid "Автоматично перевіряти оновлення"
+msgstr "Check for updates automatically"
 
-msgid "Нова версія встановиться під час наступного запуску"
-msgstr "A new version is installed at the next start"
+msgid "Покаже, що нового, а встановлювати чи ні, вирішите ви"
+msgstr "Shows what is new and leaves installing to you"
+
+msgid "Автоматично встановлювати оновлення"
+msgstr "Install updates automatically"
+
+msgid "Нова версія встановиться сама, коли ви не користуєтеся Movo"
+msgstr "A new version installs itself while you are not using Movo"
 
 msgid "Швидкодія"
 msgstr "Performance"
@@ -266,8 +272,17 @@ msgstr "Update and restart"
 msgid "Триває запис розмови. Оновити можна буде, коли він завершиться."
 msgstr "A conversation is being recorded: you can update once it ends."
 
-msgid "Якщо відкласти, Movo оновиться під час наступного запуску."
-msgstr "If you put it off, Movo will update the next time it starts."
+msgid "Якщо відкласти, Movo оновиться, коли ви ним не користуватиметеся."
+msgstr "If you put it off, Movo will update while you are not using it."
+
+msgid "Завантажуємо…"
+msgstr "Downloading…"
+
+msgid "Movo перезапуститься, коли завантажить нову версію."
+msgstr "Movo will restart once the new version is downloaded."
+
+msgid "Не вдалося завантажити. Перевірте з'єднання з інтернетом і спробуйте ще раз."
+msgstr "Could not download it. Check your internet connection and try again."
 
 msgid "Видалити запис"
 msgstr "Delete record"
@@ -349,6 +364,9 @@ msgstr "You have the latest version"
 
 msgid "Не вдалося перевірити. Перевірте з'єднання з інтернетом."
 msgstr "Couldn't check. Check your internet connection."
+
+msgid "Не вдалося завантажити версію {}. Перевірте з'єднання з інтернетом."
+msgstr "Could not download version {}. Check your internet connection."
 
 msgid "Версія {} готова до встановлення"
 msgstr "Version {} is ready to install"

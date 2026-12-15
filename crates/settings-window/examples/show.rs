@@ -131,6 +131,7 @@ fn sample() -> Form {
         threads: 4,
         speeds: ["Швидше", "Звичайно", "Точніше"].map(String::from).to_vec(),
         speed: 1,
+        check_updates: true,
         auto_update: true,
     }
 }
@@ -498,7 +499,7 @@ fn main() {
                 let s = saved.borrow();
                 let f = s.first();
                 ok(s.len() == 1, "Зберегти gives the values back once");
-                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.auto_update), "the records settings come back as given");
+                ok(f.is_some_and(|f| f.records_offer && f.records_speakers && !f.records_keep_audio && f.record_format == 0 && !f.records_delete_on_uninstall && f.threads == 4 && f.speed == 1 && f.check_updates && f.auto_update), "the records settings come back as given");
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0 && f.text_start == 2 && f.text_end == 1), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
@@ -727,6 +728,11 @@ fn main() {
                 w(|ui| ui.invoke_update_check());
                 settings_window::update_state("1.2.0", &Update::Downloading("1.3.0".into()));
                 ok(w(|ui| ui.get_update_kind() == 3 && ui.get_update_version() == "1.3.0") == Some(true), "the download of a found version shows");
+                settings_window::update_state("1.2.0", &Update::NotDownloaded("1.3.0".into()));
+                shot("update-not-downloaded");
+                ok(w(|ui| ui.get_fits()) == Some(true), "a failed download fits beside its buttons");
+                settings_window::update_state("1.2.0", &Update::Found("1.3.0".into()));
+                shot("update-found");
                 settings_window::update_state("1.2.0", &Update::Ready("1.3.0".into()));
             }
             36 => {
@@ -986,7 +992,7 @@ mod tour {
             .map(|r| Notes { date: super::changelog::date_label(&r.date, lang), name: r.version, new: r.new, fixed: r.fixed })
             .collect();
         let w = WhatsNew { before: true, version: TO.into(), from: FROM.into(), notes };
-        whatsnew::open(w, Hooks { busy: Box::new(|| false), update: Box::new(|| {}) }, false).unwrap();
+        whatsnew::open(w, Hooks { stand: Box::new(Default::default), update: Box::new(|| {}) }, false).unwrap();
         Script {
             length: LENGTH,
             path: PATH,
@@ -1209,7 +1215,7 @@ mod whatsnew_check {
     use std::path::PathBuf;
     use std::rc::Rc;
 
-    use settings_window::whatsnew::{self, Hooks, Notes, WhatsNew};
+    use settings_window::whatsnew::{Stand, self, Hooks, Notes, WhatsNew};
     use slint::{ComponentHandle, Model};
 
     pub struct Check {
@@ -1235,7 +1241,7 @@ mod whatsnew_check {
 
         fn hooks(&self) -> Hooks {
             let (busy, updates) = (self.busy.clone(), self.updates.clone());
-            Hooks { busy: Box::new(move || busy.get()), update: Box::new(move || *updates.borrow_mut() += 1) }
+            Hooks { stand: Box::new(move || Stand { busy: busy.get(), by_itself: true, ..Default::default() }), update: Box::new(move || *updates.borrow_mut() += 1) }
         }
 
         fn shot(&self, name: &str) {
