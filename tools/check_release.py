@@ -183,6 +183,7 @@ def steps(feed: Path, root: Path, env: dict):
     subprocess.run([str(root / "Update.exe"), "--silent", "uninstall"], env=env, timeout=120)
     check(bool(until(lambda: not (root / "current").exists(), 30)), "uninstalling removes the program")
     check(not uninstall_entry(), "and its entry in the installed programs")
+    check(not model.parent.parent.exists(), "the downloaded model goes with it")
     check(settings.is_file(), "the user's settings stay after uninstalling, for a later install")
     check(check_app.run_value() == run_before, "the user's start-with-Windows value stays as it was")
 

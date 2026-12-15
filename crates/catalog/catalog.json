@@ -39,25 +39,29 @@
       "files": [
         {
           "name": "encoder.int8.onnx",
-          "url": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/encoder.int8.onnx",
+          "url": "https://github.com/web-revizor/movo-models/releases/download/parakeet-uk-8edc8db/encoder.int8.onnx",
+          "mirror": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/encoder.int8.onnx",
           "size": 652836023,
           "sha256": "e0ee98f1a7dcd862f8ad124a7483ebd3fb97ed26f7d7705ec8e37fcfae955128"
         },
         {
           "name": "decoder.int8.onnx",
-          "url": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/decoder.int8.onnx",
+          "url": "https://github.com/web-revizor/movo-models/releases/download/parakeet-uk-8edc8db/decoder.int8.onnx",
+          "mirror": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/decoder.int8.onnx",
           "size": 11845274,
           "sha256": "46427cd2a708c9982492b286464738980f124eff78003d88e24025b63229ab0d"
         },
         {
           "name": "joiner.int8.onnx",
-          "url": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/joiner.int8.onnx",
+          "url": "https://github.com/web-revizor/movo-models/releases/download/parakeet-uk-8edc8db/joiner.int8.onnx",
+          "mirror": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/joiner.int8.onnx",
           "size": 6355277,
           "sha256": "cbaf41a8d824cfa6c33d9db30a3765408b81fbc4b1e6a89967e5e9c1e203277e"
         },
         {
           "name": "tokens.txt",
-          "url": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/tokens.txt",
+          "url": "https://github.com/web-revizor/movo-models/releases/download/parakeet-uk-8edc8db/tokens.txt",
+          "mirror": "https://huggingface.co/byte24/parakeet-tdt-0.6b-v3-uk-int8-sherpa/resolve/8edc8db756eda3cdb15093b86241d6eb6e1bf690/tokens.txt",
           "size": 93939,
           "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
         }

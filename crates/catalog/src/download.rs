@@ -223,7 +223,10 @@ fn run(m: &Model, folder: &Path, job: Job) -> Result<(), Error> {
             have = 0;
         }
         if have < f.size {
-            let body = job.fetch.get(&f.url, have)?;
+            let body = match (job.fetch.get(&f.url, have), &f.mirror) {
+                (Err(Error::Network(_)), Some(m)) => job.fetch.get(m, have)?,
+                (r, _) => r?,
+            };
             if body.from != have {
                 // the server sent the whole file: start this one over
                 done -= have;
@@ -410,6 +413,23 @@ mod tests {
         net.ignore_range = true;
         assert!(get(&s, &m, &net, &AtomicBool::new(false), None).0.is_ok());
         assert_eq!(std::fs::read(s.folder(&m).join("encoder.onnx")).unwrap(), FILES[0]);
+    }
+
+    #[test]
+    fn the_mirror_is_asked_when_the_address_does_not_answer() {
+        let s = Store::new(temp("dl-mirror"));
+        let mut m = small("dl-mirror", &FILES);
+        let mut net = Mem::new(&m, &FILES);
+        // the first address of the decoder is gone
+        let gone = std::mem::replace(&mut m.files[1].url, "https://gone.invalid/decoder.onnx".into());
+        assert!(matches!(get(&s, &m, &net, &AtomicBool::new(false), None).0, Err(Error::Network(_))), "no mirror");
+        m.files[1].mirror = Some(gone);
+        net.asked.get_mut().unwrap().clear();
+        assert!(get(&s, &m, &net, &AtomicBool::new(false), None).0.is_ok());
+        assert_eq!(s.status(&m), Status::Ready);
+        let asked = net.asked.lock().unwrap();
+        assert_eq!(asked.iter().filter(|a| a.0 == "decoder.onnx").count(), 2);
+        assert_eq!(asked.iter().filter(|a| a.0 == "joiner.onnx").count(), 1, "the mirror only when needed");
     }
 
     #[test]

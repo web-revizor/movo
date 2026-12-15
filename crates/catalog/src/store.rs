@@ -363,6 +363,7 @@ pub(crate) mod tests {
             .map(|(i, c)| File {
                 name: names[i].to_string(),
                 url: format!("https://example.invalid/{}", names[i]),
+                mirror: None,
                 size: c.len() as u64,
                 sha256: hex(&Sha256::digest(c)),
             })

@@ -439,9 +439,16 @@ impl Records {
     }
 }
 
-/// Movo is being uninstalled: the records under `root` go too when the settings at `settings` ask for it. The
-/// number of records deleted.
+/// Movo is being uninstalled: the downloaded models beside `settings` go with it (a later install can download them
+/// again), and the records under `root` too when the settings ask for it. The number of records deleted.
 pub fn on_uninstall(settings: &Path, root: &Path) -> Result<usize, String> {
+    if let Some(dir) = settings.parent() {
+        let store = Settings::models_store(dir);
+        for m in catalog::all().iter().filter(|m| !m.built_in) {
+            let _ = store.delete(m);
+        }
+        let _ = std::fs::remove_dir(&store.dir); // only when empty
+    }
     let (s, _) = Settings::load(settings)?;
     if s.records_delete_on_uninstall { records::delete_all(root) } else { Ok(0) }
 }
@@ -475,13 +482,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (settings, root) = (dir.join("settings.json"), dir.join("records"));
         let rec = records::create(&root, std::time::SystemTime::now()).unwrap();
+        let models = dir.join("models");
+        std::fs::create_dir_all(models.join("parakeet-uk")).unwrap();
+        for f in ["tokens.txt", "encoder.int8.onnx.part", "ready.json"] {
+            std::fs::write(models.join("parakeet-uk").join(f), b"x").unwrap();
+        }
+        std::fs::create_dir_all(models.join("mine")).unwrap();
         assert_eq!(on_uninstall(&settings, &root), Ok(0), "no settings file: the records stay");
+        assert!(!models.join("parakeet-uk").exists() && models.join("mine").is_dir(), "the downloaded model goes, nothing else");
+        std::fs::remove_dir(models.join("mine")).unwrap();
         std::fs::write(&settings, r#"{"records_delete_on_uninstall": false}"#).unwrap();
         assert_eq!(on_uninstall(&settings, &root), Ok(0));
         assert!(rec.dir.is_dir());
         std::fs::write(&settings, r#"{"records_delete_on_uninstall": true}"#).unwrap();
         assert_eq!(on_uninstall(&settings, &root), Ok(1));
         assert!(!root.exists() && settings.is_file(), "the settings stay as before");
+        assert!(!models.exists(), "the emptied models folder goes too");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

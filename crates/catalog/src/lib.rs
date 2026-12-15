@@ -58,6 +58,8 @@ pub struct License {
 pub struct File {
     pub name: String,
     pub url: String,
+    /// the same file elsewhere, asked when `url` does not answer
+    pub mirror: Option<String>,
     pub size: u64,
     /// lower-case hex
     pub sha256: String,
@@ -199,7 +201,8 @@ fn model(v: &Value) -> Result<Model, String> {
             if !plain_name(&name) {
                 return Err(format!("{name}: not a plain file name"));
             }
-            if !url.starts_with("https://") {
+            let mirror = f["mirror"].as_str().map(str::to_string);
+            if !url.starts_with("https://") || mirror.as_ref().is_some_and(|m| !m.starts_with("https://")) {
                 return Err(format!("{name}: the address must be https"));
             }
             if sha256.len() != 64 || !sha256.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -209,7 +212,7 @@ fn model(v: &Value) -> Result<Model, String> {
             if size == 0 {
                 return Err(format!("{name}: size 0"));
             }
-            Ok(File { name, url, size, sha256 })
+            Ok(File { name, url, mirror, size, sha256 })
         })
         .collect::<Result<Vec<_>, String>>()
         .map_err(|e| format!("{id}: {e}"))?;
@@ -269,7 +272,7 @@ mod tests {
         assert!(p.modified && p.third_party_build);
         let roles: Vec<(Role, &str)> = p.credits.iter().map(|c| (c.role, c.name.as_str())).collect();
         assert_eq!(roles, [(Role::Base, "NVIDIA"), (Role::Language, "ihnatov-yuri"), (Role::Build, "byte24")]);
-        assert!(p.files.iter().all(|f| f.url.contains(&p.version)), "every file is pinned to the version");
+        assert!(p.files.iter().all(|f| f.url.contains(&p.version[..7]) && f.mirror.as_ref().unwrap().contains(&p.version)), "every file is pinned to the version");
         assert_eq!(all.len(), 2);
     }
 
