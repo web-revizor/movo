@@ -47,7 +47,7 @@ pub fn read(path: &str) -> Result<(Vec<f32>, u32), String> {
     for f in data.chunks_exact(frame) {
         let mut sum = 0.0;
         for c in f.chunks_exact(bps) {
-            sum += sample(c).ok_or(format!("{path}: unsupported format tag {tag}, {bits} bits"))?;
+            sum += sample(c).ok_or_else(|| format!("{path}: unsupported format tag {tag}, {bits} bits"))?;
         }
         mono.push(sum / ch as f32);
     }
