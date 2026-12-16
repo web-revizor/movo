@@ -8,7 +8,7 @@ portable folder --app with --exe in it, in a %TEMP% folder of its own, then: not
 download, cancel (nothing stays), download again, the program killed in the middle, resume; «Використовувати для
 записів» saved; a sample call processed with the model, which cannot be deleted meanwhile and leaves memory after;
 a damaged file: the built-in model writes the text and the record says so; download again; delete.
-The buttons are found by their place in the 900 x 540 window (settings.slint): a moved button fails the check.
+The buttons are found by their place in the window as it opens, 960 x 600 (settings.slint): a moved button fails the check.
 Needs ~1.5 GB free. The folder and the program are removed at the end, also after a failure.
 """
 import argparse
@@ -28,8 +28,9 @@ from check_app import SETTINGS_TITLE, memory_mb, u, until, windows_of  # noqa: E
 from run_checks import HIDDEN, ROOT  # noqa: E402
 
 SAMPLE = ROOT / "samples" / "dialog" / "uk-mixed"
-# the page, the second model, its button right under the line, and the same button with one more row above it
-PAGE, PARAKEET, BUTTON, LOWER, SAVE = (97, 232), (290, 121), (470, 337), (470, 363), (842, 512)
+# the page, the second model, its button right under the line, and the same button with one more row above it;
+# Зберегти from the window's bottom right corner (negative: counted from the right and the bottom)
+PAGE, PARAKEET, BUTTON, LOWER, SAVE = (97, 232), (290, 121), (470, 322), (470, 348), (-58, -28)
 fails: list[str] = []
 
 
@@ -55,8 +56,9 @@ class App:
     def click(self, at):
         r = wt.RECT()
         ctypes.windll.user32.GetClientRect(self.h, ctypes.byref(r))
-        k = r.right / 900
-        place = int(at[1] * k) << 16 | int(at[0] * k)
+        k = ctypes.windll.user32.GetDpiForWindow(self.h) / 96
+        x, y = (r.right + at[0] * k if at[0] < 0 else at[0] * k), (r.bottom + at[1] * k if at[1] < 0 else at[1] * k)
+        place = int(y) << 16 | int(x)
         for msg, keys in ((0x200, 0), (0x201, 1), (0x202, 0)):  # mouse move, left down, left up
             u.PostMessageW(self.h, msg, keys, place)
         time.sleep(0.6)

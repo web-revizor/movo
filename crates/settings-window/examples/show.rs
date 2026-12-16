@@ -253,6 +253,14 @@ fn show_models(percent: Option<f32>) {
 
 const OPENED: &str = "2026-12-05_16-30-00";
 
+/// The sections checked at both sizes, and whether each is a list beside a text (the wider kind).
+const SECTIONS: [(i32, bool); 8] = [(0, true), (1, false), (2, false), (3, false), (4, false), (5, false), (7, true), (6, false)];
+
+/// The window's size in logical pixels, as the user would drag it.
+fn size(width: f32, height: f32) {
+    settings_window::with_window(|ui| ui.window().set_size(slint::LogicalSize::new(width, height)));
+}
+
 /// Sample records: one recording now, one processing, one done with its audio, one stopped and one failed (these three
 /// can be processed again).
 fn show_records() {
@@ -546,12 +554,17 @@ fn main() {
                 ok(f.is_some_and(|f| f.trigger == "mouse:x1" && f.beep && f.position == 0 && f.size == 130 && f.margin == 60 && f.side_margin == 50 && f.transparency == 70 && f.esc_cancels && f.lang == 0 && f.click == 2 && f.shortest == 0 && f.text_start == 2 && f.text_end == 1), "with the new button and the changed values");
                 ok(w(|ui| ui.get_saved() && !ui.get_changed()) == Some(true), "the window stays open: Збережено shows, Зберегти is off again");
                 ok(previews.borrow().last() == Some(&Some(0)), "the pill preview follows the chosen spot");
-                ok(w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| !ww.is_resizable())) == Some(Some(true)), "one fixed size: not resizable");
+                ok(
+                    w(|ui| ui.window().with_winit_window(|ww: &slint::winit_030::winit::window::Window| {
+                        ww.is_resizable() && ww.enabled_buttons().contains(slint::winit_030::winit::window::WindowButtons::MAXIMIZE)
+                    })) == Some(Some(true)),
+                    "the window can be resized and made full screen from its title bar",
+                );
                 ok(w(|ui| {
                     let s = ui.window().size();
                     let k = ui.window().scale_factor();
                     ((s.width as f32 / k).round(), (s.height as f32 / k).round())
-                }) == Some((900.0, 540.0)), "900 × 540 at any screen scale");
+                }) == Some((960.0, 600.0)), "it opens at 960 × 600 at any screen scale");
                 settings_window::close();
                 ok(previews.borrow().last() == Some(&None), "closing the window hides the preview");
                 settings_window::open(sample(), quiet_hooks(), true).unwrap();
@@ -941,10 +954,62 @@ fn main() {
                 settings_window::records_found(None);
                 settings_window::record_page(Some(record_view(16)));
                 ok(w(|ui| ui.get_records().row_count() == 5 && ui.get_records_hidden() == 0 && ui.get_record_found().is_empty()) == Some(true), "no search: the whole list, nothing marked");
+                size(960.0, 600.0);
+            }
+            // every section in the smallest window, then at 1920 × 1080: nothing cut, the text no wider than reads well
+            54..=70 => {
+                let n = (i - 54) as usize;
+                if n > 0 {
+                    let (page, wide) = SECTIONS[(n - 1) % SECTIONS.len()];
+                    let big = n > SECTIONS.len();
+                    shot(&format!("size-{}-{page}", if big { "wide" } else { "min" }));
+                    let cap = if wide { 1180.0 } else { 840.0 };
+                    let width = w(|ui| ui.get_page_width()).unwrap_or(0.0);
+                    ok(if big { (width - cap).abs() < 1.0 } else { width > 0.0 && width <= cap }, &format!("section {page} at {}: {width} wide", if big { "1920 × 1080" } else { "960 × 600" }));
+                }
+                if n < 2 * SECTIONS.len() {
+                    if n == SECTIONS.len() {
+                        size(1920.0, 1080.0);
+                    }
+                    w(|ui| ui.set_page(SECTIONS[n % SECTIONS.len()].0));
+                }
+            }
+            // the new parts at full size: the search, the details, the pass card, the name being changed
+            71 => {
+                w(|ui| ui.set_page(0));
+                show_queue(42);
+                settings_window::records_found(Some(vec![OPENED.into()]));
+                settings_window::record_page(Some(found_view(16, "зв'яз")));
+                w(|ui| ui.set_details_open(true));
+            }
+            72 => {
+                shot("size-wide-records-search");
+                ok(w(|ui| ui.get_details_open() && ui.get_record_hits().row_count() == 4) == Some(true), "the search and the details at 1920 × 1080");
+                w(|ui| {
+                    ui.set_details_open(false);
+                    ui.set_record_editing("title".into());
+                });
+            }
+            73 => {
+                shot("size-wide-record-title");
+                keys(&[&key(Key::Escape)]);
+                settings_window::pass_card(None);
+                settings_window::records_found(None);
+                // full screen, as the title bar's button does
+                w(|ui| ui.window().set_maximized(true));
+            }
+            74 => {
+                shot("size-maximized");
+                ok(w(|ui| ui.window().is_maximized()) == Some(true), "the window goes full screen");
+                ok(w(|ui| ui.get_page_width() <= 1180.0) == Some(true), "full screen: the text keeps its width");
+                w(|ui| ui.window().set_maximized(false));
+            }
+            75 => {
+                ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
                 settings_window::close();
             }
-            61..=67 => whatsnew.step(i - 61, &ok),
-            68 => {
+            81..=87 => whatsnew.step(i - 81, &ok),
+            88 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

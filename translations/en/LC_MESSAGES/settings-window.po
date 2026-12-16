@@ -227,9 +227,6 @@ msgstr "Stop processing"
 msgid "Обробити ще раз"
 msgstr "Process again"
 
-msgid "Налаштування"
-msgstr "Settings"
-
 msgid "Нове"
 msgstr "New"
 
@@ -295,9 +292,6 @@ msgstr "Yes, delete audio"
 
 msgid "Ще"
 msgstr "More"
-
-msgid "Імпортувати"
-msgstr "Import"
 
 msgid "Скільки людей говорить?"
 msgstr "How many people are speaking?"
@@ -517,3 +511,6 @@ msgstr "Previous match"
 
 msgid "Наступний збіг"
 msgstr "Next match"
+
+msgid "Імпортувати розмову"
+msgstr "Import a conversation"

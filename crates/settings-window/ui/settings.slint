@@ -779,9 +779,11 @@ component Stage inherits Rectangle {
 export component SettingsWindow inherits Window {
     title: "Movo";
     icon: @image-url("icon.png");
-    // one size, everything in view: the window is not resized
-    width: 900px;
-    height: 540px;
+    // everything in view at the smallest size, in either language; larger, or full screen, at the user's wish
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 960px;
+    preferred-height: 600px;
     background: Palette.background;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
@@ -1037,6 +1039,10 @@ export component SettingsWindow inherits Window {
     forward-focus: keys;
     // every page's content fits the window's width (a hidden page's widest row widens all of them, cut on the right)
     out property <bool> fits: body.min-width <= root.width;
+    // the widest the pages grow: a list beside a text (Записи, Моделі) takes more than a page of settings
+    property <length> page-cap: (root.page == 0 && !root.records-settings) || root.page == 7 ? 1180px : 840px;
+    animate page-cap { duration: 160ms; easing: ease-out; }
+    out property <length> page-width: column.width;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => { keys.focus(); }
@@ -1144,7 +1150,9 @@ export component SettingsWindow inherits Window {
                 }
             }
 
-            VerticalLayout {
+            // the sections' pages and their buttons, as wide as reads well: a wide window leaves the rest empty
+            column := VerticalLayout {
+                max-width: root.page-cap;
                 // pages, all in one place
                 Rectangle {
                     vertical-stretch: 1;
@@ -1164,14 +1172,14 @@ export component SettingsWindow inherits Window {
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
-                                Btn {
-                                    small: true;
-                                    text: @tr("Налаштування");
+                                IconBtn {
+                                    icon: Icons.sliders;
+                                    tip: @tr("Налаштування запису");
                                     clicked => { root.records-settings = true; }
                                 }
-                                Btn {
-                                    small: true;
-                                    text: @tr("Імпортувати");
+                                IconBtn {
+                                    icon: Icons.import;
+                                    tip: @tr("Імпортувати розмову");
                                     clicked => { root.record-import(); }
                                 }
                                 Btn {
@@ -1186,7 +1194,7 @@ export component SettingsWindow inherits Window {
                                 vertical-stretch: 1;
                                 spacing: 10px;
                                 Card {
-                                    width: 220px;
+                                    width: 256px;
                                     // one field above the list looks through every record's name, speakers and text
                                     HorizontalLayout {
                                         padding: 6px;
@@ -1335,7 +1343,8 @@ export component SettingsWindow inherits Window {
                                             }
                                             SplitBtn {
                                                 small: true;
-                                                text: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
+                                                icon: Icons.save;
+                                                tip: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
                                                 enabled: root.record-lines.length > 0;
                                                 items: root.record-formats;
                                                 current: root.record-format;
@@ -1350,7 +1359,8 @@ export component SettingsWindow inherits Window {
                                             // with its audio there: the arrow offers deleting only the audio
                                             if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && root.record-has-audio: SplitBtn {
                                                 small: true;
-                                                text: @tr("Видалити");
+                                                icon: Icons.trash;
+                                                tip: @tr("Видалити");
                                                 items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
                                                 clicked => { root.confirm-delete = true; }
                                                 pick(i) => {
@@ -1361,9 +1371,9 @@ export component SettingsWindow inherits Window {
                                                     }
                                                 }
                                             }
-                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: Btn {
-                                                small: true;
-                                                text: @tr("Видалити");
+                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: IconBtn {
+                                                icon: Icons.trash;
+                                                tip: @tr("Видалити");
                                                 clicked => { root.confirm-delete = true; }
                                             }
                                             if root.confirm-audio: Btn {

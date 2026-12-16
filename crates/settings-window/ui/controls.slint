@@ -206,53 +206,6 @@ export component Choice inherits Rectangle {
     FocusRing { shown: fs.has-focus && root.enabled; w: root.width; h: root.height; }
 }
 
-// a button with a narrow arrow beside it: the button does the usual thing, the arrow lists the other ways
-export component SplitBtn inherits HorizontalLayout {
-    in property <string> text;
-    in property <bool> enabled: true;
-    in property <bool> small;
-    // what the arrow lists, and which one the button does now
-    in property <[string]> items;
-    in property <int> current: -1;
-    callback clicked();
-    callback pick(int);
-    spacing: 0;
-    main := Btn {
-        text: root.text;
-        enabled: root.enabled;
-        small: root.small;
-        joined: 1;
-        clicked => { root.clicked(); }
-    }
-    arrow := Btn {
-        narrow: true;
-        enabled: root.enabled;
-        small: root.small;
-        joined: 2;
-        clicked => { menu.show(); }
-        Path {
-            x: (parent.width - 10px) / 2;
-            y: (parent.height - 10px) / 2;
-            width: 10px;
-            height: 10px;
-            viewbox-width: 12;
-            viewbox-height: 12;
-            commands: "M 2 4 L 6 8 L 10 4";
-            stroke: Palette.foreground.with-alpha(root.enabled ? 0.8 : 0.35);
-            stroke-width: 1.4px;
-            fill: transparent;
-        }
-        menu := Menu {
-            x: parent.width - self.width;
-            y: parent.height + 2px;
-            width: 200px;
-            items: root.items;
-            current: root.current;
-            pick(i) => { root.pick(i); }
-        }
-    }
-}
-
 // outline icons for IconBtn, in a 24 × 24 box
 export global Icons {
     out property <string> more: "M 5 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 12 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 19 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0";
@@ -262,6 +215,9 @@ export global Icons {
     out property <string> up: "M 6 15 l 6 -6 l 6 6";
     out property <string> down: "M 6 9 l 6 6 l 6 -6";
     out property <string> search: "M 11 11 m -6.5 0 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 M 15.8 15.8 l 4.2 4.2";
+    out property <string> save: "M 12 4 v 11 M 7 10 l 5 5 l 5 -5 M 4 16 v 2 a 2 2 0 0 0 2 2 h 12 a 2 2 0 0 0 2 -2 v -2";
+    out property <string> import: "M 14 3 v 4 a 1 1 0 0 0 1 1 h 4 M 6 10 v -5 a 2 2 0 0 1 2 -2 h 6 l 5 5 v 11 a 2 2 0 0 1 -2 2 h -9 a 2 2 0 0 1 -2 -2 v -1 M 3 15 h 8 M 8 12 l 3 3 l -3 3";
+    out property <string> sliders: "M 4 7 h 9 M 17 7 h 3 M 15 7 m -2 0 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 M 4 17 h 3 M 11 17 h 9 M 9 17 m -2 0 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0";
     out property <string> again: "M 20 11 a 8.1 8.1 0 0 0 -15.5 -2 m -0.5 -4 v 4 h 4 M 4 13 a 8.1 8.1 0 0 0 15.5 2 m 0.5 4 v -4 h -4";
 }
 
@@ -272,6 +228,8 @@ export component IconBtn inherits Rectangle {
     in property <string> tip;
     in property <bool> enabled: true;
     in property <[string]> items;
+    // as on Btn: joined to a button beside it
+    in property <int> joined;
     callback clicked();
     callback pick(int);
     property <bool> tip-open;
@@ -285,6 +243,7 @@ export component IconBtn inherits Rectangle {
         height: parent.height;
         small: true;
         narrow: true;
+        joined: root.joined;
         enabled: root.enabled;
         clicked => {
             root.tip-open = false;
@@ -356,6 +315,63 @@ export component IconBtn inherits Rectangle {
                     color: Palette.foreground;
                 }
             }
+        }
+    }
+}
+
+// a button with a narrow arrow beside it: the button does the usual thing, the arrow lists the other ways;
+// with `icon` the button shows it instead of `text`, and `tip` names it
+export component SplitBtn inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> tip;
+    in property <bool> enabled: true;
+    in property <bool> small;
+    // what the arrow lists, and which one the button does now
+    in property <[string]> items;
+    in property <int> current: -1;
+    callback clicked();
+    callback pick(int);
+    spacing: 0;
+    if root.icon == "": Btn {
+        text: root.text;
+        enabled: root.enabled;
+        small: root.small;
+        joined: 1;
+        clicked => { root.clicked(); }
+    }
+    if root.icon != "": IconBtn {
+        icon: root.icon;
+        tip: root.tip;
+        enabled: root.enabled;
+        joined: 1;
+        clicked => { root.clicked(); }
+    }
+    arrow := Btn {
+        narrow: true;
+        enabled: root.enabled;
+        small: root.small;
+        joined: 2;
+        clicked => { menu.show(); }
+        Path {
+            x: (parent.width - 10px) / 2;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            viewbox-width: 12;
+            viewbox-height: 12;
+            commands: "M 2 4 L 6 8 L 10 4";
+            stroke: Palette.foreground.with-alpha(root.enabled ? 0.8 : 0.35);
+            stroke-width: 1.4px;
+            fill: transparent;
+        }
+        menu := Menu {
+            x: parent.width - self.width;
+            y: parent.height + 2px;
+            width: 200px;
+            items: root.items;
+            current: root.current;
+            pick(i) => { root.pick(i); }
         }
     }
 }
