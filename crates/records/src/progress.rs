@@ -38,7 +38,7 @@ pub struct Shown {
 /// How long each step takes for a second of audio, against recognising it: only the split between steps rests on
 /// these, the time left comes from the speed measured.
 const DECODE_COST: f64 = 0.03;
-const VOICES_COST: f64 = 0.35;
+const VOICES_COST: f64 = 3.0;
 
 /// The weight of each step of a pass: `file_s` the length of an imported file still to decode (None when there is
 /// none), `me_s` and `them_s` the length of the streams, `voices` whether the other side is split by voice.

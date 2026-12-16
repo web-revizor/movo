@@ -134,12 +134,15 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
     RecordView {
         key: key(r),
         title: name(r),
-        meta: if r.meta.state == State::Recording { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
+        meta: if r.meta.state == State::Recording || r.meta.duration_s <= 0.0 { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
         note: match r.meta.state {
             State::Recording => tr("Триває запис; поки що показано чернетку.").into(),
+            // an imported file has no draft
+            State::Processing if lines.is_empty() => tr("Текст ще готується.").into(),
             State::Processing => tr("Готується остаточний текст; поки що показано чернетку.").into(),
             State::Failed if r.can_retry() => tr("Запис не вдалося обробити; аудіо збережено.").into(),
             State::Failed => tr("Запис не вдалося обробити.").into(),
+            State::Stopped if lines.is_empty() => tr("Обробку зупинено.").into(),
             State::Stopped => tr("Обробку зупинено; показано чернетку.").into(),
             State::Done => match &r.meta.fallback {
                 // the chosen model was not downloaded or broken: the user learns who wrote the text and what to do
@@ -305,6 +308,10 @@ mod tests {
         std::fs::write(failed.dir.join("me.wav"), b"RIFF").unwrap();
         let p = page(&failed, records::today(), "");
         assert!(p.note.contains("аудіо") && p.retry && !p.busy && !p.stoppable);
+        let mut imported = record(&d, State::Processing, None);
+        imported.update_meta(|m| m.duration_s = 0.0).unwrap();
+        let p = page(&imported, records::today(), "");
+        assert!(!p.note.contains("чернетку") && !p.meta.contains("хв"), "no draft, its length not known yet: {} {}", p.note, p.meta);
         let stopped = record(&d, State::Stopped, None);
         std::fs::write(stopped.dir.join("them.wav"), b"RIFF").unwrap();
         let p = page(&stopped, records::today(), "");

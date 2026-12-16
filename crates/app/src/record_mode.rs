@@ -8,6 +8,8 @@
 //! - `movo --record-import <file> [--into <root>]`: a record made from an audio or video file as Імпортувати does
 //!   (under `<root>`, else the records folder), then its pass; prints the new folder.
 //!
+//! The pass prints how far it is and the time left, as the window shows them.
+//!
 //! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--records-model id]
 //! [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings
 //! file (`--lang` sets the pass's languages too). `<dir>` is the record folder itself (made when missing).
@@ -248,7 +250,10 @@ pub fn run(args: &[String], s: &Settings, dir: &Path) -> Result<(), String> {
     }
     if a.pass {
         let t = Instant::now();
-        crate::records_pass::run(&mut rec, &a.s, &a.paths, Default::default(), |_| {})?;
+        crate::records_pass::run(&mut rec, &a.s, &a.paths, Default::default(), move |p| {
+            let left = p.left_s.map_or("-".into(), |s| s.to_string());
+            println!("progress: {:.1} s, {}%, left {left} s", t.elapsed().as_secs_f64(), p.percent);
+        })?;
         println!("pass: {:.2} s for {:.1} s audio", t.elapsed().as_secs_f64(), rec.meta.duration_s);
     }
     println!("{}", rec.dir.display());

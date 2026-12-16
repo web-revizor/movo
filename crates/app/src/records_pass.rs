@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use engine::{AutoGain, Models, Options, Pipeline};
 
 use crate::settings::Settings;
+use crate::voices_apart::Voices;
 
 /// Where the models are; the speaker models sit beside the speech model unless given.
 pub struct Paths {
@@ -104,17 +105,6 @@ fn speech(s: &Settings, p: &Paths) -> Result<(Speech, Option<String>), String> {
     Ok((builtin()?, Some(id.to_string())))
 }
 
-struct Voices(diarize::Diarizer);
-
-impl records::Speakers for Voices {
-    fn turns(&self, audio: &[f32]) -> Result<Vec<diarize::Turn>, String> {
-        self.0.turns(audio)
-    }
-    fn turns_with(&self, audio: &[f32], done: &dyn Fn(f64)) -> Result<Vec<diarize::Turn>, String> {
-        self.0.turns_with(audio, done)
-    }
-}
-
 /// Seconds of 16 kHz 16-bit audio in a WAV, from its size.
 fn seconds(p: &Path) -> f64 {
     std::fs::metadata(p).map_or(0.0, |m| m.len().saturating_sub(44) as f64 / 32000.0)
@@ -171,12 +161,12 @@ fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool
 
 /// The diarizer for a pass: none without the speaker models, with speakers off (unless the user gave a number for this
 /// record) or with one voice asked for; `voices` > 1 splits into exactly that many.
-fn diarizer(s: &Settings, p: &Paths, voices: u32) -> Result<Option<Voices>, String> {
+fn diarizer(s: &Settings, p: &Paths, voices: u32, stop: &Arc<AtomicBool>) -> Option<Voices> {
     if !splits(s, p, voices) {
-        return Ok(None);
+        return None;
     }
-    let c = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices, min_on: diarize::Config::MIN_ON, min_off: diarize::Config::MIN_OFF };
-    diarize::Diarizer::new(&c).map(|d| Some(Voices(d)))
+    let config = diarize::Config { segmentation: p.seg.clone(), embedding: p.emb.clone(), threshold: p.threshold, threads: s.cpu_threads(), speakers: voices, min_on: diarize::Config::MIN_ON, min_off: diarize::Config::MIN_OFF };
+    Some(Voices { config, stop: stop.clone() })
 }
 
 /// Whether a pass splits the other side by voice.
@@ -215,7 +205,7 @@ pub fn run(
     let (speech, fallback) = speech(s, p)?;
     rec.update_meta(|m| m.fallback = fallback)?;
     // without the speaker models the other side is one «Вони»
-    let voices = diarizer(s, p, rec.meta.voices)?;
+    let voices = diarizer(s, p, rec.meta.voices, &stop);
     let speakers = voices.is_some();
     let audio_s = seconds(&rec.dir.join("me.wav")).max(seconds(&rec.dir.join("them.wav")));
     let folder = rec.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());

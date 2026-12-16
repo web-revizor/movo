@@ -17,7 +17,7 @@ pub trait Recognize {
 pub trait Speakers {
     fn turns(&self, audio: &[f32]) -> Result<Vec<diarize::Turn>, String>;
     /// As `turns`, telling `done` (0..=1) how far it is where it can.
-    fn turns_with(&self, audio: &[f32], done: &dyn Fn(f64)) -> Result<Vec<diarize::Turn>, String> {
+    fn turns_with(&self, audio: &[f32], done: &(dyn Fn(f64) + Sync)) -> Result<Vec<diarize::Turn>, String> {
         let _ = done;
         self.turns(audio)
     }
@@ -62,7 +62,7 @@ fn lines_told(
     r: &dyn Recognize,
     s: Option<&dyn Speakers>,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
-    tell: &dyn Fn(Step, f64),
+    tell: &(dyn Fn(Step, f64) + Sync),
 ) -> Result<Vec<Line>, String> {
     const MAX_PIECE_S: f32 = 20.0; // tinyasr's file mode loses words past this
     const ECHO_SHARE: f64 = 0.6;
@@ -219,11 +219,18 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     let (mut me, mut them) = (stream(STREAMS[0])?, stream(STREAMS[1])?);
     if o.gain {
         louder(&mut me);
-        louder(&mut them);
+        if !stopped() {
+            louder(&mut them);
+        }
+    }
+    // reading and raising an hour of sound takes seconds
+    if stopped() {
+        return stop(rec);
     }
     let halt = Halting { r, stop: &o.stop };
+    let progress = o.progress.as_deref();
     let tell = |step: Step, done: f64| {
-        if let Some(p) = &o.progress {
+        if let Some(p) = progress {
             p.set(step, done);
         }
     };
@@ -424,9 +431,9 @@ mod tests {
 
     /// What `lines_told` reported, in order.
     fn reported(me: &[f32], them: &[f32], s: Option<&dyn Speakers>) -> Vec<(Step, f64)> {
-        let got = std::cell::RefCell::new(vec![]);
-        lines_told(me, them, &Fake, s, nonzero, &|step, d| got.borrow_mut().push((step, d))).unwrap();
-        got.into_inner()
+        let got = std::sync::Mutex::new(vec![]);
+        lines_told(me, them, &Fake, s, nonzero, &|step, d| got.lock().unwrap().push((step, d))).unwrap();
+        got.into_inner().unwrap()
     }
 
     struct Telling(Vec<Turn>);
@@ -434,7 +441,7 @@ mod tests {
         fn turns(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
             Ok(self.0.clone())
         }
-        fn turns_with(&self, a: &[f32], done: &dyn Fn(f64)) -> Result<Vec<Turn>, String> {
+        fn turns_with(&self, a: &[f32], done: &(dyn Fn(f64) + Sync)) -> Result<Vec<Turn>, String> {
             for d in [0.3, 0.6, 1.0] {
                 done(d);
             }

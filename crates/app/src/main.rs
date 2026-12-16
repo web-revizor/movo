@@ -26,6 +26,7 @@ mod settings_form;
 mod text_edges;
 mod tray;
 mod updates;
+mod voices_apart;
 mod wav_mode;
 mod whatsnew;
 mod win;
@@ -33,6 +34,10 @@ mod win;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // before the updater: started in the middle of a pass, it must not install a downloaded version
+    if let Some(args) = voices_apart::asked(std::env::args().skip(1)) {
+        return if voices_apart::run(&args).is_ok() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+    }
     // a version downloaded before updating was turned off is not installed at this start
     let auto_update = std::env::current_exe()
         .ok()

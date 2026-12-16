@@ -352,6 +352,12 @@ msgstr "Could not save: {}"
 msgid "Не вдалося скопіювати"
 msgstr "Could not copy"
 
+msgid "Текст ще готується."
+msgstr "The text is being prepared."
+
+msgid "Обробку зупинено."
+msgstr "Processing stopped."
+
 msgid "Готується остаточний текст; поки що показано чернетку."
 msgstr "The final text is being prepared; the draft is shown for now."
 

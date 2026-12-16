@@ -101,6 +101,36 @@ impl WideZ for std::ffi::OsStr {
     }
 }
 
+/// Seconds the segments of a second of sound take to find (4 threads).
+const FINDING_PER_S: f64 = 0.021;
+
+/// How far a silent part is after `x` of its usual time: even at first, then ever slower, never whole.
+fn silent_share(x: f64) -> f64 {
+    const EVEN: f64 = 0.85;
+    if x < EVEN { x.max(0.0) } else { 1.0 - (1.0 - EVEN) * (-(x - EVEN) / (1.0 - EVEN)).exp() }
+}
+
+/// Runs `work`, calling `tick` with the seconds passed a few times a second until `work` calls what it is given (it
+/// tells its progress itself from then on) or ends.
+fn while_telling<R>(tick: impl Fn(f64) + Sync, work: impl FnOnce(&dyn Fn()) -> R) -> R {
+    use std::sync::mpsc::{RecvTimeoutError, channel};
+    let (stop, stopped) = channel::<()>();
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let began = std::time::Instant::now();
+            let stopped = stopped;
+            while stopped.recv_timeout(std::time::Duration::from_millis(400)) == Err(RecvTimeoutError::Timeout) {
+                tick(began.elapsed().as_secs_f64());
+            }
+        });
+        // dropped when `work` ends, also by a panic: the ticking ends with it
+        let stop = stop;
+        work(&|| {
+            let _ = stop.send(());
+        })
+    })
+}
+
 impl Diarizer {
     pub fn new(c: &Config) -> Result<Diarizer, String> {
         use sherpa_onnx::*;
@@ -136,22 +166,25 @@ impl Diarizer {
     }
 
     /// As `turns`, telling `done` (0..=1) how far it is. The model reports only while it fingerprints its segments:
-    /// finding them before and grouping them after are silent, so those parts are given fixed shares.
-    pub fn turns_with(&self, audio_16k: &[f32], done: &dyn Fn(f64)) -> Result<Vec<Turn>, String> {
-        const FOUND: f64 = 0.3; // segments found
+    /// finding them before is silent, so that part is told by the time it usually takes (about a minute and a quarter
+    /// for an hour of sound); grouping them after is given a fixed share.
+    pub fn turns_with(&self, audio_16k: &[f32], done: &(dyn Fn(f64) + Sync)) -> Result<Vec<Turn>, String> {
+        const FOUND: f64 = 0.55; // segments found
         const GROUPED: f64 = 0.85; // the model's own pass over
         if audio_16k.is_empty() {
             return Ok(vec![]);
         }
-        let r = self
-            .d
-            .process_with_callback(audio_16k, |n, total| {
+        let usual = audio_16k.len() as f64 / 16000.0 * FINDING_PER_S;
+        let r = while_telling(|t| done(FOUND * silent_share(t / usual)), |told| {
+            self.d.process_with_callback(audio_16k, |n, total| {
+                told();
                 // a panic here would end the whole program: the model calls back from C
                 let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     done(FOUND + (GROUPED - FOUND) * f64::from(n) / f64::from(total.max(1)));
                 }));
             })
-            .ok_or("speaker labelling failed")?;
+        })
+        .ok_or("speaker labelling failed")?;
         done(GROUPED);
         let segments: Vec<_> = r.sort_by_start_time().into_iter().filter(|s| s.end > s.start).collect();
         let count = segments.len().max(1) as f64;
@@ -199,6 +232,37 @@ impl Diarizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_silent_part_moves_on_and_never_ends_by_itself() {
+        let at: Vec<f64> = (0..60).map(|i| silent_share(f64::from(i) / 10.0)).collect();
+        assert!(at.windows(2).all(|w| w[1] > w[0]), "{at:?}");
+        assert_eq!(at[0], 0.0);
+        assert!((at[5] - 0.5).abs() < 1e-9 && at[59] < 1.0);
+    }
+
+    #[test]
+    fn ticking_stops_once_the_work_tells_its_own_progress() {
+        let ticks = std::sync::atomic::AtomicUsize::new(0);
+        let count = || ticks.load(std::sync::atomic::Ordering::SeqCst);
+        let pause = |ms| std::thread::sleep(std::time::Duration::from_millis(ms));
+        let r = while_telling(
+            |_| {
+                ticks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            },
+            |told| {
+                pause(1000);
+                assert!(count() >= 1, "told while the work is silent");
+                told();
+                pause(100);
+                let n = count();
+                pause(900);
+                assert_eq!(count(), n);
+                7
+            },
+        );
+        assert_eq!(r, 7);
+    }
     use std::path::Path;
 
     fn models() -> Option<Config> {
