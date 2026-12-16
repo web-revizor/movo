@@ -7,6 +7,7 @@ use std::rc::Rc;
 
 use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use window_place::Place;
 
 slint::include_modules!();
 
@@ -223,6 +224,8 @@ pub enum RecordPhase {
 
 /// What the window asks of the program.
 pub struct Hooks {
+    /// the file that remembers where the window was closed, to open it there; None: always as at first
+    pub place: Option<std::path::PathBuf>,
     /// Зберегти (the window stays open)
     pub save: Box<dyn Fn(Form)>,
     /// Змінити…: start listening for a new button; answer with `learn_text` and `learned`
@@ -556,6 +559,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         close();
         slint::CloseRequestResponse::HideWindow
     });
+    if let Some(p) = hooks.place.as_deref().and_then(Place::load).map(Place::fitted) {
+        let w = ui.window();
+        w.set_position(slint::PhysicalPosition::new(p.x, p.y));
+        w.set_size(slint::LogicalSize::new(p.width, p.height));
+        w.set_maximized(p.maximized);
+    }
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     when_made(&ui);
     OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines, rows: vec![], found: None }));
@@ -948,17 +957,19 @@ pub fn save_dialog(name: &str, types: &[(String, String)]) -> Option<std::path::
 
 /// The open window's own handle, to own a dialog.
 fn owner() -> Option<windows::Win32::Foundation::HWND> {
-    with(|o| {
-        o.ui.window().with_winit_window(|ww: &winit::window::Window| {
+    with(|o| handle(&o.ui)).flatten()
+}
+
+fn handle(ui: &SettingsWindow) -> Option<windows::Win32::Foundation::HWND> {
+    ui.window()
+        .with_winit_window(|ww: &winit::window::Window| {
             use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             match ww.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::Win32(h)) => Some(windows::Win32::Foundation::HWND(h.hwnd.get() as *mut _)),
                 _ => None,
             }
         })
-    })
-    .flatten()
-    .flatten()
+        .flatten()
 }
 
 /// The audio and video files an import offers first (any other file can be chosen too).
@@ -1006,6 +1017,11 @@ pub fn close() {
         }
         if o.previewing {
             (o.hooks.preview)(None);
+        }
+        if let Some(f) = &o.hooks.place
+            && let Some(p) = handle(&o.ui).and_then(Place::of)
+        {
+            let _ = p.save(f); // not remembered: it opens where it did the last time
         }
         let _ = o.ui.hide();
         // dropped after the event that closed it has finished

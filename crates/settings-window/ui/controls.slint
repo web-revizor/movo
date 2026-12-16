@@ -46,7 +46,7 @@ export component Btn inherits Rectangle {
     border-bottom-left-radius: joined == 2 || joined == 3 ? 0 : r;
     border-top-right-radius: joined == 1 || joined == 3 ? 0 : r;
     border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : r;
-    background: !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.with-alpha(0.5))
+    background: !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.transparentize(0.5))
         : primary ? (ta.pressed ? Palette.accent-background.darker(0.2) : ta.has-hover ? Palette.accent-background.darker(0.1) : Palette.accent-background)
         : ta.pressed ? Palette.control-background.mix(Palette.foreground, 0.9) : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;
     border-width: primary ? 0 : 1px;
@@ -140,7 +140,7 @@ export component Choice inherits Rectangle {
     height: Look.height;
     min-width: 120px;
     border-radius: Look.radius;
-    background: !enabled ? Palette.control-background.with-alpha(0.5)
+    background: !enabled ? Palette.control-background.transparentize(0.5)
         : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;
     border-width: 1px;
     border-color: Palette.border;

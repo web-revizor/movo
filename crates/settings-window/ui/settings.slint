@@ -2466,6 +2466,10 @@ export component SettingsWindow inherits Window {
                     }
                 }
             }
+            // the rest of a wide window; without it the widest page would be the widest the window can be dragged
+            Rectangle {
+                horizontal-stretch: 0;
+            }
         }
     }
 }

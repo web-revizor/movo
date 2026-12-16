@@ -18,6 +18,7 @@
 //!   for screenshots from the screen (tools/screen_shots.py): the window on screen at 200,150 and active; shows each
 //!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
 //! --lang en   the window in English (pictures named <name>-en)
+//! --theme light|dark   the window in that theme (as Windows has it without this)
 #![windows_subsystem = "console"]
 
 use std::cell::RefCell;
@@ -141,6 +142,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
+        place: None,
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
         update_apply: Box::new(move || u3.borrow_mut().push("update apply".into())),
@@ -169,6 +171,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
 
 fn quiet_hooks() -> Hooks {
     Hooks {
+        place: None,
         save: Box::new(|_| {}),
         learn: Box::new(|| {}),
         learn_cancel: Box::new(|| {}),
@@ -363,6 +366,11 @@ fn retitles(asked: &RefCell<Vec<String>>) -> Vec<String> {
     asked.borrow().iter().filter(|a| a.starts_with("retitle")).cloned().collect()
 }
 
+/// Everything asked but the searches (a new window starts with one of its own).
+fn deeds(asked: &RefCell<Vec<String>>) -> Vec<String> {
+    asked.borrow().iter().filter(|a| !a.starts_with("search")).cloned().collect()
+}
+
 fn searches(asked: &RefCell<Vec<String>>) -> Vec<String> {
     asked.borrow().iter().filter(|a| a.starts_with("search")).cloned().collect()
 }
@@ -382,6 +390,18 @@ fn keys(texts: &[&str]) {
     });
 }
 
+/// `text` pressed with `modifier` held.
+fn chord(modifier: Key, text: &str) {
+    use slint::platform::WindowEvent;
+    let m = slint::SharedString::from(modifier);
+    settings_window::with_window(|ui| {
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: m.clone() });
+        ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+        ui.window().dispatch_event(WindowEvent::KeyReleased { text: m });
+    });
+}
+
 fn main() {
     let check: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--check").nth(1).map(Into::into);
     let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
@@ -395,13 +415,15 @@ fn main() {
     let on_screen = screen.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
+    let light = std::env::args().skip_while(|a| a != "--theme").nth(1).map(|t| t == "light");
     let title = |_: bool| "Movo";
     let suffix = if english { "-en" } else { "" };
     // the check never takes the focus from whoever uses the computer: off screen, not activated
     slint::BackendSelector::new()
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(move |a| {
-            use slint::winit_030::winit::dpi::PhysicalPosition;
+            use slint::winit_030::winit::{dpi::PhysicalPosition, window::Theme};
+            let a = a.with_theme(light.map(|l| if l { Theme::Light } else { Theme::Dark }));
             if quiet {
                 a.with_active(false).with_position(PhysicalPosition::new(-32000, -32000))
             } else if on_screen {
@@ -600,7 +622,7 @@ fn main() {
             }
             14 => {
                 shot("record");
-                ok(*asked.borrow() == ["toggle".to_string(), format!("open {OPENED}")], "the button and a row reach the program, the row by its key");
+                ok(deeds(&asked) == ["toggle".to_string(), format!("open {OPENED}")], "the button and a row reach the program, the row by its key");
                 ok(w(|ui| ui.get_record_open() && ui.get_record_lines().row_count() == 4) == Some(true), "the record's page opens with its lines");
                 ok(settings_window::shown_record().as_deref() == Some(OPENED), "the program knows which record is open");
                 ok(
@@ -703,7 +725,7 @@ fn main() {
                 ok(w(|ui| ui.get_record_done() && ui.get_record_done_kind() == 2) == Some(true), "Збережено у файл shows after Зберегти як…");
                 shot("record-delete");
                 w(|ui| ui.invoke_record_delete(ui.get_record_key()));
-                let acts: Vec<String> = asked.borrow()[2..].iter().filter(|a| !a.starts_with("rename")).cloned().collect();
+                let acts: Vec<String> = deeds(&asked)[2..].iter().filter(|a| !a.starts_with("rename")).cloned().collect();
                 ok(acts == [format!("copy {OPENED}"), format!("save {OPENED} 0"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
                 ok(w(|ui| !ui.get_confirm_delete()) == Some(true), "the delete question closes after the answer");
                 settings_window::record_page(None);
@@ -915,7 +937,8 @@ fn main() {
                 show_records();
                 ok(searches(&asked).last().is_some_and(|s| s == "search []"), "a new window tells the program no search runs");
                 asked.borrow_mut().clear();
-                w(|ui| ui.invoke_records_find());
+                // Ctrl and the F key as the Ukrainian layout types it
+                chord(Key::Control, "а");
                 keys(&["З", "В", "’", "Я", "З"]);
                 ok(searches(&asked).is_empty(), "nothing is searched while typing goes on");
             }
@@ -962,9 +985,20 @@ fn main() {
                 if n > 0 {
                     let (page, wide) = SECTIONS[(n - 1) % SECTIONS.len()];
                     let big = n > SECTIONS.len();
-                    shot(&format!("size-{}-{page}", if big { "wide" } else { "min" }));
                     let cap = if wide { 1180.0 } else { 840.0 };
                     let width = w(|ui| ui.get_page_width()).unwrap_or(0.0);
+                    // off screen nothing is drawn by itself: the width starts to grow only once it is asked for
+                    if big && (width - cap).abs() >= 1.0 && waited.get() < 20 {
+                        waited.set(waited.get() + 1);
+                        *step.borrow_mut() -= 1;
+                        return;
+                    }
+                    waited.set(0);
+                    if big {
+                        let is = w(|ui| ui.window().size().width as f32 / ui.window().scale_factor()).unwrap_or(0.0);
+                        ok((is - 1920.0).abs() < 1.0, &format!("section {page} lets the window be 1920 wide: {is}"));
+                    }
+                    shot(&format!("size-{}-{page}", if big { "wide" } else { "min" }));
                     ok(if big { (width - cap).abs() < 1.0 } else { width > 0.0 && width <= cap }, &format!("section {page} at {}: {width} wide", if big { "1920 × 1080" } else { "960 × 600" }));
                 }
                 if n < 2 * SECTIONS.len() {

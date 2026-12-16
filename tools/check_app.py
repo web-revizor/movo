@@ -1,7 +1,7 @@
 """Checks the dictation app as a user runs it, without input or focus: a copy of the exe in a temporary folder with its
 own settings (trigger F24, which nobody presses), started, then driven through its tray menu by posted WM_COMMAND
 messages (as a click sends them; windows open without taking the focus): icon shown, no error box, Налаштування… opens
-one settings window and its ✕ closes only it, Змінити кнопку… opens it listening and closing it then keeps the app
+one settings window and its ✕ closes only it, opened again it is where it was, Змінити кнопку… opens it listening and closing it then keeps the app
 running, Вийти ends the process and removes the icon; started again, a close request from another program (WM_CLOSE to
 its visible window, as `taskkill` without /F sends) ends it the same way; started with no button, the settings window
 opens by itself (and this version counts as seen); started with settings of an older version, «Що нового» opens by
@@ -136,8 +136,19 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     u.PostMessageW(hwnd, 0x0111, 1, 0)
     time.sleep(0.5)
     check(len(settings()) == 1, "chosen again: still one window")
+    rect = lambda: (lambda r: (u.GetWindowRect(settings()[0], ctypes.byref(r)), (r.left, r.top, r.right, r.bottom))[1])(wt.RECT())
+    u.SetWindowPos(settings()[0], None, 90, 70, 1100, 700, 0x0014)  # no activation, the order of windows kept
+    time.sleep(0.5)
+    moved = rect()
     u.PostMessageW(settings()[0], 0x0010, 0, 0)  # WM_CLOSE, as its ✕ does
     check(until(lambda: not settings(), 5), "its ✕ closes it")
+    u.PostMessageW(hwnd, 0x0111, 1, 0)
+    until(settings, 5)
+    time.sleep(0.5)
+    again = rect() if settings() else None
+    check(again is not None and all(abs(a - b) <= 2 for a, b in zip(moved, again)), f"opened again where it was closed: {moved}, {again}")
+    u.PostMessageW(settings()[0], 0x0010, 0, 0)
+    until(lambda: not settings(), 5)
     check(proc[0].poll() is None, "the app keeps running")
     u.PostMessageW(hwnd, 0x0111, 2, 0)
     check(bool(until(settings, 5)), "menu item 2 opens it for a new button")

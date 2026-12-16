@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 texts = { path = "../texts" }
+window-place = { path = "../window-place" }
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
     "Win32_System_Com",

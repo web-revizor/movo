@@ -183,6 +183,9 @@ fn now() -> f64 {
 }
 
 
+/// Beside the settings, a file of its own: the window's place changes far more often than they do.
+const WINDOW_PLACE: &str = "window.txt";
+
 struct Live {
     s: Settings,
     feed: Arc<Feed>,
@@ -203,6 +206,8 @@ struct Live {
     query: String,
     /// where pastes that did not reach the target are logged
     paste_log: PathBuf,
+    /// where the settings window was closed
+    window_place: PathBuf,
 }
 
 fn tip(s: &Settings) -> String {
@@ -500,7 +505,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE) },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
@@ -559,9 +564,11 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let (retitle, search) = (tx.clone(), tx.clone());
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
+    let place = Some(c.parts.window_place.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
+            place,
             // the lists travel with this window's hooks: an open window keeps its own
             save: Box::new(move |f| {
                 let _ = a.send(Event::Save(Box::new(f), lists.clone()));
