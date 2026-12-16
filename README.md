@@ -63,7 +63,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 
 Download Setup.exe or the portable zip with the buttons above or from the [Releases](../../releases) page, or [build it yourself](#build-from-source).
 
-- **Setup.exe** installs for the current user (no administrator rights). A new version is downloaded in the background; Movo then shows what the new version changes and offers to update and restart (also from the tray menu, **Update to …**; to look at once: **Check for updates** there); after an update it shows what has changed. All changes: [CHANGELOG.md](CHANGELOG.md).
+- **Setup.exe** installs for the current user (no administrator rights). A new version installs itself while you are not using Movo. With **Install updates automatically** off in the **System** section, Movo only tells you about a new version, shows what it changes and offers to update (also from the tray menu, **Update to …**; to look at once: **Check for updates** there). All changes: [CHANGELOG.md](CHANGELOG.md).
 - **Portable zip**: unpack anywhere and run `movo.exe`; settings are kept in that folder, and it updates the same way.
 - The program is not code-signed, so Windows SmartScreen may warn on the first start of a downloaded file.
 
@@ -87,13 +87,13 @@ Open the tray menu, **Settings**.
 
 | Section | What you set |
 |---|---|
-| Recordings | recorded conversations; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
+| Recordings | recorded conversations and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
 | Button | the dictation button; whether Esc cancels a recording |
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
 | Microphone | the device; open only while recording |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
 | Models | download or delete Parakeet UK, choose the model that writes the text of recordings |
-| System | the program's language, start with Windows |
+| System | the program's language, start with Windows, checking for updates and installing them |
 
 ![Settings: text](docs/screenshots/en/text.png)
 

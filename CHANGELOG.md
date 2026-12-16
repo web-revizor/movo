@@ -1,5 +1,19 @@
 # What's new in Movo
 
+## 1.4.0 — 2026-12-16
+
+### New
+- You can see how the processing of a recording is going: the percentage, about how much time is left, and how many recordings are waiting.
+- «Recordings» now has a search by name, speaker and the text of conversations. In the open recording the places found are marked and you can move between them. Ctrl+F takes you to the search.
+- You can give a recording a name of your own: click the pencil beside its name. The name stays after the recording is processed again and is offered as the file name when you save the text.
+- The «…» menu of a recording has «Details»: how long processing took, which model recognized the text, how many voices it has and how much space the audio takes. Older recordings show only what is known about them.
+- The Movo window can be resized and maximized. It opens where you closed it, at the same size.
+- «System» has separate switches for checking for updates and for installing them: Movo can just tell you about a new version and leave it to you when to install it.
+
+### Fixed
+- «Stop processing» works at once. On a long conversation it used to take over a minute.
+- Long recordings are processed a little faster.
+
 ## 1.3.0 — 2026-12-16
 
 ### New
