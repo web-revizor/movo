@@ -139,7 +139,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (m1, m2, m3, m4, t1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
+    let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
@@ -155,6 +155,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
+        record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
@@ -179,6 +180,7 @@ fn quiet_hooks() -> Hooks {
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
         record_retitle: Box::new(|_, _| {}),
+        record_search: Box::new(|_| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
         record_import: Box::new(|_| {}),
@@ -311,7 +313,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
             let (key, text) = said[i % said.len()];
             let (name, color) = who(key);
             let s = 4 + i * 7;
-            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: name.into(), color, text: text.into(), speaker: key.into() }
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: name.into(), color, text: text.into(), speaker: key.into(), hit: false }
         })
         .collect();
     let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
@@ -328,9 +330,20 @@ fn record_view(n: usize) -> settings_window::RecordView {
         imported: false,
         voices: 0,
         speakers: speakers.into(),
+        found: String::new(),
         lines,
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} хв {} с", &[&3, &20])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
     }
+}
+
+/// The open record with `n` lines as a search for `query` (lower case, ' as the apostrophe) marks them.
+fn found_view(n: usize, query: &str) -> settings_window::RecordView {
+    let mut v = record_view(n);
+    for l in &mut v.lines {
+        l.hit = l.text.to_lowercase().replace(['’', 'ʼ'], "'").contains(query);
+    }
+    v.found = query.into();
+    v
 }
 
 fn key(k: Key) -> String {
@@ -340,6 +353,10 @@ fn key(k: Key) -> String {
 /// What renaming asked of the program.
 fn retitles(asked: &RefCell<Vec<String>>) -> Vec<String> {
     asked.borrow().iter().filter(|a| a.starts_with("retitle")).cloned().collect()
+}
+
+fn searches(asked: &RefCell<Vec<String>>) -> Vec<String> {
+    asked.borrow().iter().filter(|a| a.starts_with("search")).cloned().collect()
 }
 
 fn renames(asked: &RefCell<Vec<String>>) -> Vec<String> {
@@ -879,8 +896,51 @@ fn main() {
             49 => {
                 shot("record-details-none");
                 ok(w(|ui| ui.get_record_details().row_count() == 0 && ui.get_details_open()) == Some(true), "nothing known: nothing made up, a line says so");
-                settings_window::record_page(Some(record_view(4)));
+                settings_window::record_page(Some(record_view(16)));
                 ok(w(|ui| !ui.get_details_open()) == Some(true), "another record opens with its details closed");
+                // the search over the list: a new window has none; Ctrl+F goes to its field
+                show_records();
+                ok(searches(&asked).last().is_some_and(|s| s == "search []"), "a new window tells the program no search runs");
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_records_find());
+                keys(&["З", "В", "’", "Я", "З"]);
+                ok(searches(&asked).is_empty(), "nothing is searched while typing goes on");
+            }
+            50 => {
+                ok(searches(&asked) == ["search [ЗВ’ЯЗ]"], "a pause in typing asks the program to search, once");
+                // the program's answer: one record found, the open one with its lines marked
+                settings_window::records_found(Some(vec![OPENED.into()]));
+                settings_window::record_page(Some(found_view(16, "зв'яз")));
+                ok(w(|ui| ui.get_records().iter().map(|r| r.key.to_string()).collect::<Vec<_>>()) == Some(vec![OPENED.to_string()]) && w(|ui| ui.get_records_hidden()) == Some(4), "the list keeps only what the search found");
+                ok(w(|ui| ui.get_record_hits().iter().collect::<Vec<_>>()) == Some(vec![0, 4, 8, 12]) && w(|ui| ui.get_record_hit_at()) == Some(0), "the lines found are marked, the first one shown");
+                show_records();
+                ok(w(|ui| ui.get_records().row_count()) == Some(1), "a refresh of the list keeps the search");
+            }
+            51 => {
+                shot("records-search");
+                keys(&[&key(Key::Return), &key(Key::Return), &key(Key::Return)]);
+                ok(w(|ui| ui.get_record_hit_at()) == Some(3) && w(|ui| ui.get_record_scroll() < 0.0) == Some(true), "Enter goes to the next match and brings it into view");
+                keys(&[&key(Key::Return)]);
+                ok(w(|ui| ui.get_record_hit_at()) == Some(0), "after the last match comes the first");
+                keys(&[&key(Key::Return), &key(Key::Return)]);
+                settings_window::record_page(Some(found_view(17, "зв'яз")));
+                ok(w(|ui| ui.get_record_hit_at()) == Some(2) && w(|ui| ui.get_record_hits().row_count()) == Some(5), "a growing text keeps the match shown");
+            }
+            52 => {
+                shot("records-search-next");
+                // nothing found: the list says so
+                settings_window::records_found(Some(vec![]));
+                settings_window::record_page(Some(found_view(16, "субота")));
+                ok(w(|ui| ui.get_records().row_count() == 0 && ui.get_records_hidden() == 5 && ui.get_record_hits().row_count() == 0) == Some(true), "a search that finds nothing empties the list");
+            }
+            53 => {
+                shot("records-search-none");
+                asked.borrow_mut().clear();
+                keys(&[&key(Key::Escape)]);
+                ok(searches(&asked) == ["search []"] && w(|ui| ui.get_record_open()) == Some(true), "Esc in the field clears the search at once, the record stays open");
+                settings_window::records_found(None);
+                settings_window::record_page(Some(record_view(16)));
+                ok(w(|ui| ui.get_records().row_count() == 5 && ui.get_records_hidden() == 0 && ui.get_record_found().is_empty()) == Some(true), "no search: the whole list, nothing marked");
                 settings_window::close();
             }
             61..=67 => whatsnew.step(i - 61, &ok),
@@ -1195,7 +1255,7 @@ mod tour {
             .enumerate()
             .map(|(i, (key, text))| {
                 let s = 3 + i * 8;
-                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into() }
+                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false }
             })
             .collect();
         let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1 });
@@ -1211,6 +1271,7 @@ mod tour {
             imported: false,
             voices: 0,
             speakers: speakers.into(),
+            found: String::new(),
             lines,
             details: vec![],
         }

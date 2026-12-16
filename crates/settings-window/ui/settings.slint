@@ -25,6 +25,8 @@ export struct RecordLine {
     color: int,
     text: string,
     speaker: string,
+    // the search finds it
+    hit: bool,
 }
 
 // someone heard in a record; `key` stays when the name changes
@@ -190,35 +192,48 @@ component Fact inherits HorizontalLayout {
     }
 }
 
-// one line of a record's text: time, who, what
-component TranscriptLine inherits HorizontalLayout {
+// one line of a record's text: time, who, what; tinted when the search finds it, more when it is the match shown
+component TranscriptLine inherits Rectangle {
     in property <RecordLine> line;
-    spacing: 12px;
-    padding-left: 14px;
-    padding-right: 14px;
-    padding-top: 5px;
-    padding-bottom: 5px;
-    Text {
-        width: 62px;
-        text: root.line.time;
-        font-size: 12px;
-        color: Palette.foreground.with-alpha(0.5);
-        vertical-alignment: top;
+    in property <bool> current;
+    // raised to bring the match shown into view: `reach` asks for that
+    in property <int> jump;
+    callback reach();
+    background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1) : transparent;
+    animate background { duration: 150ms; }
+    changed jump => {
+        if root.current {
+            root.reach();
+        }
     }
-    Text {
-        width: 104px;
-        text: root.line.who;
-        font-weight: 600;
-        color: Voices.of(root.line.color);
-        overflow: elide;
-        vertical-alignment: top;
-    }
-    Text {
-        horizontal-stretch: 1;
-        text: root.line.text;
-        color: Palette.foreground;
-        wrap: word-wrap;
-        vertical-alignment: top;
+    HorizontalLayout {
+        spacing: 12px;
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        Text {
+            width: 62px;
+            text: root.line.time;
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.5);
+            vertical-alignment: top;
+        }
+        Text {
+            width: 104px;
+            text: root.line.who;
+            font-weight: 600;
+            color: Voices.of(root.line.color);
+            overflow: elide;
+            vertical-alignment: top;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.line.text;
+            color: Palette.foreground;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
     }
 }
 
@@ -776,6 +791,9 @@ export component SettingsWindow inherits Window {
     // Записи: the list, the recording now (0 none, 1 recording, 2 processing), the record page open
     in property <[RecordRow]> records;
     in property <int> record-phase;
+    // what is typed in the search over the list, told once typing pauses ("" no search); the records it left out
+    callback records-search(string);
+    in property <int> records-hidden;
     // the record being processed now ("" none): its title, how far it is, the time left ("" not known yet), how many
     // wait after it
     in property <string> pass-key;
@@ -837,6 +855,21 @@ export component SettingsWindow inherits Window {
             root.record-retitle(root.record-edit-text);
         } else if keep {
             root.record-rename(key, root.record-edit-text);
+        }
+    }
+    // the search the open record's lines are marked for ("" none), the lines it finds, the one shown now
+    in property <string> record-found;
+    in property <[int]> record-hits;
+    in-out property <int> record-hit-at;
+    // raised to bring the match shown now into view
+    property <int> record-jump;
+    public function record-show-hit() {
+        root.record-jump += 1;
+    }
+    function record-step-hit(by: int) {
+        if root.record-hits.length > 0 {
+            root.record-hit-at = Math.mod(root.record-hit-at + by, root.record-hits.length);
+            root.record-show-hit();
         }
     }
     public function record-follow() {
@@ -1012,9 +1045,19 @@ export component SettingsWindow inherits Window {
             keys.focus();
         }
     }
+    // Ctrl+F on Записи: to the search over the list
+    public function records-find() {
+        search.focus();
+        search.select-all();
+    }
     keys := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape && root.go-back() {
+                return accept;
+            }
+            // F, or the letter on its key in the Ukrainian layout
+            if e.modifiers.control && (e.text == "f" || e.text == "F" || e.text == "а" || e.text == "А") && root.page == 0 && !root.records-settings {
+                root.records-find();
                 return accept;
             }
             reject
@@ -1144,6 +1187,45 @@ export component SettingsWindow inherits Window {
                                 spacing: 10px;
                                 Card {
                                     width: 220px;
+                                    // one field above the list looks through every record's name, speakers and text
+                                    HorizontalLayout {
+                                        padding: 6px;
+                                        padding-bottom: 2px;
+                                        search := LineEdit {
+                                            horizontal-stretch: 1;
+                                            placeholder-text: @tr("Пошук у записах");
+                                            edited => {
+                                                search-pause.start();
+                                                search-pause.restart();
+                                            }
+                                            // Enter: the search at once, or the next match in the open record
+                                            accepted => {
+                                                if search-pause.running {
+                                                    search-pause.stop();
+                                                    root.records-search(self.text);
+                                                } else {
+                                                    root.record-step-hit(1);
+                                                }
+                                            }
+                                            key-pressed(e) => {
+                                                if e.text == Key.Escape && self.text != "" {
+                                                    self.text = "";
+                                                    search-pause.stop();
+                                                    root.records-search("");
+                                                    return accept;
+                                                }
+                                                reject
+                                            }
+                                        }
+                                        search-pause := Timer {
+                                            interval: 250ms;
+                                            running: false;
+                                            triggered => {
+                                                self.running = false;
+                                                root.records-search(search.text);
+                                            }
+                                        }
+                                    }
                                     ScrollView {
                                         vertical-stretch: 1;
                                         VerticalLayout {
@@ -1154,7 +1236,7 @@ export component SettingsWindow inherits Window {
                                                 padding-left: 10px;
                                                 Text {
                                                     height: 52px;
-                                                    text: @tr("Записів ще немає");
+                                                    text: root.records-hidden > 0 ? @tr("Нічого не знайдено") : @tr("Записів ще немає");
                                                     vertical-alignment: center;
                                                     color: Palette.foreground.with-alpha(0.7);
                                                 }
@@ -1183,7 +1265,7 @@ export component SettingsWindow inherits Window {
                                         HorizontalLayout {
                                             padding: 24px;
                                             Text {
-                                                text: root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
+                                                text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або очистьте пошук.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
                                                 wrap: word-wrap;
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
@@ -1480,6 +1562,45 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
                                             if root.record-note != "": Line { }
+                                            // the search's matches in this record and the way through them, while a search runs
+                                            Rectangle {
+                                                height: root.record-found != "" ? hits-bar.preferred-height : 0;
+                                                opacity: root.record-found != "" ? 1 : 0;
+                                                clip: true;
+                                                animate height, opacity { duration: 200ms; easing: ease-out; }
+                                                hits-bar := VerticalLayout {
+                                                    y: 0;
+                                                    height: self.preferred-height;
+                                                    HorizontalLayout {
+                                                        padding-left: 14px;
+                                                        padding-right: 8px;
+                                                        padding-top: 4px;
+                                                        padding-bottom: 4px;
+                                                        spacing: 4px;
+                                                        Text {
+                                                            horizontal-stretch: 1;
+                                                            text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
+                                                            font-size: 12px;
+                                                            overflow: elide;
+                                                            vertical-alignment: center;
+                                                            color: Palette.foreground.with-alpha(0.75);
+                                                        }
+                                                        IconBtn {
+                                                            icon: Icons.up;
+                                                            tip: @tr("Попередній збіг");
+                                                            enabled: root.record-hits.length > 0;
+                                                            clicked => { root.record-step-hit(-1); }
+                                                        }
+                                                        IconBtn {
+                                                            icon: Icons.down;
+                                                            tip: @tr("Наступний збіг");
+                                                            enabled: root.record-hits.length > 0;
+                                                            clicked => { root.record-step-hit(1); }
+                                                        }
+                                                    }
+                                                    Line { }
+                                                }
+                                            }
                                             lines := ScrollView {
                                                 vertical-stretch: 1;
                                                 content-y <=> root.record-scroll;
@@ -1487,8 +1608,14 @@ export component SettingsWindow inherits Window {
                                                     alignment: start;
                                                     padding-top: 6px;
                                                     padding-bottom: 6px;
-                                                    for l in root.record-lines: TranscriptLine {
+                                                    for l[i] in root.record-lines: TranscriptLine {
                                                         line: l;
+                                                        current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                        jump: root.record-jump;
+                                                        // the match in the middle of the view, as far as the text lets it
+                                                        reach => {
+                                                            root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                        }
                                                     }
                                                 }
                                             }

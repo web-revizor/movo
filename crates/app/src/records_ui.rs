@@ -122,8 +122,10 @@ pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
     out
 }
 
-pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
+/// The record's page; the lines that `query` finds are marked.
+pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
     let (_, lines, _) = records::text(r);
+    let hits = records::hits(&r.meta, &lines, query);
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
     let when = when(r, today);
     let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
@@ -159,14 +161,17 @@ pub fn page(r: &Record, today: (i32, u32, u32)) -> RecordView {
             .into_iter()
             .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
             .collect(),
+        found: query.trim().to_string(),
         lines: lines
             .iter()
-            .map(|l| TextLine {
+            .zip(hits)
+            .map(|(l, hit)| TextLine {
                 time: records::clock(l.start),
                 who: records::speaker_name(&r.meta, l.who),
                 color: color(l.who),
                 speaker: records::speaker_key(l.who),
                 text: l.text.clone(),
+                hit,
             })
             .collect(),
     }
@@ -287,30 +292,50 @@ mod tests {
             records::Line { start: 70.0, who: Who::Them, text: "c".into() },
         ];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
-        let p = page(&r, records::today());
+        let p = page(&r, records::today(), "");
         assert_eq!(p.lines.iter().map(|l| (l.time.as_str(), l.who.as_str(), l.color)).collect::<Vec<_>>(), [("00:00:04", "Я", 0), ("00:01:05", "Мовець 2", 2), ("00:01:10", "Вони", -1)]);
         assert!(p.note.is_empty() && !p.busy);
         assert!(p.meta.ends_with(" · 32 хв"), "{}", p.meta);
-        let busy = page(&record(&d, State::Processing, None), records::today());
+        let busy = page(&record(&d, State::Processing, None), records::today(), "");
         assert!(busy.busy && !busy.note.is_empty(), "a record in work: no Видалити, a note above the draft");
         assert!(busy.stoppable && !busy.retry);
         let failed = record(&d, State::Failed, None);
-        let p = page(&failed, records::today());
+        let p = page(&failed, records::today(), "");
         assert!(!p.note.contains("аудіо") && !p.retry, "no audio: nothing to process again");
         std::fs::write(failed.dir.join("me.wav"), b"RIFF").unwrap();
-        let p = page(&failed, records::today());
+        let p = page(&failed, records::today(), "");
         assert!(p.note.contains("аудіо") && p.retry && !p.busy && !p.stoppable);
         let stopped = record(&d, State::Stopped, None);
         std::fs::write(stopped.dir.join("them.wav"), b"RIFF").unwrap();
-        let p = page(&stopped, records::today());
+        let p = page(&stopped, records::today(), "");
         assert!(p.retry && p.audio && !p.busy && p.note.contains("зупинено"), "{}", p.note);
         let mut fell_back = record(&d, State::Done, None);
         fell_back.update_meta(|m| m.fallback = Some("parakeet-uk".into())).unwrap();
-        let p = page(&fell_back, records::today());
+        let p = page(&fell_back, records::today(), "");
         assert!(p.note.contains("Parakeet UK") && p.note.contains("вбудована"), "{}", p.note);
         let row = &rows(&[stopped], records::today(), &PassesNow::default())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_search_marks_the_lines_it_finds_on_the_page() {
+        let d = root("hits");
+        let mut r = record(&d, State::Done, None);
+        records::rename(&mut r, "speaker:1", "Олена").unwrap();
+        let lines = vec![
+            records::Line { start: 1.0, who: Who::Me, text: "Шлях: C:\\Звіти\\".into() },
+            records::Line { start: 2.0, who: Who::Speaker(1), text: "Добре, \"домовились\"".into() },
+            records::Line { start: 3.0, who: Who::Me, text: "До п’ятниці «без змін»".into() },
+        ];
+        std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
+        let marked = |q: &str| page(&r, records::today(), q).lines.iter().map(|l| l.hit).collect::<Vec<_>>();
+        assert_eq!(marked("ПʼЯТНИЦ"), [false, false, true]);
+        assert_eq!(marked("олена"), [false, true, false]);
+        assert_eq!(marked("\\звіти\\"), [true, false, false]);
+        assert_eq!(marked("\"домовились\""), [false, true, false]);
+        assert_eq!(marked(""), [false, false, false]);
+        assert_eq!(page(&r, records::today(), " п'ят ").found, "п'ят");
     }
 
     #[test]
@@ -325,7 +350,7 @@ mod tests {
             m.voices = 3;
         })
         .unwrap();
-        let p = page(&r, records::today());
+        let p = page(&r, records::today(), "");
         assert_eq!((p.retry, p.audio, p.imported, p.voices, p.title.as_str()), (true, false, true, 3, "Дзвінок"));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -342,7 +367,7 @@ mod tests {
         ];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
         records::rename(&mut r, "speaker:2", "Олена").unwrap();
-        let p = page(&r, records::today());
+        let p = page(&r, records::today(), "");
         let chips: Vec<_> = p.speakers.iter().map(|s| (s.key.as_str(), s.name.as_str(), s.color)).collect();
         assert_eq!(chips, [("me", "Я", 0), ("speaker:1", "Мовець 1", 1), ("speaker:2", "Олена", 2)], "each once, in a fixed order");
         let who: Vec<_> = p.lines.iter().map(|l| (l.who.as_str(), l.speaker.as_str())).collect();
@@ -372,7 +397,7 @@ mod tests {
         let row = &rows(&list, (2026, 12, 6), &PassesNow::default())[0];
         assert_eq!(row.title, given);
         assert!(row.when.starts_with("Zoom · "), "{}", row.when);
-        let p = page(&list[0], (2026, 12, 6));
+        let p = page(&list[0], (2026, 12, 6), "");
         assert_eq!(p.title, given);
         assert!(p.meta.starts_with("Zoom · ") && p.meta.ends_with("32 хв"), "{}", p.meta);
         let now = PassesNow { running: Some((r.dir.clone(), records::Shown::default())), waiting: vec![] };
@@ -385,7 +410,7 @@ mod tests {
         let list = records::list(&d);
         assert_eq!(list[0].meta.title, None);
         assert_eq!(rows(&list, (2026, 12, 6), &PassesNow::default())[0].title, "Zoom");
-        assert!(!page(&list[0], (2026, 12, 6)).meta.starts_with("Zoom"));
+        assert!(!page(&list[0], (2026, 12, 6), "").meta.starts_with("Zoom"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

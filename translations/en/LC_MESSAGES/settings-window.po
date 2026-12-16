@@ -496,3 +496,24 @@ msgstr "Details"
 
 msgid "Про обробку цього запису ще нічого не відомо."
 msgstr "Nothing is known yet about how this recording was processed."
+
+msgid "Пошук у записах"
+msgstr "Search recordings"
+
+msgid "Нічого не знайдено"
+msgstr "Nothing found"
+
+msgid "Спробуйте інші слова або очистьте пошук."
+msgstr "Try other words or clear the search."
+
+msgid "У тексті цього запису збігів немає"
+msgstr "No matches in this recording's text"
+
+msgid "Збіг {} з {}"
+msgstr "Match {} of {}"
+
+msgid "Попередній збіг"
+msgstr "Previous match"
+
+msgid "Наступний збіг"
+msgstr "Next match"

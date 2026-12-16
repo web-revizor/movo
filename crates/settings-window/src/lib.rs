@@ -129,6 +129,8 @@ pub struct TextLine {
     pub color: i32,
     pub text: String,
     pub speaker: String,
+    /// the search finds it
+    pub hit: bool,
 }
 
 /// Someone heard in a record, shown as a chip that renames them; `key` is stable («me», «them», «speaker:1» …),
@@ -162,6 +164,8 @@ pub struct RecordView {
     /// the voices its last pass was asked for; 0: found by the pass
     pub voices: u32,
     pub speakers: Vec<Speaker>,
+    /// the search its lines are marked for ("": none)
+    pub found: String,
     pub lines: Vec<TextLine>,
     /// Відомості: (what, its value), only what is known
     pub details: Vec<(String, String)>,
@@ -252,6 +256,9 @@ pub struct Hooks {
     /// (record key, its new name trimmed; empty: back to its program's): answer later, outside the call, with
     /// `records` and `record_page`; the window shows a non-empty name at once
     pub record_retitle: Box<dyn Fn(String, String)>,
+    /// what is typed in the search over the list, once typing pauses ("": no search): answer with `records_found`,
+    /// and with `record_page` marking what it finds in the open record
+    pub record_search: Box<dyn Fn(String)>,
     /// Перевірити оновлення: answer with `update_state` as the look goes
     pub update_check: Box<dyn Fn()>,
     /// Що нового / Оновити… of a downloaded version: its notes with Оновити й перезапустити
@@ -316,6 +323,9 @@ struct Open {
     // kept and changed in place, so a refresh of the open record keeps what is on screen (scroll, a name being typed)
     speakers: Rc<VecModel<RecordSpeaker>>,
     lines: Rc<VecModel<RecordLine>>,
+    /// every record, as `records` gave them; the list shows those the search found (`found`), all when none runs
+    rows: Vec<Row>,
+    found: Option<std::collections::HashSet<String>>,
 }
 
 thread_local! {
@@ -535,6 +545,9 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
             (o.hooks.record_retitle)(record, name);
         });
     });
+    ui.on_records_search(|q| {
+        with(|o| (o.hooks.record_search)(q.trim().to_string()));
+    });
     let (speakers, lines) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     ui.set_record_speakers(ModelRc::from(speakers.clone()));
     ui.set_record_lines(ModelRc::from(lines.clone()));
@@ -545,7 +558,9 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     when_made(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines, rows: vec![], found: None }));
+    // a new window has no search: one typed in a window closed since no longer holds
+    with(|o| (o.hooks.record_search)(String::new()));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
@@ -636,32 +651,48 @@ pub fn learned(button: Option<(String, String)>) {
 /// The records list and the recording phase.
 pub fn records(rows: &[Row], phase: RecordPhase) {
     with(|o| {
-        let model: Vec<RecordRow> = rows
-            .iter()
-            .map(|r| RecordRow {
-                key: r.key.as_str().into(),
-                when: r.when.as_str().into(),
-                title: r.title.as_str().into(),
-                meta: r.meta.as_str().into(),
-                state: match r.state {
-                    RowState::Done => 0,
-                    RowState::Recording => 1,
-                    RowState::Processing => 2,
-                    RowState::Failed => 3,
-                    RowState::Stopped => 4,
-                    RowState::Waiting => 5,
-                },
-                retry: r.retry,
-                percent: r.percent.map_or(-1, i32::from),
-            })
-            .collect();
-        o.ui.set_records(ModelRc::new(VecModel::from(model)));
+        o.rows = rows.to_vec();
+        show_rows(o);
         o.ui.set_record_phase(match phase {
             RecordPhase::Idle => 0,
             RecordPhase::Recording => 1,
             RecordPhase::Processing => 2,
         });
     });
+}
+
+/// The records the search found, by key, in any order (None: no search, the whole list).
+pub fn records_found(keys: Option<Vec<String>>) {
+    with(|o| {
+        o.found = keys.map(|k| k.into_iter().collect());
+        show_rows(o);
+    });
+}
+
+fn show_rows(o: &Open) {
+    let model: Vec<RecordRow> = o
+        .rows
+        .iter()
+        .filter(|r| o.found.as_ref().is_none_or(|f| f.contains(&r.key)))
+        .map(|r| RecordRow {
+            key: r.key.as_str().into(),
+            when: r.when.as_str().into(),
+            title: r.title.as_str().into(),
+            meta: r.meta.as_str().into(),
+            state: match r.state {
+                RowState::Done => 0,
+                RowState::Recording => 1,
+                RowState::Processing => 2,
+                RowState::Failed => 3,
+                RowState::Stopped => 4,
+                RowState::Waiting => 5,
+            },
+            retry: r.retry,
+            percent: r.percent.map_or(-1, i32::from),
+        })
+        .collect();
+    o.ui.set_records_hidden((o.rows.len() - model.len()) as i32);
+    o.ui.set_records(ModelRc::new(VecModel::from(model)));
 }
 
 /// The card of the record in its pass (None: no pass runs); its row in the list shows the same percent.
@@ -673,6 +704,9 @@ pub fn pass_card(card: Option<PassCard>) {
         o.ui.set_pass_percent(i32::from(c.percent));
         o.ui.set_pass_left(c.left.as_str().into());
         o.ui.set_pass_waiting(c.waiting as i32);
+        for r in o.rows.iter_mut().filter(|r| r.key == c.key) {
+            r.percent = Some(c.percent);
+        }
         let rows = o.ui.get_records();
         for i in 0..rows.row_count() {
             if let Some(mut r) = rows.row_data(i)
@@ -772,15 +806,24 @@ pub fn record_page(view: Option<RecordView>) {
                 color: l.color,
                 text: l.text.as_str().into(),
                 speaker: l.speaker.as_str().into(),
+                hit: l.hit,
             });
             update(&o.lines, lines.collect(), same);
+            // another record or another search: back to its first match; the same one refreshed keeps the match shown
+            let hits: Vec<i32> = v.lines.iter().enumerate().filter(|(_, l)| l.hit).map(|(i, _)| i as i32).collect();
+            let new_search = !same || o.ui.get_record_found() != v.found.as_str();
+            let at = if new_search { 0 } else { o.ui.get_record_hit_at().clamp(0, (hits.len() as i32 - 1).max(0)) };
+            let jump = new_search && !hits.is_empty();
+            o.ui.set_record_found(v.found.as_str().into());
+            o.ui.set_record_hits(ModelRc::new(VecModel::from(hits)));
+            o.ui.set_record_hit_at(at);
             if same && o.ui.get_record_editing() != "title" && !o.speakers.iter().any(|s| s.key == o.ui.get_record_editing()) {
                 o.ui.set_record_editing("".into());
             }
             o.ui.set_record_key(v.key.as_str().into());
             o.record = Some(v.key);
             o.ui.set_record_open(true);
-            follow
+            (follow && !jump, jump)
         }
         None => {
             o.ui.set_record_open(false);
@@ -790,13 +833,14 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_editing("".into());
             o.ui.set_record_done(false);
             o.record = None;
-            false
+            (false, false)
         }
     });
-    if follow == Some(true) {
+    let (follow, jump) = follow.unwrap_or_default();
+    if follow || jump {
         // once the new lines are laid out
-        slint::Timer::single_shot(std::time::Duration::ZERO, || {
-            with(|o| o.ui.invoke_record_follow());
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            with(|o| if jump { o.ui.invoke_record_show_hit() } else { o.ui.invoke_record_follow() });
         });
     }
 }

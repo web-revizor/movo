@@ -19,6 +19,7 @@ mod recognizer;
 mod record_mode;
 mod recording;
 mod records_pass;
+mod records_search;
 mod records_ui;
 mod settings;
 mod settings_form;

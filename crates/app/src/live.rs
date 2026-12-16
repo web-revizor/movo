@@ -16,6 +16,7 @@ use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
 use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
+use crate::records_search::Search;
 use crate::records_ui;
 use crate::models_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
@@ -79,6 +80,10 @@ enum Event {
     RecordRename(String, String, String),
     /// (record key, the record's own name)
     RecordRetitle(String, String),
+    /// typed in the search over the records ("": no search)
+    RecordSearch(String),
+    /// (search id, keys of the records it found)
+    RecordFound(u64, Vec<String>),
     /// a program took or released the microphone
     Call(crate::calls::Change),
     /// the call prompt's answer (true: Записати)
@@ -193,6 +198,9 @@ struct Live {
     cancel: Arc<AtomicBool>,
     recording: bool,
     records: Records,
+    search: Search,
+    /// what the records list is searched for now ("": nothing)
+    query: String,
     /// where pastes that did not reach the target are logged
     paste_log: PathBuf,
 }
@@ -447,6 +455,12 @@ fn control(
             }
         }),
     )?;
+    let found_tx = Mutex::new(tx.clone());
+    let search = Search::start(move |id, keys| {
+        if let Ok(t) = found_tx.lock() {
+            let _ = t.send(Event::RecordFound(id, keys));
+        }
+    });
     let phase = records.view();
     // the version a downloaded update brings, offered in the menu
     let offer: Arc<Mutex<Option<String>>> = Arc::default();
@@ -486,7 +500,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, paste_log: dir.join(crate::paste_log::FILE) },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE) },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
@@ -543,7 +557,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
-    let retitle = tx.clone();
+    let (retitle, search) = (tx.clone(), tx.clone());
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
@@ -590,6 +604,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_retitle: Box::new(move |key, name| {
                 let _ = retitle.send(Event::RecordRetitle(key, name));
             }),
+            record_search: Box::new(move |query| {
+                let _ = search.send(Event::RecordSearch(query));
+            }),
             update_check: Box::new(move || {
                 let _ = check.send(Event::Menu(UPDATE_CHECK));
             }),
@@ -623,8 +640,15 @@ fn passes_now(c: &Controller<Live>) -> records_ui::PassesNow {
 }
 
 /// The records list (and the open record's page) in the settings window, as they are now, with the card of the
-/// pass; returns the card shown.
+/// pass; returns the card shown. A search running is asked again: the records may have changed.
 fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
+    let query = c.parts.query.clone();
+    let searching = !query.is_empty();
+    if searching {
+        c.parts.search.ask(c.parts.records.root(), &query);
+    } else {
+        c.parts.search.forget();
+    }
     let list = records::list(c.parts.records.root());
     let now = passes_now(c);
     let rows = records_ui::rows(&list, records::today(), &now);
@@ -638,11 +662,14 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     // a pass holds its model: Моделі shows which one cannot be deleted now
     models_ui::refresh();
     pill::on_ui(move || {
+        if !searching {
+            settings_window::records_found(None);
+        }
         settings_window::records(&rows, phase);
         settings_window::pass_card(shown);
         if let Some(key) = settings_window::shown_record() {
             // a deleted record's page goes back to the list
-            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today())));
+            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today(), &query)));
         }
     });
     card
@@ -653,7 +680,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
     let root = c.parts.records.root().to_path_buf();
     match ev {
         Event::RecordOpen(key) => {
-            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today()));
+            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today(), &c.parts.query));
             pill::on_ui(move || settings_window::record_page(view));
         }
         Event::RecordCopy(key) => {
@@ -737,7 +764,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             Ok(dir) => {
                 refresh_records(c);
                 // the new record's page, shown as being prepared until its pass ends
-                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today()));
+                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today(), &c.parts.query));
                 pill::on_ui(move || settings_window::record_page(view));
             }
             Err(e) => {
@@ -937,6 +964,15 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                     // a pass began or ended: rows change their state
                     _ => pass_card = refresh_records(c),
+                }
+            }
+            Event::RecordSearch(query) => {
+                c.parts.query = query;
+                refresh_records(c);
+            }
+            Event::RecordFound(id, keys) => {
+                if c.parts.search.newest(id) {
+                    pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
             ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {

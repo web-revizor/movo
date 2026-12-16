@@ -258,7 +258,7 @@ impl Meta {
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
 
-    fn from_json(text: &str) -> Option<Meta> {
+    pub(crate) fn from_json(text: &str) -> Option<Meta> {
         let v: serde_json::Value = serde_json::from_str(text).ok()?;
         Some(Meta {
             version: v["version"].as_u64()? as u32,
