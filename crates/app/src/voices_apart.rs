@@ -77,6 +77,7 @@ impl records::Speakers for Voices {
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg(MODE).arg(&c.segmentation).arg(&c.embedding);
         cmd.args([c.threshold.to_string(), c.threads.to_string(), c.speakers.to_string(), c.min_on.to_string(), c.min_off.to_string()]);
+        cmd.arg(audio.len().to_string());
         ask(cmd, audio, &self.stop, done)
     }
 }
@@ -100,14 +101,7 @@ fn ask(mut cmd: Command, audio: &[f32], stop: &AtomicBool, done: &dyn Fn(f64)) -
     let (tx, rx) = channel();
     std::thread::scope(|s| {
         // both end once the process does: their pipes break
-        s.spawn(move || {
-            for part in audio.chunks(1 << 16) {
-                let bytes: Vec<u8> = part.iter().flat_map(|v| v.to_le_bytes()).collect();
-                if to.write_all(&bytes).is_err() {
-                    break;
-                }
-            }
-        });
+        s.spawn(move || send_samples(&mut to, audio));
         s.spawn(move || {
             for line in BufReader::new(from).lines().map_while(Result::ok) {
                 if let Some(said) = Said::parse(&line)
@@ -151,7 +145,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 fn label(args: &[String]) -> Result<(), String> {
-    let [segmentation, embedding, threshold, threads, speakers, min_on, min_off] = args else {
+    let [segmentation, embedding, threshold, threads, speakers, min_on, min_off, samples] = args else {
         return Err(format!("{MODE}: for the program's own use"));
     };
     fn n<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -166,15 +160,38 @@ fn label(args: &[String]) -> Result<(), String> {
         min_on: n(min_on)?,
         min_off: n(min_off)?,
     })?;
-    let mut bytes = vec![];
-    std::io::stdin().lock().read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    let audio: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-    drop(bytes);
+    let audio = read_samples(&mut std::io::stdin().lock(), n(samples)?).map_err(|e| e.to_string())?;
     for t in d.turns_with(&audio, &|x| say(&Said::Done(x)))? {
         say(&Said::Turn(t));
     }
     say(&Said::End);
     Ok(())
+}
+
+const PACKET_BYTES: usize = 64 * 1024;
+
+fn send_samples(out: &mut impl Write, audio: &[f32]) -> std::io::Result<()> {
+    let mut bytes = [0; PACKET_BYTES];
+    let blocks = bytes.as_chunks_mut::<4>().0;
+    for samples in audio.chunks(blocks.len()) {
+        for (slot, sample) in blocks.iter_mut().zip(samples) {
+            *slot = sample.to_le_bytes();
+        }
+        out.write_all(blocks[..samples.len()].as_flattened())?;
+    }
+    Ok(())
+}
+
+fn read_samples(input: &mut impl Read, count: usize) -> std::io::Result<Vec<f32>> {
+    let mut audio = Vec::new();
+    audio.try_reserve_exact(count).map_err(std::io::Error::other)?;
+    let mut bytes = [0; PACKET_BYTES];
+    while audio.len() < count {
+        let size = (count - audio.len()).min(PACKET_BYTES / 4) * 4;
+        input.read_exact(&mut bytes[..size])?;
+        audio.extend(bytes[..size].as_chunks::<4>().0.iter().map(|sample| f32::from_le_bytes(*sample)));
+    }
+    Ok(audio)
 }
 
 /// One line to the program that asked; with nobody left to read it (the program ended) the work ends too.
@@ -235,6 +252,15 @@ mod tests {
         let r = ask(played("answers"), &audio, &AtomicBool::new(false), &|d| told.lock().unwrap().push(d));
         assert_eq!(r.unwrap(), [Turn { start: 0.1, end: 300_000.0, speaker: 2 }]);
         assert_eq!(*told.lock().unwrap(), [0.5]);
+    }
+
+    #[test]
+    fn samples_cross_packet_boundaries_and_truncation_is_an_error() {
+        let audio: Vec<f32> = (0..(PACKET_BYTES / 4 + 5)).map(|i| -(i as f32)).collect();
+        let mut bytes = Vec::new();
+        send_samples(&mut bytes, &audio).unwrap();
+        assert_eq!(read_samples(&mut bytes.as_slice(), audio.len()).unwrap(), audio);
+        assert_eq!(read_samples(&mut &bytes[..bytes.len() - 1], audio.len()).unwrap_err().kind(), std::io::ErrorKind::UnexpectedEof);
     }
 
     #[test]
