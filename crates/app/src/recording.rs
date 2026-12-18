@@ -326,8 +326,12 @@ impl Records {
         let settings = Arc::new(Mutex::new(s.clone()));
         let passes = Passes::start(settings.clone(), Paths::find(model, dir), done, moved)?;
         let root = records::root();
-        for r in records::list(&root).into_iter().rev().filter(records::Record::unfinished) {
-            passes.add(r.dir);
+        for mut r in records::list(&root).into_iter().rev() {
+            if r.unfinished() {
+                passes.add(r.dir);
+            } else {
+                let _ = r.discard_finished_audio();
+            }
         }
         Ok(Records { phases: Phases::new(), view: Arc::new(Mutex::new(Phase::Idle)), active: None, current: None, passes, settings, root, model: model.to_path_buf(), tick })
     }

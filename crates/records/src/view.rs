@@ -302,6 +302,7 @@ mod tests {
             state: State::Done,
             speakers,
             audio,
+            discard_audio: false,
             keep_audio: false,
             names: Default::default(),
             file: None,

@@ -199,6 +199,13 @@ impl Recognize for Halting<'_> {
 }
 
 fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
+    // Older builds could remove the streams before marking the saved transcript done.
+    if !rec.has_audio() && rec.dir.join("record.md").is_file() {
+        return rec.update_meta(|m| {
+            m.audio = false;
+            m.state = State::Done;
+        });
+    }
     let stream = |name: &str| -> Result<Vec<f32>, String> {
         let p = rec.dir.join(name);
         if !p.exists() {
@@ -247,11 +254,6 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         return stop(rec);
     }
     write_atomic(&rec.dir.join("record.md"), to_markdown(&o.title, &lines).as_bytes())?;
-    if !o.keep_audio {
-        for name in STREAMS {
-            let _ = std::fs::remove_file(rec.dir.join(name)); // one left behind shows as kept audio
-        }
-    }
     let mut voices: Vec<u32> = lines.iter().filter_map(|l| if let Who::Speaker(n) = l.who { Some(n) } else { None }).collect();
     voices.sort_unstable();
     voices.dedup();
@@ -262,13 +264,17 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     rec.update_meta(|m| {
         m.speakers = speakers;
         m.audio = audio;
+        m.discard_audio = audio && !o.keep_audio;
         m.duration_s = duration_s;
         m.state = State::Done;
         m.processed = processed;
         m.pass_s = Some(o.began.elapsed().as_secs_f64());
         m.model.clone_from(&o.model);
         m.langs.clone_from(&o.langs);
-    })
+    })?;
+    // A restart retries cleanup if either the deletion or the metadata update fails.
+    let _ = rec.discard_finished_audio();
+    Ok(())
 }
 
 #[cfg(test)]
@@ -725,6 +731,40 @@ mod tests {
             assert!((back.meta.duration_s - 1.0).abs() < 0.01);
             std::fs::remove_dir_all(&rec.dir).unwrap();
         }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_resumes_after_interruption_without_reprocessing() {
+        let root = temp_root("cleanup");
+        let mut rec = record_with_audio(&root);
+        let transcript = "# T\n\n`00:00:01` **Я:** Готовий текст.\n";
+        write_atomic(&rec.dir.join("record.md"), transcript.as_bytes()).unwrap();
+        rec.update_meta(|m| {
+            m.state = State::Done;
+            m.audio = true;
+            m.discard_audio = true;
+        }).unwrap();
+        std::fs::remove_file(rec.dir.join("me.wav")).unwrap();
+        let mut back = crate::folder::list(&root).remove(0);
+        assert!(!back.unfinished() && back.meta.discard_audio);
+        back.discard_finished_audio().unwrap();
+        back.discard_finished_audio().unwrap();
+        assert!(!back.has_audio() && !back.meta.audio && !back.meta.discard_audio);
+        assert_eq!(std::fs::read_to_string(back.dir.join("record.md")).unwrap(), transcript);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_legacy_interrupted_cleanup_preserves_the_saved_transcript() {
+        let root = temp_root("legacy-cleanup");
+        let mut rec = crate::folder::create(&root, std::time::SystemTime::now()).unwrap();
+        let transcript = "# T\n\n`00:00:01` **Я:** Готовий текст.\n";
+        write_atomic(&rec.dir.join("record.md"), transcript.as_bytes()).unwrap();
+        rec.update_meta(|m| m.state = State::Processing).unwrap();
+        run(&mut rec, &Fake, Some(&Broken), &opts(false)).unwrap();
+        assert_eq!(rec.meta.state, State::Done);
+        assert_eq!(std::fs::read_to_string(rec.dir.join("record.md")).unwrap(), transcript);
         let _ = std::fs::remove_dir_all(&root);
     }
 
