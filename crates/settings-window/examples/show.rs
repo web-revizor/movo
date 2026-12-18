@@ -345,8 +345,8 @@ fn record_view(n: usize) -> settings_window::RecordView {
         // its audio is kept (the row says so)
         retry: true,
         audio: true,
-        playback_duration: 1920.0,
-        playback_length: "00:32:00".into(),
+        playback_duration: 0.0,
+        playback_length: String::new(),
         imported: false,
         voices: 0,
         speakers: speakers.into(),
@@ -952,6 +952,12 @@ fn main() {
                 ok(searches(&asked).is_empty(), "nothing is searched while typing goes on");
             }
             50 => {
+                if searches(&asked).is_empty() && waited.get() < 20 {
+                    waited.set(waited.get() + 1);
+                    *step.borrow_mut() -= 1;
+                    return;
+                }
+                waited.set(0);
                 ok(searches(&asked) == ["search [ЗВ’ЯЗ]"], "a pause in typing asks the program to search, once");
                 // the program's answer: one record found, the open one with its lines marked
                 settings_window::records_found(Some(vec![OPENED.into()]));
@@ -1050,7 +1056,15 @@ fn main() {
             75 => {
                 ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
                 size(960.0, 600.0);
-                settings_window::record_page(Some(record_view(16)));
+                use settings_window::{RecordPhase, Row, RowState};
+                let mut sample = record_view(16);
+                sample.playback_duration = 1920.0;
+                sample.playback_length = "00:32:00".into();
+                settings_window::records(&[Row {
+                    key: sample.key.clone(), title: sample.title.clone(), when: sample.meta.clone(),
+                    meta: String::new(), state: RowState::Done, retry: true, percent: None,
+                }], RecordPhase::Idle);
+                settings_window::record_page(Some(sample));
             }
             76 => {
                 shot("record-playback");
@@ -1079,6 +1093,8 @@ fn main() {
                 let mut imported = record_view(16);
                 imported.audio = false;
                 imported.imported = true;
+                imported.playback_duration = 1920.0;
+                imported.playback_length = "00:32:00".into();
                 settings_window::record_page(Some(imported.clone()));
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "an available imported file can play");
                 imported.playback_duration = 0.0;
