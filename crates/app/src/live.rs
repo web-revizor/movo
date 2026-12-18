@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -14,6 +14,7 @@ use input::{Input, Listener, Signal, Trigger};
 use crate::autostart::{self, RunValue};
 use crate::control::{Controller, Outcome, Parts, Rules, Show};
 use crate::recognizer::{Job, Recognizer};
+use crate::record_playback::Player;
 use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
@@ -29,7 +30,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{Form, Hooks, RecordPhase, Update};
+use settings_window::{Form, Hooks, PlaybackAction, RecordPhase, Update};
 
 enum Event {
     Input(Input, f64),
@@ -62,6 +63,7 @@ enum Event {
     RecordProgress,
     /// the settings window asks about a record, by its folder name
     RecordOpen(String),
+    RecordPlayback(String, PlaybackAction),
     RecordCopy(String),
     /// (record key, index in `records_ui::formats`)
     RecordSave(String, usize),
@@ -201,6 +203,7 @@ struct Live {
     cancel: Arc<AtomicBool>,
     recording: bool,
     records: Records,
+    player: Player,
     search: Search,
     /// what the records list is searched for now ("": nothing)
     query: String,
@@ -219,6 +222,7 @@ fn tip(s: &Settings) -> String {
 
 impl Parts for Live {
     fn start(&mut self) -> Result<(), String> {
+        self.pause_playback();
         let default_moved = self.s.input_device.is_none()
             && self.mic.is_open()
             && device::default_id().is_some_and(|d| self.opened.lock().ok().and_then(|o| o.clone()).is_some_and(|o| o != d));
@@ -281,6 +285,20 @@ impl Parts for Live {
             Show::Failure(m) => p.failure(&m),
             Show::OnClipboard(m) => p.on_clipboard(&m),
             Show::Cancelled => p.cancelled(),
+        }
+    }
+}
+
+impl Live {
+    fn show_playback(&self) {
+        let view = self.player.view();
+        pill::on_ui(move || settings_window::record_playback(view));
+    }
+
+    fn pause_playback(&mut self) {
+        if self.player.active() {
+            self.player.pause();
+            self.show_playback();
         }
     }
 }
@@ -505,7 +523,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, player: Player::default(), search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
@@ -563,6 +581,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let (retitle, search) = (tx.clone(), tx.clone());
+    let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
     pill::on_ui(move || {
@@ -592,6 +611,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = toggle.send(Event::Menu(RECORD));
             }),
             record_open: open,
+            record_playback: Box::new(move |key, action| {
+                let _ = playback.send(Event::RecordPlayback(key, action));
+            }),
             record_copy: copy,
             record_save: Box::new(move |key, format| {
                 let _ = save.send(Event::RecordSave(key, format));
@@ -687,8 +709,24 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
     let root = c.parts.records.root().to_path_buf();
     match ev {
         Event::RecordOpen(key) => {
+            c.parts.player.new_record(&key);
             let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today(), &c.parts.query));
             pill::on_ui(move || settings_window::record_page(view));
+        }
+        Event::RecordPlayback(key, PlaybackAction::Leave) => {
+            if c.parts.player.is_for(&key) {
+                c.parts.pause_playback();
+            }
+        }
+        Event::RecordPlayback(key, action) => {
+            if c.is_idle() && c.parts.records.phase() != Phase::Recording
+                && let Some(r) = records_ui::find(&root, &key).filter(records::Record::can_retry)
+            {
+                c.parts.player.action(&r, action);
+                c.parts.show_playback();
+            } else {
+                refresh_records(c);
+            }
         }
         Event::RecordCopy(key) => {
             if let Some(r) = records_ui::find(&root, &key) {
@@ -738,6 +776,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             });
         }
         Event::RecordDelete(key) => {
+            c.parts.player.depart(&key);
             if let Some(r) = records_ui::find(&root, &key)
                 && let Err(e) = records::delete(&root, &r)
             {
@@ -746,6 +785,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             refresh_records(c);
         }
         Event::RecordDeleteAudio(key) => {
+            c.parts.player.depart(&key);
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::delete_audio(&mut r)
             {
@@ -760,6 +800,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             }
         }
         Event::RecordRetry(key, voices) => {
+            c.parts.player.depart(&key);
             if let Some(r) = records_ui::find(&root, &key)
                 && let Err(e) = c.parts.records.retry(&r.dir, voices)
             {
@@ -769,6 +810,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         }
         Event::RecordImport(file) => match c.parts.records.import(&file) {
             Ok(dir) => {
+                c.parts.player.new_record("");
                 refresh_records(c);
                 // the new record's page, shown as being prepared until its pass ends
                 let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today(), &c.parts.query));
@@ -904,7 +946,21 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
     // the card of the pass as last shown: a pass that only got further changes just its numbers
     let mut pass_card: Option<settings_window::PassCard> = None;
     let mut offers = Offers::default();
-    for ev in rx {
+    loop {
+        let ev = if c.parts.player.active() {
+            match rx.recv_timeout(std::time::Duration::from_millis(120)) {
+                Ok(event) => event,
+                Err(RecvTimeoutError::Timeout) => {
+                    c.parts.player.poll();
+                    c.parts.show_playback();
+                    continue;
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            let Ok(event) = rx.recv() else { break };
+            event
+        };
         if c.parts.records.phase() != Phase::Recording {
             offers.recording_ended();
         }
@@ -982,7 +1038,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {
@@ -1257,6 +1313,9 @@ fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
     if c.parts.records.phase() == Phase::Idle && !c.is_idle() {
         c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
         return;
+    }
+    if c.parts.records.phase() == Phase::Idle {
+        c.parts.pause_playback();
     }
     let r = c.parts.records.toggle_for(app);
     if c.parts.records.phase() != Phase::Recording

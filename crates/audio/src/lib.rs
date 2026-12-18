@@ -6,6 +6,7 @@ pub mod decode;
 pub mod device;
 pub mod feed;
 pub mod mic;
+pub mod playback;
 pub mod process;
 
 pub use feed::{Feed, Msg};

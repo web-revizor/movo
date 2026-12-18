@@ -126,6 +126,8 @@ pub struct PassCard {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextLine {
     pub time: String,
+    pub start: f32,
+    pub end: f32,
     pub who: String,
     pub color: i32,
     pub text: String,
@@ -160,6 +162,8 @@ pub struct RecordView {
     pub retry: bool,
     /// its own audio is in its folder: «Видалити лише аудіо»
     pub audio: bool,
+    pub playback_duration: f32,
+    pub playback_length: String,
     /// made from an imported file: no «Я», the question counts everyone
     pub imported: bool,
     /// the voices its last pass was asked for; 0: found by the pass
@@ -222,6 +226,24 @@ pub enum RecordPhase {
     Processing,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum PlaybackAction {
+    Toggle,
+    Seek(f32),
+    FromLine(f32),
+    Speed(usize),
+    Leave,
+}
+
+pub struct PlaybackView {
+    pub key: String,
+    pub position: f32,
+    pub time: String,
+    pub playing: bool,
+    pub speed: i32,
+    pub error: String,
+}
+
 /// What the window asks of the program.
 pub struct Hooks {
     /// the file that remembers where the window was closed, to open it there; None: always as at first
@@ -238,6 +260,7 @@ pub struct Hooks {
     pub record_toggle: Box<dyn Fn()>,
     /// a row clicked: answer with `record_page`
     pub record_open: Box<dyn Fn(String)>,
+    pub record_playback: Box<dyn Fn(String, PlaybackAction)>,
     pub record_copy: Box<dyn Fn(String)>,
     /// (record key, index in `Form::record_formats`), from its page or its row in the list: answer with
     /// `save_dialog`, then `record_saved` and `record_format`
@@ -551,6 +574,15 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     ui.on_records_search(|q| {
         with(|o| (o.hooks.record_search)(q.trim().to_string()));
     });
+    ui.on_playback_toggle(|| ask_playback(PlaybackAction::Toggle));
+    ui.on_playback_seek(|s| ask_playback(PlaybackAction::Seek(s)));
+    ui.on_playback_from_line(|s| ask_playback(PlaybackAction::FromLine(s)));
+    ui.on_playback_speed_selected(|i| ask_playback(PlaybackAction::Speed(i.max(0) as usize)));
+    ui.on_playback_leave(|key| {
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            with(|o| (o.hooks.record_playback)(key.into(), PlaybackAction::Leave));
+        });
+    });
     let (speakers, lines) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     ui.set_record_speakers(ModelRc::from(speakers.clone()));
     ui.set_record_lines(ModelRc::from(lines.clone()));
@@ -574,6 +606,26 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         ui.invoke_learn();
     }
     Ok(())
+}
+
+fn ask_playback(action: PlaybackAction) {
+    with(|o| {
+        if o.ui.get_playback_visible() && let Some(key) = &o.record {
+            (o.hooks.record_playback)(key.clone(), action);
+        }
+    });
+}
+
+pub fn record_playback(view: PlaybackView) {
+    with(|o| {
+        if o.record.as_deref() == Some(&view.key) {
+            o.ui.set_playback_position(view.position);
+            o.ui.set_playback_time(view.time.into());
+            o.ui.set_playback_playing(view.playing);
+            o.ui.set_playback_rate(view.speed);
+            o.ui.set_playback_error(view.error.into());
+        }
+    });
 }
 
 /// The window's own texts in the program's language (`texts::current`).
@@ -782,6 +834,11 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_record_editing("".into());
                 o.ui.set_record_done(false);
                 o.ui.set_record_scroll(0.0);
+                o.ui.set_playback_position(0.0);
+                o.ui.set_playback_time("00:00:00".into());
+                o.ui.set_playback_playing(false);
+                o.ui.set_playback_rate(0);
+                o.ui.set_playback_error("".into());
             }
             o.ui.set_record_title(v.title.as_str().into());
             o.ui.set_record_meta(v.meta.as_str().into());
@@ -790,6 +847,8 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_stoppable(v.stoppable);
             o.ui.set_record_can_retry(v.retry);
             o.ui.set_record_has_audio(v.audio);
+            o.ui.set_playback_duration(v.playback_duration);
+            o.ui.set_playback_length(v.playback_length.as_str().into());
             o.ui.set_record_imported(v.imported);
             o.ui.set_record_voices(v.voices as i32);
             let details: Vec<RecordDetail> = v.details.iter().map(|(l, d)| RecordDetail { label: l.as_str().into(), value: d.as_str().into() }).collect();
@@ -811,6 +870,8 @@ pub fn record_page(view: Option<RecordView>) {
             update(&o.speakers, speakers.collect(), same);
             let lines = v.lines.iter().map(|l| RecordLine {
                 time: l.time.as_str().into(),
+                start: l.start,
+                end: l.end,
                 who: l.who.as_str().into(),
                 color: l.color,
                 text: l.text.as_str().into(),
@@ -1012,6 +1073,9 @@ fn open_dialog() -> Option<std::path::PathBuf> {
 pub fn close() {
     let open = OPEN.with(|o| o.borrow_mut().take());
     if let Some(o) = open {
+        if let Some(key) = &o.record {
+            (o.hooks.record_playback)(key.clone(), PlaybackAction::Leave);
+        }
         if o.ui.get_learning() {
             (o.hooks.learn_cancel)();
         }

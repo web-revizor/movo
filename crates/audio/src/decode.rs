@@ -68,14 +68,14 @@ fn failed(e: windows::core::Error) -> DecodeError {
 }
 
 /// A reader of a file's first audio track set to give 16 kHz mono floats; dropped before Media Foundation is shut.
-struct Reader {
+pub(crate) struct Reader {
     reader: IMFSourceReader,
     _mf: Mf,
 }
 
 const FIRST: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
-fn open(path: &Path) -> Result<Reader, DecodeError> {
+pub(crate) fn open(path: &Path) -> Result<Reader, DecodeError> {
     if !path.is_file() {
         return Err(DecodeError::Failed(format!("{}: no such file", path.display())));
     }
@@ -109,6 +109,52 @@ fn open(path: &Path) -> Result<Reader, DecodeError> {
     }
 }
 
+pub(crate) struct Block {
+    pub time: i64,
+    pub samples: Vec<f32>,
+    pub end: bool,
+}
+
+impl Reader {
+    pub(crate) fn duration(&self) -> Option<f64> {
+        // SAFETY: this reader belongs to the current thread.
+        let value = unsafe { self.reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }.ok()?;
+        u64::try_from(&value).ok().filter(|&d| d > 0).map(|d| d as f64 / 1e7)
+    }
+
+    pub(crate) fn seek(&self, time: i64) -> Result<(), DecodeError> {
+        // SAFETY: this reader has no asynchronous requests. The position is in 100 ns units.
+        unsafe { self.reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &time.into()) }.map_err(failed)
+    }
+
+    pub(crate) fn block(&self) -> Result<Block, DecodeError> {
+        let (mut flags, mut time) = (0u32, 0i64);
+        let mut sample: Option<IMFSample> = None;
+        // SAFETY: COM calls on objects owned here; data remains valid until Unlock.
+        let samples = unsafe {
+            self.reader.ReadSample(FIRST, 0, None, Some(&mut flags), Some(&mut time), Some(&mut sample)).map_err(failed)?;
+            if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
+                return Err(DecodeError::Failed("the file could not be read to its end".into()));
+            }
+            if let Some(sample) = sample {
+                let buf = sample.ConvertToContiguousBuffer().map_err(failed)?;
+                let (mut data, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
+                buf.Lock(&mut data, None, Some(&mut len)).map_err(failed)?;
+                let floats = if data.is_null() {
+                    Vec::new()
+                } else {
+                    std::slice::from_raw_parts(data, len as usize).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()
+                };
+                let _ = buf.Unlock();
+                floats
+            } else {
+                Vec::new()
+            }
+        };
+        Ok(Block { time, samples, end: flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 })
+    }
+}
+
 /// Whether `path` can be decoded: Windows reads it and has a decoder for its sound (nothing is decoded yet).
 pub fn probe(path: &Path) -> Result<(), DecodeError> {
     open(path).map(|_| ())
@@ -116,52 +162,25 @@ pub fn probe(path: &Path) -> Result<(), DecodeError> {
 
 /// How long `path` plays, in seconds, as the file itself says; None when it does not say.
 pub fn length(path: &Path) -> Option<f64> {
-    let r = open(path).ok()?;
-    // SAFETY: a COM call on the reader owned here.
-    let pv = unsafe { r.reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION) }.ok()?;
-    // in units of 100 ns
-    u64::try_from(&pv).ok().filter(|&d| d > 0).map(|d| d as f64 / 1e7)
+    open(path).ok()?.duration()
 }
 
 /// Decodes the first audio track of `path`, handing `out` blocks of 16 kHz mono samples as they come; stops between
 /// blocks once `stop` is set. An error from `out` ends it with that error.
 pub fn decode(path: &Path, stop: &AtomicBool, mut out: impl FnMut(&[f32]) -> Result<(), String>) -> Result<Decoded, DecodeError> {
     let r = open(path)?;
-    let (reader, first) = (&r.reader, FIRST);
-    // SAFETY: COM calls on objects owned here; the locked buffer is read only between Lock and Unlock.
-    unsafe {
-        let mut samples: u64 = 0;
-        loop {
-            if stop.load(Ordering::SeqCst) {
-                return Ok(Decoded::Stopped);
-            }
-            let mut flags = 0u32;
-            let mut sample: Option<IMFSample> = None;
-            reader.ReadSample(first, 0, None, Some(&mut flags), None, Some(&mut sample)).map_err(failed)?;
-            if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
-                return Err(DecodeError::Failed("the file could not be read to its end".into()));
-            }
-            if let Some(s) = sample {
-                let buf = s.ConvertToContiguousBuffer().map_err(failed)?;
-                let (mut p, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
-                buf.Lock(&mut p, None, Some(&mut len)).map_err(failed)?;
-                let n = len as usize / 4;
-                let r = if p.is_null() || n == 0 {
-                    Ok(())
-                } else {
-                    // the buffer holds 32-bit floats, as the output type asked; copied so an unaligned one is fine
-                    let x: Vec<f32> = std::slice::from_raw_parts(p, n * 4).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
-                    samples += n as u64;
-                    out(&x)
-                };
-                let _ = buf.Unlock();
-                r.map_err(DecodeError::Failed)?;
-            }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                return Ok(Decoded::Done(samples as f64 / f64::from(RATE)));
-            }
+    let mut samples = 0u64;
+    while !stop.load(Ordering::SeqCst) {
+        let block = r.block()?;
+        if !block.samples.is_empty() {
+            samples += block.samples.len() as u64;
+            out(&block.samples).map_err(DecodeError::Failed)?;
+        }
+        if block.end {
+            return Ok(Decoded::Done(samples as f64 / f64::from(RATE)));
         }
     }
+    Ok(Decoded::Stopped)
 }
 
 #[cfg(test)]

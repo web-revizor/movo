@@ -22,22 +22,33 @@ fn who_of(name: &str) -> Who {
 fn seconds(clock: &str) -> Option<f64> {
     let mut it = clock.split(':').map(|p| p.parse::<u64>().ok());
     let (h, m, s) = (it.next()??, it.next()??, it.next()??);
-    Some((h * 3600 + m * 60 + s) as f64)
+    Some(h.checked_mul(3600)?.checked_add(m.checked_mul(60)?)?.checked_add(s)? as f64)
 }
 
 /// Title and lines of a `record.md`.
 pub fn parse_markdown(s: &str) -> (String, Vec<Line>) {
     let mut title = String::new();
     let mut out = vec![];
+    let mut timing: Option<(f64, f64)> = None;
     for l in s.lines() {
+        let previous = timing.take();
         if let Some(t) = l.strip_prefix("# ").filter(|_| title.is_empty() && out.is_empty()) {
             title = t.to_string();
+        } else if let Some((start, end)) = l.strip_prefix("<!-- movo-time ")
+            .and_then(|s| s.strip_suffix(" -->"))
+            .and_then(|s| s.split_once(' '))
+            .and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.parse::<u64>().ok()?)))
+            .filter(|(a, b)| a < b)
+        {
+            timing = Some((start as f64 / 1000.0, end as f64 / 1000.0));
         } else if let Some(rest) = l.strip_prefix('`')
             && let Some((clock, rest)) = rest.split_once("` **")
             && let Some((name, text)) = rest.split_once(":** ")
             && let Some(start) = seconds(clock)
         {
-            out.push(Line { start, who: who_of(name), text: text.to_string() });
+            let (start, end) = previous.filter(|(precise, _)| precise.floor() == start)
+                .map_or((start, None), |(a, b)| (a, Some(b)));
+            out.push(Line { start, end, who: who_of(name), text: text.to_string() });
         }
     }
     (title, out)
@@ -49,7 +60,7 @@ pub fn parse_draft(s: &str) -> Vec<Line> {
         .filter_map(|l| {
             let (name, text) = l.strip_prefix("**")?.split_once(":**")?;
             let text = text.trim();
-            (!text.is_empty()).then(|| Line { start: 0.0, who: who_of(name), text: text.to_string() })
+            (!text.is_empty()).then(|| Line { start: 0.0, end: None, who: who_of(name), text: text.to_string() })
         })
         .collect()
 }
@@ -243,9 +254,9 @@ mod tests {
 
     fn lines() -> Vec<Line> {
         vec![
-            Line { start: 4.0, who: Who::Me, text: "Добрий день".into() },
-            Line { start: 11.0, who: Who::Speaker(1), text: "Так, чути добре.".into() },
-            Line { start: 3725.0, who: Who::Them, text: "Бувайте".into() },
+            Line { start: 4.0, end: None, who: Who::Me, text: "Добрий день".into() },
+            Line { start: 11.0, end: None, who: Who::Speaker(1), text: "Так, чути добре.".into() },
+            Line { start: 3725.0, end: None, who: Who::Them, text: "Бувайте".into() },
         ]
     }
 
@@ -259,6 +270,20 @@ mod tests {
     fn markdown_reads_back() {
         let md = to_markdown("Telegram · 6 грудня 2026, 14:05 · 32 хв", &lines());
         assert_eq!(parse_markdown(&md), ("Telegram · 6 грудня 2026, 14:05 · 32 хв".to_string(), lines()));
+    }
+
+    #[test]
+    fn playback_reads_precise_line_times_and_existing_markdown() {
+        let line = Line {
+            start: 4.125,
+            end: Some(5.875),
+            who: Who::Me,
+            text: "План «Q1» о п’ятій, \"добре\" C:\\звіти <b>текст</b>".into(),
+        };
+        let saved = crate::markdown::record_markdown("Запис", std::slice::from_ref(&line));
+        assert_eq!(parse_markdown(&saved), ("Запис".into(), vec![line.clone()]));
+        let old = crate::markdown::to_markdown("Запис", std::slice::from_ref(&line));
+        assert_eq!(parse_markdown(&old).1, vec![Line { start: 4.0, end: None, ..line }]);
     }
 
     #[test]
@@ -278,7 +303,7 @@ mod tests {
     #[test]
     fn draft_reads_both_sides_without_empty() {
         let d = "# Розмова · 6 грудня 2026, 14:05 · 1 хв (чернетка)\n\n**Я:** привіт\n\n**Вони:** \n";
-        assert_eq!(parse_draft(d), vec![Line { start: 0.0, who: Who::Me, text: "привіт".into() }]);
+        assert_eq!(parse_draft(d), vec![Line { start: 0.0, end: None, who: Who::Me, text: "привіт".into() }]);
     }
 
     #[test]

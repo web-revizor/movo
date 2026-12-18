@@ -14,6 +14,7 @@ pub enum Who {
 pub struct Line {
     /// Seconds from the start of the recording.
     pub start: f64,
+    pub end: Option<f64>,
     pub who: Who,
     pub text: String,
 }
@@ -71,6 +72,22 @@ pub fn to_markdown(title: &str, lines: &[Line]) -> String {
     markdown_with(title, lines, &who)
 }
 
+pub(crate) fn record_markdown(title: &str, lines: &[Line]) -> String {
+    use std::fmt::Write;
+    let mut out = format!("# {title}\n");
+    if !lines.is_empty() {
+        out.push('\n');
+    }
+    for line in lines {
+        if let Some(end) = line.end {
+            let millis = |s: f64| (s * 1000.0).floor() as u64;
+            let _ = writeln!(out, "<!-- movo-time {} {} -->", millis(line.start), millis(end));
+        }
+        let _ = writeln!(out, "`{}` **{}:** {}", clock(line.start), who(line.who), line.text);
+    }
+    out
+}
+
 /// `to_markdown` with the speakers named by `name`.
 pub fn markdown_with(title: &str, lines: &[Line], name: &dyn Fn(Who) -> String) -> String {
     let mut out = format!("# {title}\n");
@@ -106,8 +123,8 @@ mod tests {
 
     fn two() -> Vec<Line> {
         vec![
-            Line { start: 4.2, who: Who::Me, text: "Добрий день".into() },
-            Line { start: 11.0, who: Who::Speaker(1), text: "Так".into() },
+            Line { start: 4.2, end: None, who: Who::Me, text: "Добрий день".into() },
+            Line { start: 11.0, end: None, who: Who::Speaker(1), text: "Так".into() },
         ]
     }
 
@@ -122,7 +139,7 @@ mod tests {
 
     #[test]
     fn text_format_is_exact() {
-        let lines = [two(), vec![Line { start: 3725.0, who: Who::Them, text: "Бувайте".into() }]].concat();
+        let lines = [two(), vec![Line { start: 3725.0, end: None, who: Who::Them, text: "Бувайте".into() }]].concat();
         assert_eq!(to_text("T", &lines), "T\n\n00:00:04  Я: Добрий день\n00:00:11  Мовець 1: Так\n01:02:05  Вони: Бувайте\n");
     }
 

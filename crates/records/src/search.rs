@@ -67,7 +67,7 @@ mod tests {
     }
 
     fn line(who: Who, text: &str) -> Line {
-        Line { start: 0.0, who, text: text.into() }
+        Line { start: 0.0, end: None, who, text: text.into() }
     }
 
     #[test]

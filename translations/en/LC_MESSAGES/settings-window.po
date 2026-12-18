@@ -514,3 +514,18 @@ msgstr "Next match"
 
 msgid "Імпортувати розмову"
 msgstr "Import a conversation"
+
+msgid "Пауза"
+msgstr "Pause"
+
+msgid "Відтворити"
+msgstr "Play"
+
+msgid "Позиція відтворення"
+msgstr "Playback position"
+
+msgid "Стежити за репліками"
+msgstr "Follow transcript"
+
+msgid "1,5×"
+msgstr "1.5×"

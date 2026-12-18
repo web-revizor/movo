@@ -140,6 +140,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let playback = asked.clone();
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -153,6 +154,11 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
             slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view(4))));
         }),
         record_copy: Box::new(move |k| r3.borrow_mut().push(format!("copy {k}"))),
+        record_playback: Box::new(move |key, action| {
+            if !matches!(action, settings_window::PlaybackAction::Leave) {
+                playback.borrow_mut().push(format!("playback {key} {action:?}"));
+            }
+        }),
         record_save: Box::new(move |k, f| r4.borrow_mut().push(format!("save {k} {f}"))),
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
@@ -178,6 +184,7 @@ fn quiet_hooks() -> Hooks {
         preview: Box::new(|_| {}),
         record_toggle: Box::new(|| {}),
         record_open: Box::new(|_| {}),
+        record_playback: Box::new(|_, _| {}),
         record_copy: Box::new(|_| {}),
         record_save: Box::new(|_, _| {}),
         record_delete: Box::new(|_| {}),
@@ -324,7 +331,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
             let (key, text) = said[i % said.len()];
             let (name, color) = who(key);
             let s = 4 + i * 7;
-            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: name.into(), color, text: text.into(), speaker: key.into(), hit: false }
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: name.into(), color, text: text.into(), speaker: key.into(), hit: false }
         })
         .collect();
     let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
@@ -338,6 +345,8 @@ fn record_view(n: usize) -> settings_window::RecordView {
         // its audio is kept (the row says so)
         retry: true,
         audio: true,
+        playback_duration: 1920.0,
+        playback_length: "00:32:00".into(),
         imported: false,
         voices: 0,
         speakers: speakers.into(),
@@ -1040,6 +1049,43 @@ fn main() {
             }
             75 => {
                 ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
+                size(960.0, 600.0);
+                settings_window::record_page(Some(record_view(16)));
+            }
+            76 => {
+                shot("record-playback");
+                ok(w(|ui| ui.get_playback_visible()) == Some(true), "the saved record has a player");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.invoke_playback_toggle();
+                    ui.invoke_playback_seek(35.0);
+                    ui.invoke_playback_from_line(46.0);
+                    ui.invoke_playback_speed_selected(2);
+                });
+                ok(asked.borrow().as_slice() == [
+                    format!("playback {OPENED} Toggle"),
+                    format!("playback {OPENED} Seek(35.0)"),
+                    format!("playback {OPENED} FromLine(46.0)"),
+                    format!("playback {OPENED} Speed(2)"),
+                ], "the player acts on the open record");
+                settings_window::record_playback(settings_window::PlaybackView {
+                    key: OPENED.into(), position: 46.5, time: "00:00:46".into(),
+                    playing: true, speed: 2, error: String::new(),
+                });
+            }
+            77 => {
+                shot("record-playing");
+                ok(w(|ui| ui.get_playback_playing() && ui.get_playback_position() == 46.5) == Some(true), "the player follows its sample position");
+                let mut imported = record_view(16);
+                imported.audio = false;
+                imported.imported = true;
+                settings_window::record_page(Some(imported.clone()));
+                ok(w(|ui| ui.get_playback_visible()) == Some(true), "an available imported file can play");
+                imported.playback_duration = 0.0;
+                settings_window::record_page(Some(imported));
+            }
+            78 => {
+                ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
                 settings_window::close();
             }
             81..=87 => whatsnew.step(i - 81, &ok),
@@ -1354,7 +1400,7 @@ mod tour {
             .enumerate()
             .map(|(i, (key, text))| {
                 let s = 3 + i * 8;
-                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false }
+                TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false }
             })
             .collect();
         let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1 });
@@ -1367,6 +1413,8 @@ mod tour {
             stoppable: false,
             retry: false,
             audio: false,
+            playback_duration: 0.0,
+            playback_length: String::new(),
             imported: false,
             voices: 0,
             speakers: speakers.into(),

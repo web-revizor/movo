@@ -1,7 +1,7 @@
 // The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
+import { Palette, ScrollView, LineEdit, Slider } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
@@ -21,6 +21,8 @@ export struct RecordRow {
 // key of its RecordSpeaker
 export struct RecordLine {
     time: string,
+    start: float,
+    end: float,
     who: string,
     color: int,
     text: string,
@@ -196,13 +198,23 @@ component Fact inherits HorizontalLayout {
 component TranscriptLine inherits Rectangle {
     in property <RecordLine> line;
     in property <bool> current;
+    in property <bool> playable;
+    in property <bool> speaking;
+    in property <bool> follow;
+    callback seek(float);
     // raised to bring the match shown into view: `reach` asks for that
     in property <int> jump;
     callback reach();
-    background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1) : transparent;
+    background: root.speaking ? Palette.control-background.mix(Palette.accent-background, 0.68)
+        : root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1) : transparent;
     animate background { duration: 150ms; }
     changed jump => {
         if root.current {
+            root.reach();
+        }
+    }
+    changed speaking => {
+        if root.speaking && root.follow {
             root.reach();
         }
     }
@@ -212,12 +224,20 @@ component TranscriptLine inherits Rectangle {
         padding-right: 14px;
         padding-top: 5px;
         padding-bottom: 5px;
-        Text {
-            width: 62px;
-            text: root.line.time;
-            font-size: 12px;
-            color: Palette.foreground.with-alpha(0.5);
-            vertical-alignment: top;
+        VerticalLayout {
+            width: 74px;
+            alignment: start;
+            if root.playable: Btn {
+                text: root.line.time;
+                small: true;
+                clicked => { root.seek(root.line.start); }
+            }
+            if !root.playable: Text {
+                text: root.line.time;
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.5);
+                vertical-alignment: top;
+            }
         }
         Text {
             width: 104px;
@@ -814,6 +834,28 @@ export component SettingsWindow inherits Window {
     in property <string> record-title;
     in property <string> record-meta;
     in property <string> record-note;
+    in property <float> playback-duration;
+    in property <string> playback-length;
+    in property <float> playback-position;
+    in property <string> playback-time: "00:00:00";
+    in property <bool> playback-playing;
+    in property <int> playback-rate;
+    in property <string> playback-error;
+    out property <bool> playback-visible: root.page == 0 && root.record-open && !root.records-settings && root.playback-duration > 0;
+    property <bool> playback-follow: true;
+    property <bool> playback-scrubbing;
+    property <float> playback-drag-at;
+    callback playback-toggle();
+    callback playback-seek(float);
+    callback playback-from-line(float);
+    callback playback-speed-selected(int);
+    callback playback-leave(string);
+    changed playback-visible => {
+        if !root.playback-visible {
+            root.playback-scrubbing = false;
+            root.playback-leave(root.record-key);
+        }
+    }
     // a record still recording or processing: no Видалити
     in property <bool> record-busy;
     // its processing can be stopped; its audio is there to process again
@@ -1572,6 +1614,58 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
                                             if root.record-note != "": Line { }
+                                            if root.playback-visible: VerticalLayout {
+                                                spacing: 4px;
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    Btn {
+                                                        text: root.playback-playing ? @tr("Пауза") : @tr("Відтворити");
+                                                        min-width: 94px;
+                                                        clicked => { root.playback-toggle(); }
+                                                    }
+                                                    Text {
+                                                        text: root.playback-time;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Slider {
+                                                        horizontal-stretch: 1;
+                                                        minimum: 0;
+                                                        maximum: root.playback-duration;
+                                                        step: 0.1;
+                                                        accessible-label: @tr("Позиція відтворення");
+                                                        value: root.playback-scrubbing ? root.playback-drag-at : root.playback-position;
+                                                        changed(v) => {
+                                                            root.playback-drag-at = v;
+                                                            root.playback-scrubbing = true;
+                                                        }
+                                                        released(v) => {
+                                                            root.playback-scrubbing = false;
+                                                            root.playback-seek(v);
+                                                        }
+                                                    }
+                                                    Text {
+                                                        text: root.playback-length;
+                                                        vertical-alignment: center;
+                                                    }
+                                                    Choice {
+                                                        min-width: 72px;
+                                                        preferred-width: 72px;
+                                                        model: ["1×", @tr("1,5×"), "2×"];
+                                                        current-index: root.playback-rate;
+                                                        selected => { root.playback-speed-selected(self.current-index); }
+                                                    }
+                                                }
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+                                                    alignment: start;
+                                                    Toggle { checked <=> root.playback-follow; }
+                                                    Text { text: @tr("Стежити за репліками"); vertical-alignment: center; }
+                                                }
+                                                if root.playback-error != "": Text {
+                                                    text: root.playback-error;
+                                                    wrap: word-wrap;
+                                                }
+                                            }
                                             // the search's matches in this record and the way through them, while a search runs
                                             Rectangle {
                                                 height: root.record-found != "" ? hits-bar.preferred-height : 0;
@@ -1621,6 +1715,11 @@ export component SettingsWindow inherits Window {
                                                     for l[i] in root.record-lines: TranscriptLine {
                                                         line: l;
                                                         current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                        playable: root.playback-visible && l.start >= 0;
+                                                        speaking: self.playable && (root.playback-playing || root.playback-position > 0)
+                                                            && root.playback-position >= l.start && root.playback-position < l.end;
+                                                        follow: root.playback-follow && root.playback-playing;
+                                                        seek(s) => { root.playback-from-line(s); }
                                                         jump: root.record-jump;
                                                         // the match in the middle of the view, as far as the text lets it
                                                         reach => {

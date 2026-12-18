@@ -17,6 +17,7 @@ mod paste_log;
 mod procs;
 mod recognizer;
 mod record_mode;
+mod record_playback;
 mod recording;
 mod records_pass;
 mod records_search;

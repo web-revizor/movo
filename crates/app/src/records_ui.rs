@@ -130,7 +130,7 @@ pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
 
 /// The record's page; the lines that `query` finds are marked.
 pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
-    let (_, lines, _) = records::text(r);
+    let (_, lines, draft) = records::text(r);
     let hits = records::hits(&r.meta, &lines, query);
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
     let when = when(r, today);
@@ -163,6 +163,8 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
         stoppable: r.meta.state == State::Processing,
         retry: r.can_retry(),
         audio: !r.unfinished() && r.has_audio(),
+        playback_duration: if r.can_retry() { r.meta.duration_s as f32 } else { 0.0 },
+        playback_length: records::clock(r.meta.duration_s),
         imported: r.meta.file.is_some(),
         voices: r.meta.voices,
         details: details(r, heard.len()),
@@ -174,8 +176,11 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
         lines: lines
             .iter()
             .zip(hits)
-            .map(|(l, hit)| TextLine {
+            .enumerate()
+            .map(|(index, (l, hit))| TextLine {
                 time: records::clock(l.start),
+                start: if draft { -1.0 } else { l.start as f32 },
+                end: l.end.unwrap_or_else(|| lines.get(index + 1).map_or(r.meta.duration_s, |next| next.start)) as f32,
                 who: records::speaker_name(&r.meta, l.who),
                 color: color(l.who),
                 speaker: records::speaker_key(l.who),
@@ -296,9 +301,9 @@ mod tests {
         let d = root("page");
         let r = record(&d, State::Done, None);
         let lines = vec![
-            records::Line { start: 4.0, who: Who::Me, text: "a".into() },
-            records::Line { start: 65.0, who: Who::Speaker(2), text: "b".into() },
-            records::Line { start: 70.0, who: Who::Them, text: "c".into() },
+            records::Line { start: 4.0, end: None, who: Who::Me, text: "a".into() },
+            records::Line { start: 65.0, end: None, who: Who::Speaker(2), text: "b".into() },
+            records::Line { start: 70.0, end: None, who: Who::Them, text: "c".into() },
         ];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
         let p = page(&r, records::today(), "");
@@ -337,9 +342,9 @@ mod tests {
         let mut r = record(&d, State::Done, None);
         records::rename(&mut r, "speaker:1", "Олена").unwrap();
         let lines = vec![
-            records::Line { start: 1.0, who: Who::Me, text: "Шлях: C:\\Звіти\\".into() },
-            records::Line { start: 2.0, who: Who::Speaker(1), text: "Добре, \"домовились\"".into() },
-            records::Line { start: 3.0, who: Who::Me, text: "До п’ятниці «без змін»".into() },
+            records::Line { start: 1.0, end: None, who: Who::Me, text: "Шлях: C:\\Звіти\\".into() },
+            records::Line { start: 2.0, end: None, who: Who::Speaker(1), text: "Добре, \"домовились\"".into() },
+            records::Line { start: 3.0, end: None, who: Who::Me, text: "До п’ятниці «без змін»".into() },
         ];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
         let marked = |q: &str| page(&r, records::today(), q).lines.iter().map(|l| l.hit).collect::<Vec<_>>();
@@ -373,10 +378,10 @@ mod tests {
         let d = root("names");
         let mut r = record(&d, State::Done, None);
         let lines = vec![
-            records::Line { start: 1.0, who: Who::Speaker(2), text: "a".into() },
-            records::Line { start: 2.0, who: Who::Me, text: "b".into() },
-            records::Line { start: 3.0, who: Who::Speaker(1), text: "c".into() },
-            records::Line { start: 4.0, who: Who::Speaker(2), text: "d".into() },
+            records::Line { start: 1.0, end: None, who: Who::Speaker(2), text: "a".into() },
+            records::Line { start: 2.0, end: None, who: Who::Me, text: "b".into() },
+            records::Line { start: 3.0, end: None, who: Who::Speaker(1), text: "c".into() },
+            records::Line { start: 4.0, end: None, who: Who::Speaker(2), text: "d".into() },
         ];
         std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
         records::rename(&mut r, "speaker:2", "Олена").unwrap();

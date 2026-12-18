@@ -2,7 +2,7 @@
 //! voice, and the result written to `record.md`.
 
 use crate::folder::{Record, State, write_atomic};
-use crate::markdown::{Line, Who, to_markdown};
+use crate::markdown::{Line, Who};
 use crate::progress::{Progress, Step};
 use crate::wav::{read, repair_header};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,7 +129,7 @@ fn lines_told(
         edges.sort_unstable();
         edges.dedup();
         let bounds: Vec<usize> = std::iter::once(a).chain(edges).chain(std::iter::once(b)).collect();
-        let mut kept: Option<(usize, Vec<String>)> = None;
+        let mut kept: Option<(usize, usize, Vec<String>)> = None;
         for part in bounds.windows(2) {
             let (pa, pb) = (part[0], part[1]);
             let t = text(me, (pa, pb), Step::Me, whole);
@@ -143,13 +143,15 @@ fn lines_told(
             if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
                 continue; // the microphone heard the speakers
             }
-            kept.get_or_insert_with(|| (pa, vec![])).1.push(t);
+            let retained = kept.get_or_insert_with(|| (pa, pb, vec![]));
+            retained.1 = pb;
+            retained.2.push(t);
         }
-        if let Some((start, texts)) = kept {
-            out.push(Line { start: start as f64 / 16000.0, who: Who::Me, text: texts.join(" ") });
+        if let Some((start, end, texts)) = kept {
+            out.push(Line { start: start as f64 / 16000.0, end: Some(end as f64 / 16000.0), who: Who::Me, text: texts.join(" ") });
         }
     }
-    out.extend(theirs.into_iter().map(|(a, _, who, text)| Line { start: a as f64 / 16000.0, who, text }));
+    out.extend(theirs.into_iter().map(|(a, b, who, text)| Line { start: a as f64 / 16000.0, end: Some(b as f64 / 16000.0), who, text }));
     out.sort_by(|x, y| x.start.total_cmp(&y.start));
     Ok(out)
 }
@@ -253,7 +255,7 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     if stopped() {
         return stop(rec);
     }
-    write_atomic(&rec.dir.join("record.md"), to_markdown(&o.title, &lines).as_bytes())?;
+    write_atomic(&rec.dir.join("record.md"), crate::markdown::record_markdown(&o.title, &lines).as_bytes())?;
     let mut voices: Vec<u32> = lines.iter().filter_map(|l| if let Who::Speaker(n) = l.who { Some(n) } else { None }).collect();
     voices.sort_unstable();
     voices.dedup();
