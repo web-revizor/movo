@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Media::Audio::{
-    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+    AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AUDIOCLIENT_ACTIVATION_PARAMS, AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
     AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync, IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
@@ -285,8 +285,9 @@ fn drain(capture: &IAudioCaptureClient, feed: &Feed) -> Result<(), String> {
         }
         let mut data = std::ptr::null_mut();
         let (mut frames, mut flags) = (0u32, 0u32);
+        let mut captured = 0u64;
         // SAFETY: out pointers are valid locals; the buffer is released below before the next GetBuffer.
-        unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, None) }.map_err(|e| format!("capture: {e}"))?;
+        unsafe { capture.GetBuffer(&mut data, &mut frames, &mut flags, None, Some(&mut captured)) }.map_err(|e| format!("capture: {e}"))?;
         let block = if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
             vec![0.0; frames as usize]
         } else {
@@ -298,9 +299,33 @@ fn drain(capture: &IAudioCaptureClient, feed: &Feed) -> Result<(), String> {
         // SAFETY: releases exactly the frames this GetBuffer returned.
         unsafe { capture.ReleaseBuffer(frames) }.map_err(|e| format!("capture: {e}"))?;
         if !block.is_empty() {
-            feed.audio(&block);
+            let at = if captured != 0 && flags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR.0 as u32 == 0 {
+                packet_time(captured)
+            } else {
+                None
+            };
+            feed.audio_at(&block, at);
         }
     }
+}
+
+fn packet_time(captured: u64) -> Option<std::time::Instant> {
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
+    use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+    static FREQUENCY: OnceLock<Option<i64>> = OnceLock::new();
+    let freq = (*FREQUENCY.get_or_init(|| {
+        let mut hz = 0;
+        // SAFETY: the out pointer refers to an initialized local.
+        unsafe { QueryPerformanceFrequency(&mut hz) }.ok().filter(|_| hz > 0).map(|()| hz)
+    }))?;
+    let mut counter = 0i64;
+    // SAFETY: the out pointer refers to an initialized local.
+    unsafe { QueryPerformanceCounter(&mut counter) }.ok()?;
+    let now = u128::try_from(counter).ok()? * 10_000_000 / freq as u128;
+    let elapsed = now.checked_sub(u128::from(captured))?;
+    let nanos = u64::try_from(elapsed * 100).ok()?;
+    Instant::now().checked_sub(Duration::from_nanos(nanos))
 }
 
 fn downmix(x: &[f32], ch: usize) -> Vec<f32> {
@@ -471,7 +496,7 @@ mod live_tests {
         let deadline = Instant::now() + PLAY + Duration::from_secs(5);
         while lost.is_none() && Instant::now() < deadline {
             match rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(Msg::Audio(a)) => got.extend(a),
+                Ok(Msg::Audio(a) | Msg::TimedAudio(a, _)) => got.extend(a),
                 Ok(Msg::Lost(e)) => lost = Some(e),
                 Err(_) => {}
             }

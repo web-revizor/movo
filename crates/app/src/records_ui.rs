@@ -113,6 +113,12 @@ pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
     if voices > 0 {
         out.push((tr("Голоси").to_string(), voices.to_string()));
     }
+    let source = ["Мікрофон", "Звук комп’ютера"];
+    for (index, missing) in m.capture_loss.iter().enumerate() {
+        if let Some(from) = missing {
+            out.push((tr(source[index]).to_string(), trf("Немає звуку від {}", &[&records::clock(*from)])));
+        }
+    }
     // its own audio, else the imported file it is made from
     let own: u64 = ["me.wav", "them.wav"].iter().filter_map(|n| std::fs::metadata(r.dir.join(n)).ok()).map(|f| f.len()).sum();
     let size = if own > 0 { Some(own) } else { r.source_file().and_then(|f| std::fs::metadata(f).ok()).map(|f| f.len()) };

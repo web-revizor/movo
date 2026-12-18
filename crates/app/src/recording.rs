@@ -92,9 +92,7 @@ pub struct Active {
 /// Both sides start now: what either stream kept from before is dropped (else one side starts early and the two
 /// tracks are out of step by the time its stream was open before the start).
 fn begin_both(mic: &Feed, out: &Feed) -> ((u32, std::sync::mpsc::Receiver<audio::Msg>), (u32, std::sync::mpsc::Receiver<audio::Msg>)) {
-    mic.clear_preroll();
-    out.clear_preroll();
-    (mic.begin(), out.begin())
+    (mic.begin_timed(), out.begin_timed())
 }
 
 /// The longest recording: its pass holds the whole audio in memory (about 550 MB per hour of recording).
@@ -132,13 +130,13 @@ impl Active {
             Ok(if s.records_live_text { Box::new(LiveDraft::start(s, model, half, true)?) } else { Box::new(NoDraft) })
         };
         let (d1, d2) = (draft()?, draft()?);
-        let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
         let t0 = Instant::now();
-        let recorder = records::Recorder::start(
+        let ((me_rate, me_rx), (them_rate, them_rx)) = begin_both(&mic_feed, &out_feed);
+        let recorder = records::Recorder::start_at(
             rec,
             records::Stream { rate: me_rate, rx: me_rx, draft: d1 },
             records::Stream { rate: them_rate, rx: them_rx, draft: d2 },
-            Arc::new(move || t0.elapsed().as_secs_f64()),
+            t0,
         )?;
         let ticking = Arc::new(AtomicBool::new(true));
         if let Some(tick) = tick {
@@ -170,9 +168,10 @@ impl Active {
     /// Stops both streams; the record is left in state Processing for the pass.
     pub fn end(self) -> Result<records::Record, String> {
         self.ticking.store(false, Ordering::SeqCst);
-        self.mic_feed.end();
-        self.out_feed.end();
-        self.recorder.stop()
+        self.recorder.stop_with(|| {
+            self.mic_feed.end();
+            self.out_feed.end();
+        })
     }
 }
 

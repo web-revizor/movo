@@ -573,3 +573,15 @@ msgstr "{} h"
 
 msgid "{} год {} хв"
 msgstr "{} h {} min"
+
+msgid "Мікрофон"
+msgstr "Microphone"
+
+msgid "Звук комп’ютера"
+msgstr "Computer audio"
+
+msgid "Немає звуку від {}"
+msgstr "Audio missing from {}"
+
+msgid "Звуковий пристрій від’єднався"
+msgstr "The audio device disconnected"

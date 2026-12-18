@@ -2,6 +2,7 @@
 //! default output device; every channel mixed to mono f32, fed into a `Feed`.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Device, SampleFormat};
@@ -63,14 +64,19 @@ fn play(dev: &Device, cfg: cpal::SupportedStreamConfig, feed: Arc<Feed>, what: &
         }
     };
     let stream = match cfg.sample_format() {
-        SampleFormat::F32 => dev.build_input_stream::<f32, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v)), on_err, None),
-        SampleFormat::I16 => dev.build_input_stream::<i16, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v as f32 / 32_768.0)), on_err, None),
-        SampleFormat::I32 => dev.build_input_stream::<i32, _, _>(sc, move |x, _| feed.audio(&mono(x, ch, |v| v as f32 / 2_147_483_648.0)), on_err, None),
+        SampleFormat::F32 => dev.build_input_stream::<f32, _, _>(sc, move |x, info| feed.audio_at(&mono(x, ch, |v| v), capture_time(info)), on_err, None),
+        SampleFormat::I16 => dev.build_input_stream::<i16, _, _>(sc, move |x, info| feed.audio_at(&mono(x, ch, |v| v as f32 / 32_768.0), capture_time(info)), on_err, None),
+        SampleFormat::I32 => dev.build_input_stream::<i32, _, _>(sc, move |x, info| feed.audio_at(&mono(x, ch, |v| v as f32 / 2_147_483_648.0), capture_time(info)), on_err, None),
         other => return Err(format!("{what} sample format {other:?} is not supported")),
     }
     .map_err(|e| format!("{what}: {e}"))?;
     stream.play().map_err(|e| format!("{what}: {e}"))?;
     Ok(stream)
+}
+
+fn capture_time(info: &cpal::InputCallbackInfo) -> Option<Instant> {
+    let stamp = info.timestamp();
+    Instant::now().checked_sub(stamp.callback.duration_since(stamp.capture))
 }
 
 fn mono<T: Copy>(x: &[T], ch: usize, f: impl Fn(T) -> f32) -> Vec<f32> {

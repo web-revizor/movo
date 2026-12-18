@@ -14,6 +14,7 @@ const LEVEL_HOLD: Duration = Duration::from_millis(300);
 #[derive(Debug, PartialEq)]
 pub enum Msg {
     Audio(Vec<f32>),
+    TimedAudio(Vec<f32>, Instant),
     /// the microphone stopped working (unplugged, disabled, taken over); the recording ends
     Lost(String),
 }
@@ -27,6 +28,7 @@ struct Inner {
     level: f32,
     level_at: Option<Instant>,
     lost: bool,
+    timed: bool,
 }
 
 #[derive(Default)]
@@ -45,10 +47,18 @@ impl Feed {
 
     /// Mono audio from the stream callback.
     pub fn audio(&self, x: &[f32]) {
+        self.audio_at(x, None);
+    }
+
+    pub(crate) fn audio_at(&self, x: &[f32], captured: Option<Instant>) {
         let Ok(mut g) = self.0.lock() else { return };
         if let Some(tx) = &g.tx {
             let rms = if x.is_empty() { 0.0 } else { (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt() };
-            let _ = tx.send(Msg::Audio(x.to_vec()));
+            let packet = match captured.filter(|_| g.timed) {
+                Some(at) => Msg::TimedAudio(x.to_vec(), at),
+                None => Msg::Audio(x.to_vec()),
+            };
+            let _ = tx.send(packet);
             g.level = rms;
             g.level_at = Some(Instant::now());
             return;
@@ -76,13 +86,24 @@ impl Feed {
 
     /// Starts a recording: its channel gets the pre-roll first, then every new block. (rate, receiver)
     pub fn begin(&self) -> (u32, Receiver<Msg>) {
+        self.begin_stream(false)
+    }
+
+    pub fn begin_timed(&self) -> (u32, Receiver<Msg>) {
+        self.begin_stream(true)
+    }
+
+    fn begin_stream(&self, timed: bool) -> (u32, Receiver<Msg>) {
         let (tx, rx) = channel();
         let Ok(mut g) = self.0.lock() else { return (0, rx) };
         for b in g.pre.drain(..) {
-            let _ = tx.send(Msg::Audio(b));
+            if !timed {
+                let _ = tx.send(Msg::Audio(b));
+            }
         }
         g.pre_len = 0;
         g.tx = Some(tx);
+        g.timed = timed;
         (g.rate, rx)
     }
 

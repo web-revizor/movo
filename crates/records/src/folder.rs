@@ -30,6 +30,7 @@ pub struct Meta {
     pub speakers: u32,
     pub audio: bool,
     pub discard_audio: bool,
+    pub capture_loss: [Option<f64>; 2],
     /// processed again at the user's request: its pass keeps the audio whatever the setting says
     pub keep_audio: bool,
     /// names the user gave speakers of this record, by `view::speaker_key`
@@ -212,6 +213,7 @@ impl Meta {
             speakers: 0,
             audio: false,
             discard_audio: false,
+            capture_loss: [None, None],
             keep_audio: false,
             names: Default::default(),
             file: None,
@@ -248,6 +250,9 @@ impl Meta {
         if self.discard_audio {
             v["discard_audio"] = true.into();
         }
+        if self.capture_loss.iter().any(Option::is_some) {
+            v["capture_loss"] = serde_json::json!(self.capture_loss);
+        }
         if let Some(p) = &self.processed {
             v["processed"] = p.as_str().into();
         }
@@ -275,6 +280,7 @@ impl Meta {
             speakers: v["speakers"].as_u64().unwrap_or(0) as u32,
             audio: v["audio"].as_bool().unwrap_or(false),
             discard_audio: v["discard_audio"].as_bool().unwrap_or(false),
+            capture_loss: [0, 1].map(|i| v["capture_loss"][i].as_f64().filter(|s| *s >= 0.0)),
             keep_audio: v["keep_audio"].as_bool().unwrap_or(false),
             names: v["names"]
                 .as_object()
@@ -445,7 +451,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()] };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()] };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);

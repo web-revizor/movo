@@ -103,7 +103,7 @@ fn run(m: &Models, job: Job, mut gain: Option<&mut AutoGain>, on_text: &OnText) 
     let mut keep = job.keep.clone().map(|d| crate::keep::Keeper::new(d, job.rate));
     loop {
         match job.audio.recv() {
-            Ok(Msg::Audio(x)) => {
+            Ok(Msg::Audio(x) | Msg::TimedAudio(x, _)) => {
                 if job.cancel.load(Ordering::SeqCst) {
                     continue; // the channel closes soon; nothing more to hear
                 }

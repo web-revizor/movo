@@ -303,6 +303,7 @@ mod tests {
             speakers,
             audio,
             discard_audio: false,
+            capture_loss: [None, None],
             keep_audio: false,
             names: Default::default(),
             file: None,

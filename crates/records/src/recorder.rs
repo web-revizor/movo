@@ -29,7 +29,8 @@ struct Shared {
     me: Mutex<String>,
     them: Mutex<String>,
     /// why a side stopped recording, until `problem` reports it
-    problem: Mutex<Option<String>>,
+    problems: Mutex<[Option<String>; 2]>,
+    loss: Mutex<[Option<f64>; 2]>,
 }
 
 pub struct Recorder {
@@ -44,17 +45,46 @@ const TICK: Duration = Duration::from_millis(100);
 pub const DRAFT_EVERY: Duration = Duration::from_secs(5);
 
 /// One stream until stop: packets to the track, silence by the clock while none come or after the device is gone.
-fn run_stream(s: Stream, wav: PathBuf, clock: Clock, sh: Arc<Shared>, me: bool) -> Result<(String, f64), String> {
+fn run_stream(s: Stream, wav: PathBuf, clock: Clock, origin: Option<Instant>, sh: Arc<Shared>, me: bool) -> Result<(String, f64), String> {
     let mut t = Track::new(&wav, if s.rate == 0 { 16000 } else { s.rate }, s.draft)?;
     let mut open = s.rate != 0;
     let mut shown = Instant::now();
     let text = if me { &sh.me } else { &sh.them };
+    let side = usize::from(!me);
+    let lost = |at, reason| {
+        if let Ok(mut loss) = sh.loss.lock() {
+            loss[side].get_or_insert(at);
+        }
+        if let Ok(mut problems) = sh.problems.lock() {
+            problems[side].get_or_insert(reason);
+        }
+    };
+    let packet = |t: &mut Track, m| match m {
+        Msg::Audio(x) => t.push(&x, clock()).map(|()| true),
+        Msg::TimedAudio(x, at) => {
+            let captured = origin.map_or_else(
+                || clock(),
+                |t| at.checked_duration_since(t).map_or_else(|| -t.duration_since(at).as_secs_f64(), |d| d.as_secs_f64()),
+            );
+            t.push_at(&x, captured).map(|()| true)
+        }
+        Msg::Lost(reason) => {
+            lost(t.seconds(), reason);
+            Ok(false)
+        }
+    };
     while !sh.stop.load(Ordering::SeqCst) {
         if open {
             match s.rx.recv_timeout(TICK) {
-                Ok(Msg::Audio(x)) => t.push(&x, clock())?,
-                Ok(Msg::Lost(_)) | Err(RecvTimeoutError::Disconnected) => open = false,
-                Err(RecvTimeoutError::Timeout) => t.idle(clock())?,
+                Ok(m) => open = packet(&mut t, m)?,
+                Err(RecvTimeoutError::Disconnected) => {
+                    if !sh.stop.load(Ordering::SeqCst) {
+                        lost(t.seconds(), tr("Звуковий пристрій від’єднався").into());
+                    }
+                    open = false;
+                }
+                Err(RecvTimeoutError::Timeout) if origin.is_none() => t.idle(clock())?,
+                Err(RecvTimeoutError::Timeout) => {}
             }
         } else {
             std::thread::sleep(TICK);
@@ -69,8 +99,10 @@ fn run_stream(s: Stream, wav: PathBuf, clock: Clock, sh: Arc<Shared>, me: bool) 
         }
     }
     if open {
-        while let Ok(Msg::Audio(x)) = s.rx.try_recv() {
-            t.push(&x, clock())?;
+        while let Ok(m) = s.rx.try_recv() {
+            if !packet(&mut t, m)? {
+                break;
+            }
         }
     }
     let at = sh.stop_at.lock().map_or(0.0, |g| *g);
@@ -96,12 +128,21 @@ fn draft_text(rec: &Record, seconds: f64, me: &str, them: &str) -> String {
 
 impl Recorder {
     pub fn start(rec: Record, me: Stream, them: Stream, clock: Clock) -> Result<Recorder, String> {
+        Self::start_streams(rec, me, them, clock, None)
+    }
+
+    pub fn start_at(rec: Record, me: Stream, them: Stream, origin: Instant) -> Result<Recorder, String> {
+        Self::start_streams(rec, me, them, Arc::new(move || origin.elapsed().as_secs_f64()), Some(origin))
+    }
+
+    fn start_streams(rec: Record, me: Stream, them: Stream, clock: Clock, origin: Option<Instant>) -> Result<Recorder, String> {
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
             stop_at: Mutex::new(0.0),
             me: Mutex::new(String::new()),
             them: Mutex::new(String::new()),
-            problem: Mutex::new(None),
+            problems: Mutex::new([None, None]),
+            loss: Mutex::new([None, None]),
         });
         let mut streams = vec![];
         for (s, name, is_me) in [(me, "me.wav", true), (them, "them.wav", false)] {
@@ -109,11 +150,15 @@ impl Recorder {
             let h = std::thread::Builder::new()
                 .name(format!("record-{}", if is_me { "me" } else { "them" }))
                 .spawn(move || {
-                    let r = run_stream(s, wav, c, sh.clone(), is_me);
-                    if let Err(e) = &r
-                        && let Ok(mut p) = sh.problem.lock()
-                    {
-                        p.get_or_insert_with(|| e.clone());
+                    let r = run_stream(s, wav, c.clone(), origin, sh.clone(), is_me);
+                    if let Err(e) = &r {
+                        let side = usize::from(!is_me);
+                        if let Ok(mut problems) = sh.problems.lock() {
+                            problems[side].get_or_insert_with(|| e.clone());
+                        }
+                        if let Ok(mut loss) = sh.loss.lock() {
+                            loss[side].get_or_insert_with(|| c());
+                        }
                     }
                     r
                 })
@@ -146,28 +191,37 @@ impl Recorder {
 
     /// A side that stopped recording, and why; each one is reported once.
     pub fn problem(&self) -> Option<String> {
-        self.shared.problem.lock().ok()?.take()
+        self.shared.problems.lock().ok()?.iter_mut().enumerate().find_map(|(side, reason)| {
+            reason.take().map(|reason| format!("{}: {reason}", tr(if side == 0 { "Мікрофон" } else { "Звук комп’ютера" })))
+        })
     }
 
     /// Ends both streams at the clock's time; meta: state Processing, duration. A side that failed keeps what it wrote
     /// (the pass reads what it can), so the record always goes on to its pass.
     pub fn stop(self) -> Result<Record, String> {
+        self.stop_with(|| {})
+    }
+
+    pub fn stop_with(self, disconnect: impl FnOnce()) -> Result<Record, String> {
         let Recorder { mut rec, shared, clock, streams, writer } = self;
         let at = clock();
         if let Ok(mut g) = shared.stop_at.lock() {
             *g = at;
         }
         shared.stop.store(true, Ordering::SeqCst);
+        disconnect();
         let done: Vec<Result<(String, f64), String>> =
             streams.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("a recording thread failed".into()))).collect();
         let _ = writer.join();
         let text = |i: usize| done[i].as_ref().map_or(String::new(), |d| d.0.clone());
         let seconds = done.iter().flatten().map(|d| d.1).fold(at, f64::max);
         write_atomic(&rec.dir.join("draft.md"), draft_text(&rec, seconds, &text(0), &text(1)).as_bytes())?;
+        let loss = shared.loss.lock().map_or([None, None], |times| *times);
         rec.update_meta(|m| {
             m.duration_s = seconds;
             m.audio = true;
             m.state = State::Processing;
+            m.capture_loss = loss;
         })?;
         Ok(rec)
     }
@@ -242,6 +296,7 @@ mod tests {
         }
         *t.lock().unwrap() = 3.0;
         let done = rec.stop().unwrap();
+        assert_eq!(done.meta.capture_loss, [Some(1.0), None]);
         assert!((secs(&done.dir.join("me.wav")) - 3.0).abs() < 0.02);
         assert!((secs(&done.dir.join("them.wav")) - 3.0).abs() < 0.02);
         let _ = std::fs::remove_dir_all(&r);
