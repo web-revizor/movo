@@ -1,6 +1,6 @@
 //! Notification-area icon with a menu, on its own thread. Comes back after Explorer restarts (TaskbarCreated) and is
 //! removed when the `Tray` is dropped. A menu choice arrives as WM_COMMAND with its line's id + 1 (checks post the
-//! same message to "click" it); WM_CLOSE from another program arrives as the choice `CLOSED`.
+//! same message to "click" it); a left click on the icon chooses the main line, a right click shows the menu; WM_CLOSE from another program arrives as the choice `CLOSED`.
 
 use std::cell::RefCell;
 use std::sync::mpsc;
@@ -14,8 +14,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW,
-    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
-    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
+    GetCursorPos, GetMessageW, GetSystemMetrics, HICON, LR_DEFAULTCOLOR, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassW,
+    RegisterWindowMessageW, SM_CXSMICON, SM_CYSMICON, SetForegroundWindow, SetMenuDefaultItem, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_LBUTTONUP, WM_NULL, WM_RBUTTONUP, WNDCLASSW,
 };
 use windows::core::{PCWSTR, w};
@@ -38,6 +38,7 @@ pub enum Icon {
 }
 
 /// One menu line as it shows now.
+#[derive(Default)]
 pub struct Item {
     /// what the choice reports: the same for a line wherever it shows in the menu
     pub id: usize,
@@ -45,6 +46,10 @@ pub struct Item {
     pub checked: bool,
     /// shown grey, not choosable
     pub disabled: bool,
+    /// bold, and what a left click on the icon chooses
+    pub main: bool,
+    /// a rule above it
+    pub gap: bool,
 }
 
 type Items = Box<dyn Fn() -> Vec<Item> + Send>;
@@ -252,7 +257,13 @@ fn menu(hwnd: HWND) {
             if it.disabled {
                 flags |= MF_GRAYED;
             }
+            if it.gap {
+                let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
+            }
             let _ = AppendMenuW(m, flags, it.id + 1, PCWSTR(label.as_ptr()));
+            if it.main {
+                let _ = SetMenuDefaultItem(m, it.id as u32 + 1, 0);
+            }
         }
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
@@ -260,6 +271,21 @@ fn menu(hwnd: HWND) {
         let _ = TrackPopupMenu(m, TPM_RIGHTBUTTON, pt.x, pt.y, None, hwnd, None);
         let _ = DestroyMenu(m);
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0)); // lets the menu close properly
+    }
+}
+
+/// A left click: the main line, or the menu when there is none.
+fn click(hwnd: HWND) {
+    let main = STATE.with(|s| s.borrow().as_ref().and_then(|st| (st.items)().iter().find(|i| i.main).map(|i| i.id)));
+    match main {
+        Some(id) => {
+            if !cfg!(test) {
+                // the window it opens may come to the front only while we are in front; SAFETY: our window
+                let _ = unsafe { SetForegroundWindow(hwnd) };
+            }
+            choose(id);
+        }
+        None => menu(hwnd),
     }
 }
 
@@ -280,7 +306,11 @@ fn choose(i: usize) {
 extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let taskbar_created = STATE.with(|s| s.borrow().as_ref().map_or(0, |st| st.taskbar_created));
     match msg {
-        CALLBACK if matches!(lp.0 as u32, WM_RBUTTONUP | WM_LBUTTONUP) => {
+        CALLBACK if lp.0 as u32 == WM_LBUTTONUP => {
+            click(hwnd);
+            LRESULT(0)
+        }
+        CALLBACK if lp.0 as u32 == WM_RBUTTONUP => {
             menu(hwnd);
             LRESULT(0)
         }
@@ -361,7 +391,7 @@ mod tests {
     fn icon_shows_changes_comes_back_and_goes() {
         let chosen = Arc::new(Mutex::new(vec![]));
         let c = chosen.clone();
-        let items: Items = Box::new(|| vec![Item { id: 0, label: "Один".into(), checked: false, disabled: false }, Item { id: 1, label: "Два".into(), checked: true, disabled: true }]);
+        let items: Items = Box::new(|| vec![Item { id: 0, label: "Один".into(), ..Default::default() }, Item { id: 1, label: "Два".into(), checked: true, disabled: true, ..Default::default() }]);
         let t = Tray::start(Icon::Idle, "test tip", items, Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
         let h = t.hwnd();
         assert!(until(|| shown(h)), "icon shown");
@@ -394,6 +424,16 @@ mod tests {
         unsafe { PostMessageW(Some(h), CALLBACK, WPARAM(0), LPARAM(NIN_BALLOONUSERCLICK as isize)) }.unwrap();
         std::thread::sleep(Duration::from_millis(200));
         assert_eq!(*chosen.lock().unwrap(), [7], "a notice without a click (or clicked once already) chooses nothing");
+    }
+
+    #[test]
+    fn left_click_chooses_the_main_line() {
+        let chosen = Arc::new(Mutex::new(vec![]));
+        let c = chosen.clone();
+        let items: Items = Box::new(|| vec![Item { id: 3, label: "Один".into(), ..Default::default() }, Item { id: 5, label: "Два".into(), main: true, ..Default::default() }]);
+        let t = Tray::start(Icon::Idle, "test tip", items, Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
+        unsafe { PostMessageW(Some(t.hwnd()), CALLBACK, WPARAM(0), LPARAM(WM_LBUTTONUP as isize)) }.unwrap();
+        assert!(until(|| *chosen.lock().unwrap() == [5]), "{:?}", chosen.lock().unwrap());
     }
 
     #[test]

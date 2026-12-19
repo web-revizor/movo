@@ -106,6 +106,7 @@ const UPDATE_NOW: usize = 6;
 const UPDATE_CHECK: usize = 7;
 /// «Перевірити оновлення» in the menu: the same, with the window opened to show how it goes
 const UPDATE_LOOK: usize = 8;
+const OPEN: usize = 9;
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -494,18 +495,20 @@ fn control(
             Phase::Recording => (tr("Зупинити запис"), false),
             Phase::Processing => (tr("Обробляється запис…"), true),
         };
+        let line = |id, label: &str| Item { id, label: label.into(), ..Default::default() };
         let mut lines = vec![
-            (RECORD, record.to_string(), busy),
-            (SETTINGS, tr("Налаштування…").to_string(), false),
-            (NEW_BUTTON, tr("Змінити кнопку…").to_string(), false),
+            Item { main: true, ..line(OPEN, tr("Відкрити Movo")) },
+            Item { disabled: busy, ..line(RECORD, record) },
+            Item { gap: true, ..line(SETTINGS, tr("Налаштування…")) },
+            line(NEW_BUTTON, tr("Змінити кнопку…")),
         ];
         if let Some(v) = shown.lock().ok().and_then(|g| g.clone()) {
-            lines.push((UPDATE, trf("Оновити до {}…", &[&v]), false));
+            lines.push(line(UPDATE, &trf("Оновити до {}…", &[&v])));
         } else if UPDATE_VIEW.lock().is_ok_and(|u| !matches!(*u, Update::Unavailable)) {
-            lines.push((UPDATE_LOOK, tr("Перевірити оновлення").to_string(), false));
+            lines.push(line(UPDATE_LOOK, tr("Перевірити оновлення")));
         }
-        lines.push((QUIT, tr("Вийти").to_string(), false));
-        lines.into_iter().map(|(id, label, disabled)| Item { id, label, checked: false, disabled }).collect()
+        lines.push(Item { gap: true, ..line(QUIT, tr("Вийти")) });
+        lines
     });
     let menu_tx = Mutex::new(tx.clone());
     let tray = Tray::start(
@@ -976,7 +979,14 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Done(o) => c.done(o),
-            Event::Menu(i @ (SETTINGS | NEW_BUTTON)) => open_settings(c, rv, cmd, &tx, i == NEW_BUTTON),
+            Event::Menu(i @ (OPEN | SETTINGS | NEW_BUTTON)) => {
+                open_settings(c, rv, cmd, &tx, i == NEW_BUTTON);
+                match i {
+                    OPEN => pill::on_ui(settings_window::show_records),
+                    SETTINGS => pill::on_ui(settings_window::show_settings),
+                    _ => {}
+                }
+            }
             Event::Menu(RECORD) => {
                 let app = if c.parts.records.phase() == Phase::Idle && c.is_idle() { offers.manual() } else { None };
                 record_menu(c, app.as_ref());

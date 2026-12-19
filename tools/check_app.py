@@ -150,6 +150,11 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     u.PostMessageW(settings()[0], 0x0010, 0, 0)
     until(lambda: not settings(), 5)
     check(proc[0].poll() is None, "the app keeps running")
+    u.PostMessageW(hwnd, 0x0111, 10, 0)
+    check(bool(until(settings, 5)), "«Відкрити Movo» opens the window")
+    if settings():
+        u.PostMessageW(settings()[0], 0x0010, 0, 0)
+        until(lambda: not settings(), 5)
     u.PostMessageW(hwnd, 0x0111, 2, 0)
     check(bool(until(settings, 5)), "menu item 2 opens it for a new button")
     u.PostMessageW(settings()[0], 0x0010, 0, 0)

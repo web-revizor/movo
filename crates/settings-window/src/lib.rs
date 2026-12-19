@@ -987,9 +987,18 @@ fn record_done(kind: i32) {
     });
 }
 
-/// Brings the open window to the Записи section (a click on «Запис готовий»).
+/// Brings the open window to the Записи section (the tray's «Відкрити Movo», a click on «Запис готовий»).
 pub fn show_records() {
     with(|o| o.ui.set_page(0));
+}
+
+/// Brings the open window to the settings; a section of them already shown stays.
+pub fn show_settings() {
+    with(|o| {
+        if o.ui.get_page() == 0 {
+            o.ui.set_page(BUTTON_PAGE);
+        }
+    });
 }
 
 /// Brings the open window to the Про програму section, which says how the look for updates goes.

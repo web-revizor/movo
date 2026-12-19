@@ -71,7 +71,7 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 
 1. Start `movo.exe`. On the first start the settings window opens and waits for your button: press the mouse button or key you want to dictate with, then press it once more to confirm.
 2. Put the cursor where the text should go. Hold the button, speak, release.
-3. The tray icon is pale pink while waiting and magenta while recording. Right click it for Settings, Record a conversation, Change button, Quit.
+3. The tray icon is pale pink while waiting and magenta while recording. Left click it to open Movo, right click it for the menu: Open Movo, Record a conversation, Settings, Change button, Quit.
 4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to rename them in that record.
 
 ![A call starts: record it?](docs/screenshots/pill/en/offer.png)

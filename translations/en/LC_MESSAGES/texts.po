@@ -6,6 +6,9 @@ msgstr ""
 "Language: en\n"
 
 # tray
+msgid "Відкрити Movo"
+msgstr "Open Movo"
+
 msgid "Налаштування…"
 msgstr "Settings…"
 
