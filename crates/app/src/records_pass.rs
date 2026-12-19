@@ -19,6 +19,8 @@ pub struct Paths {
     pub threshold: f32,
     /// the models the user downloaded (`Settings::models_store`); None: the built-in one only
     pub store: Option<catalog::store::Store>,
+    /// where the user's replacements of words are; None: the text stays as heard
+    pub replacements: Option<PathBuf>,
 }
 
 impl Paths {
@@ -29,6 +31,7 @@ impl Paths {
             emb: model.with_file_name("embedding.onnx"),
             threshold: 0.75,
             store: None,
+            replacements: None,
         }
     }
 
@@ -37,6 +40,7 @@ impl Paths {
     pub fn find(model: &Path, dir: &Path) -> Paths {
         let mut p = Paths::beside(model);
         p.store = Some(Settings::models_store(dir));
+        p.replacements = Some(dir.to_path_buf());
         let dev = dir.join("models").join("diarize");
         if !p.seg.is_file() && dev.join("segmentation.onnx").is_file() {
             p.seg = dev.join("segmentation.onnx");
@@ -74,6 +78,15 @@ struct Transducer(diarize::asr::Transducer);
 impl records::Recognize for Transducer {
     fn text(&self, piece: &[f32]) -> Option<String> {
         self.0.text(piece).map(catalog::fillers::clean)
+    }
+}
+
+/// The words the user wants written their way, in each piece's text.
+struct Swapped<'a>(&'a dyn records::Recognize, texts::swap::Swaps);
+
+impl records::Recognize for Swapped<'_> {
+    fn text(&self, piece: &[f32]) -> Option<String> {
+        self.0.text(piece).map(|t| self.1.apply(&t))
     }
 }
 
@@ -229,10 +242,11 @@ pub fn run(
         beam: matches!(speech, Speech::BuiltIn(_)).then(|| u32::try_from(s.beam).unwrap_or(u32::MAX)),
     };
     let speakers = voices.as_ref().map(|v| v as &dyn records::Speakers);
+    let swaps = p.replacements.as_deref().map(crate::replacements::records).unwrap_or_default();
     match &speech {
-        Speech::BuiltIn(m) => records::run(rec, &FileMode { m, langs: langs(s.records_langs()), beam: s.beam }, speakers, &o),
+        Speech::BuiltIn(m) => records::run(rec, &Swapped(&FileMode { m, langs: langs(s.records_langs()), beam: s.beam }, swaps), speakers, &o),
         // the model leaves memory (and may be deleted) once the pass ends
-        Speech::Transducer(t, _lease) => records::run(rec, t, speakers, &o),
+        Speech::Transducer(t, _lease) => records::run(rec, &Swapped(t, swaps), speakers, &o),
     }
 }
 
@@ -325,6 +339,21 @@ impl records::Draft for LiveDraft {
 mod tests {
     use super::*;
     use records::Draft;
+
+    #[test]
+    fn a_piece_is_written_the_users_way() {
+        struct Says;
+        impl records::Recognize for Says {
+            fn text(&self, piece: &[f32]) -> Option<String> {
+                (!piece.is_empty()).then(|| "Верцель, верцелю".into())
+            }
+        }
+        let swaps = texts::swap::Swaps::new(&[texts::swap::Swap { heard: vec!["верцель".into()], write: "Vercel".into() }]);
+        use records::Recognize;
+        assert_eq!(Swapped(&Says, swaps.clone()).text(&[0.1]).as_deref(), Some("Vercel, верцелю"));
+        assert_eq!(Swapped(&Says, swaps).text(&[]), None);
+        assert_eq!(Swapped(&Says, Default::default()).text(&[0.1]).as_deref(), Some("Верцель, верцелю"));
+    }
 
     #[test]
     fn draft_backlog_is_bounded_and_push_never_waits() {

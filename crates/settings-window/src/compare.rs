@@ -180,7 +180,7 @@ fn styled(parts: &[(Mark, String)], old: &[usize], [goes, stays]: [&str; 2]) -> 
 }
 
 /// `t` as Markdown that reads as it is written.
-fn plain(t: &str) -> String {
+pub(crate) fn plain(t: &str) -> String {
     // the character Slint takes for a place to fill
     const PLACE: char = '\u{e541}';
     let mut out = String::with_capacity(t.len());

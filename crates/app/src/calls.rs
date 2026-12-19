@@ -288,13 +288,16 @@ pub struct Player {
     /// only the probe (`real_players`) tells sessions apart
     #[cfg_attr(not(test), allow(dead_code))]
     pub id: String,
+    /// it plays something now, silence included
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub active: bool,
     pub meter: windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation,
 }
 
 /// The render sessions of every active output device.
 pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<Player> {
     use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
-    use windows::Win32::Media::Audio::{AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eRender};
+    use windows::Win32::Media::Audio::{AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eRender};
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
     use windows::core::Interface;
     let mut out = vec![];
@@ -307,7 +310,8 @@ pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<Player> {
             let Ok(list) = m.GetSessionEnumerator() else { continue };
             for j in 0..list.GetCount().unwrap_or(0) {
                 let Ok(c) = list.GetSession(j) else { continue };
-                if c.GetState().is_ok_and(|st| st == AudioSessionStateExpired) {
+                let state = c.GetState().unwrap_or(AudioSessionStateExpired);
+                if state == AudioSessionStateExpired {
                     continue;
                 }
                 let Ok(c2) = c.cast::<IAudioSessionControl2>() else { continue };
@@ -322,7 +326,7 @@ pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<Player> {
                     Err(_) => String::new(),
                 };
                 if let Ok(meter) = c.cast::<IAudioMeterInformation>() {
-                    out.push(Player { keys: keys_of(exe), id, meter });
+                    out.push(Player { keys: keys_of(exe), id, active: state == AudioSessionStateActive, meter });
                 }
             }
         }
@@ -707,6 +711,7 @@ mod tests {
         // session → (program, start, last, peak)
         let mut runs: BTreeMap<String, (String, Instant, Instant, f32)> = BTreeMap::new();
         let mut mic: Vec<String> = vec![];
+        let mut open: BTreeSet<String> = BTreeSet::new();
         let end = |id: &str, r: &(String, Instant, Instant, f32)| {
             let tail = &id[id.len().saturating_sub(12)..];
             println!("{:>7.2}s  {} [{tail}] sound {} ms, peak {:.3}", at(r.1), r.0, (r.2 - r.1).as_millis(), r.3);
@@ -719,7 +724,12 @@ mod tests {
                 mic = now;
             }
             let players = read_players(&procs);
-            let until = Instant::now() + POLL;
+            let on: BTreeSet<String> = players.iter().filter(|p| p.active).map(|p| format!("{} [{}]", name(&p.keys[0]), &p.id[p.id.len().saturating_sub(12)..])).collect();
+            if on != open {
+                println!("{:>7.2}s  playing sessions: {on:?}", at(Instant::now()));
+                open = on;
+            }
+            let until = Instant::now() + Duration::from_millis(200);
             while Instant::now() < until {
                 let t = Instant::now();
                 for p in &players {

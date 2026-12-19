@@ -25,6 +25,7 @@ mod recording;
 mod records_pass;
 mod records_search;
 mod records_ui;
+mod replacements;
 mod settings;
 mod settings_form;
 mod text_edges;

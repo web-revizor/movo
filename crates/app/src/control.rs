@@ -4,6 +4,7 @@
 use input::caret::Around;
 use input::paste::Pasted;
 use input::{Action, Input, Step};
+use texts::swap::Swaps;
 use texts::tr;
 
 use crate::settings::Settings;
@@ -76,6 +77,8 @@ impl Rules {
 pub struct Controller<P: Parts> {
     pub parts: P,
     pub rules: Rules,
+    /// the words the user wants written their way
+    pub swaps: Swaps,
     step: Step,
     phase: Phase,
 }
@@ -96,7 +99,7 @@ pub fn mic_lost() -> String {
 impl<P: Parts> Controller<P> {
     pub fn new(parts: P, rules: Rules) -> Controller<P> {
         let step = Step::new(rules.click_seconds);
-        Controller { parts, rules, step, phase: Phase::Idle }
+        Controller { parts, rules, swaps: Swaps::default(), step, phase: Phase::Idle }
     }
 
     pub fn is_idle(&self) -> bool {
@@ -169,6 +172,8 @@ impl<P: Parts> Controller<P> {
                                 let spaced = around.is_some_and(|a| a.after.starts_with(char::is_whitespace));
                                 if r.trailing_space && !spaced { format!("{t} ") } else { t }
                             };
+                            // last, so nothing changes how the user writes the word
+                            let text = self.swaps.apply(&text);
                             match self.parts.paste(&text) {
                                 Ok(Pasted::Done) => Show::Success,
                                 Ok(Pasted::OnClipboard) => Show::OnClipboard(on_clipboard()),
@@ -243,6 +248,27 @@ mod tests {
 
     fn ctl() -> Controller<Fake> {
         Controller::new(Fake::default(), Rules { click_seconds: 0.3, min_seconds: 0.3, trailing_space: true, ..rules() })
+    }
+
+    #[test]
+    fn the_users_words_are_pasted_as_they_write_them() {
+        let swap = |heard: &str, write: &str| texts::swap::Swap { heard: vec![heard.into()], write: write.into() };
+        let list = [swap("верцель", "vercel"), swap("пул реквест", "pull \"C:\\нова\"")];
+        // before the caret there is text: the first letter is made small, the user's own is not
+        for (heard, write, want) in [("Верцель.", "Vercel", "Vercel. "), ("Верцель.", "vercel", "vercel. ")] {
+            let mut c = ctl();
+            c.swaps = Swaps::new(&[swap("верцель", write)]);
+            c.input(Input::Press, 0.0);
+            c.input(Input::Release, 2.0);
+            c.done(Outcome::Text(heard.into()));
+            assert!(c.parts.log.contains(&format!("paste {want:?}")), "{:?}", c.parts.log);
+        }
+        let mut c = Controller::new(Fake::default(), Rules { text_start: TextStart::Small, ..rules() });
+        c.swaps = Swaps::new(&list);
+        c.input(Input::Press, 0.0);
+        c.input(Input::Release, 2.0);
+        c.done(Outcome::Text("Пул реквест і верцель".into()));
+        assert!(c.parts.log.contains(&format!("paste {:?}", "pull \"C:\\нова\" і vercel ")), "{:?}", c.parts.log);
     }
 
     #[test]

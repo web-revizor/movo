@@ -1,0 +1,364 @@
+// The section «Заміни» and the question a word of a record opens. The values and the answers go through the global
+// `Swaps`, filled by crates/settings-window/src/swaps.rs.
+
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
+import { Btn, IconBtn, Icons, Toggle } from "controls.slint";
+import { Card, Line } from "parts.slint";
+import { Note, Popover, Title } from "people.slint";
+
+export struct SwapRow {
+    heard: [string],
+    write: string,
+    // just added: 1 it unfolds, 2 its first field is also ready to type in
+    fresh: int,
+}
+
+export global Swaps {
+    in-out property <bool> dictation;
+    in-out property <bool> records;
+    in property <[SwapRow]> rows;
+    in-out property <string> try-text;
+    in property <styled-text> try-result;
+    // the toggles above changed
+    callback switched();
+    callback add();
+    callback remove(int);
+    callback write(int, string);
+    callback hear(int, string);
+    callback unhear(int, int);
+    callback try(string);
+    // a line of a record with each word a link to its number, and that word
+    pure callback linked(string) -> styled-text;
+    pure callback word(string, string) -> string;
+    callback always(string, string);
+}
+
+component Switch inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> on;
+    callback toggled();
+    spacing: 12px;
+    height: 34px;
+    Text {
+        horizontal-stretch: 1;
+        text: root.text;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    VerticalLayout {
+        alignment: center;
+        Toggle {
+            checked <=> root.on;
+            toggled => { root.toggled(); }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback cut();
+    width: min(260px, name.preferred-width) + 34px;
+    height: 26px;
+    border-radius: 13px;
+    background: Palette.foreground.with-alpha(0.09);
+    opacity: 0;
+    init => { self.opacity = 1; }
+    animate opacity { duration: 160ms; }
+    name := Text {
+        x: 10px;
+        width: parent.width - 34px;
+        height: parent.height;
+        text: root.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    x-mark := Rectangle {
+        x: parent.width - 24px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: ta.has-hover || fs.has-focus ? Palette.foreground.with-alpha(0.14) : transparent;
+        animate background { duration: 120ms; }
+        accessible-role: button;
+        accessible-label: @tr("Прибрати «{}»", root.text);
+        accessible-action-default => { root.cut(); }
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Icons.close;
+            stroke: Palette.foreground.with-alpha(0.75);
+            stroke-width: 1.4px;
+            fill: transparent;
+        }
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == " " || e.text == "\n" {
+                    root.cut();
+                    return accept;
+                }
+                reject
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.cut(); }
+        }
+    }
+}
+
+component SwapLine inherits Rectangle {
+    in property <SwapRow> swap;
+    in property <int> index;
+    in property <bool> last;
+    property <float> open: 1;
+    property <bool> gone;
+    height: inside.preferred-height * root.open;
+    opacity: root.open;
+    clip: true;
+    animate open { duration: 180ms; easing: ease-out; }
+    init => {
+        if root.swap.fresh > 0 {
+            root.open = 0;
+            unfold.running = true;
+        }
+    }
+    // the next moment, so the change from 0 is animated
+    unfold := Timer {
+        interval: 10ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.open = 1;
+        }
+    }
+    Timer {
+        interval: 190ms;
+        running: root.gone;
+        triggered => {
+            self.running = false;
+            Swaps.remove(root.index);
+        }
+    }
+    inside := VerticalLayout {
+        y: 0;
+        height: self.preferred-height;
+        HorizontalLayout {
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 10px;
+            FlexboxLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                alignment: start;
+                cross-axis-alignment: center;
+                for h[j] in root.swap.heard: Chip {
+                    text: h;
+                    cut => { Swaps.unhear(root.index, j); }
+                }
+                more := LineEdit {
+                    width: 150px;
+                    placeholder-text: root.swap.heard.length == 0 ? @tr("Що чує Movo") : @tr("ще варіант");
+                    function give() {
+                        let t = self.text;
+                        self.text = "";
+                        if t != "" {
+                            Swaps.hear(root.index, t);
+                        }
+                    }
+                    init => {
+                        if root.swap.fresh == 2 {
+                            self.focus();
+                        }
+                    }
+                    accepted => { self.give(); }
+                    changed has-focus => {
+                        if !self.has-focus {
+                            self.give();
+                        }
+                    }
+                }
+            }
+            Text {
+                height: 32px;
+                text: "→";
+                vertical-alignment: center;
+                color: Palette.foreground.with-alpha(0.6);
+            }
+            VerticalLayout {
+                alignment: start;
+                LineEdit {
+                    width: 220px;
+                    placeholder-text: @tr("Писати так");
+                    init => { self.text = root.swap.write; }
+                    edited(t) => { Swaps.write(root.index, t); }
+                }
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 3px;
+                IconBtn {
+                    icon: Icons.trash;
+                    tip: @tr("Видалити");
+                    clicked => {
+                        root.gone = true;
+                        root.open = 0;
+                    }
+                }
+            }
+        }
+        if !root.last: Line { }
+    }
+}
+
+export component SwapsPage inherits VerticalLayout {
+    spacing: 10px;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: @tr("Заміни");
+            font-size: 17px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Btn {
+            small: true;
+            primary: true;
+            text: @tr("Додати заміну");
+            clicked => {
+                list.content-y = 0px;
+                Swaps.add();
+            }
+        }
+    }
+    list := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            padding-right: 12px;
+            spacing: 10px;
+            Card {
+                VerticalLayout {
+                    padding: 14px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    Switch {
+                        text: @tr("Замінювати в диктуванні");
+                        on <=> Swaps.dictation;
+                        toggled => { Swaps.switched(); }
+                    }
+                    Switch {
+                        text: @tr("Замінювати в нових записах розмов");
+                        on <=> Swaps.records;
+                        toggled => { Swaps.switched(); }
+                    }
+                }
+            }
+            Card {
+                VerticalLayout {
+                    padding: 14px;
+                    padding-top: 10px;
+                    padding-bottom: 6px;
+                    if Swaps.rows.length == 0: VerticalLayout {
+                        padding-bottom: 6px;
+                        spacing: 4px;
+                        Text {
+                            text: @tr("Додайте слово, яке Movo постійно пише неправильно.");
+                            wrap: word-wrap;
+                        }
+                        Note { text: @tr("Або наведіть на рядок у записі, натисніть олівець і виберіть слово."); }
+                    }
+                    if Swaps.rows.length > 0: HorizontalLayout {
+                        spacing: 10px;
+                        padding-bottom: 2px;
+                        Note {
+                            horizontal-stretch: 1;
+                            text: @tr("Movo чує");
+                        }
+                        Note {
+                            width: 256px;
+                            text: @tr("Писати");
+                        }
+                    }
+                    for r[i] in Swaps.rows: SwapLine {
+                        swap: r;
+                        index: i;
+                        last: i == Swaps.rows.length - 1;
+                    }
+                }
+            }
+            if Swaps.rows.length > 0: Card {
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    Title { text: @tr("Перевірити"); }
+                    LineEdit {
+                        placeholder-text: @tr("Напишіть фразу для перевірки");
+                        text <=> Swaps.try-text;
+                        edited(t) => { Swaps.try(t); }
+                    }
+                    if Swaps.try-text != "": StyledText {
+                        text: Swaps.try-result;
+                        default-color: Palette.foreground;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// «Завжди писати «…» як»: over the window, under the line the word is in
+export component WordSwap inherits Popover {
+    in property <string> word;
+    callback added();
+    panel-width: 320px;
+    function give() {
+        if as.text != "" {
+            Swaps.always(root.word, as.text);
+            root.added();
+        } else {
+            as.focus();
+        }
+    }
+    VerticalLayout {
+        padding: 6px;
+        spacing: 8px;
+        Text {
+            text: @tr("Завжди писати «{}» як", root.word);
+            wrap: word-wrap;
+        }
+        as := LineEdit {
+            placeholder-text: @tr("Писати так");
+            init => { self.focus(); }
+            accepted => { root.give(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.close();
+                    return accept;
+                }
+                reject
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Btn {
+                small: true;
+                text: @tr("Скасувати");
+                clicked => { root.close(); }
+            }
+            Btn {
+                small: true;
+                primary: true;
+                text: @tr("Додати");
+                clicked => { root.give(); }
+            }
+        }
+    }
+}

@@ -22,6 +22,7 @@ use crate::records_ui;
 use crate::agents_ui;
 use crate::people_ui;
 use crate::models_ui;
+use crate::replacements;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
 use crate::whatsnew;
@@ -90,6 +91,8 @@ enum Event {
     People(PeopleAction),
     /// what agents may open changed
     Agents(AgentsAction),
+    /// the words written the user's way: the whole list after a change
+    Replacements(texts::swap::Replacements),
     /// a record's name before an agent's
     RecordTitleBack(String),
     /// the user has seen that a record processed again has the same text
@@ -549,6 +552,7 @@ fn control(
         Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, player: Player::default(), heard: Default::default(), search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
+    c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
     if let Err(e) = c.parts.mic.sync(false) {
         c.parts.show(Show::Failure(trf("Мікрофон не відкрився: {}", &[&e])));
     }
@@ -603,12 +607,13 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
-    let (retitle, search, people, agents) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let (retitle, search, people, agents, swaps) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let title_back = ask(Event::RecordTitleBack, &tx);
     let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
     let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
+    let written = replacements::load(dir_of(&c.parts.window_place));
     pill::on_ui(move || {
         let (a, b, d) = (tx.clone(), tx.clone(), tx);
         let hooks = Hooks {
@@ -667,6 +672,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             agents: Box::new(move |action| {
                 let _ = agents.send(Event::Agents(action));
             }),
+            replacements: Box::new(move |list| {
+                let _ = swaps.send(Event::Replacements(list));
+            }),
             record_title_back: title_back,
             record_note_seen: same_seen,
             records_model,
@@ -692,6 +700,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
         }
+        settings_window::replacements(written.unwrap_or_default());
         if let Ok(u) = UPDATE_VIEW.lock() {
             settings_window::update_state(env!("CARGO_PKG_VERSION"), &u);
         }
@@ -703,6 +712,11 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
 fn passes_now(c: &Controller<Live>) -> records_ui::PassesNow {
     let (running, waiting) = c.parts.records.passes_now();
     records_ui::PassesNow { running, waiting }
+}
+
+/// The folder a settings file is in.
+fn dir_of(file: &Path) -> &Path {
+    file.parent().unwrap_or(Path::new("."))
 }
 
 /// The user's people; one whose file cannot be read shows nobody (a change then says what is wrong with it).
@@ -810,6 +824,12 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
             }
             refresh_records(c);
+        }
+        Event::Replacements(list) => {
+            if let Err(e) = replacements::save(dir_of(&c.parts.window_place), &list) {
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+            }
+            c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
         }
         Event::RecordSameSeen(key) => {
             if let Some(mut r) = records_ui::find(&root, &key)
@@ -1148,7 +1168,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::Replacements(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

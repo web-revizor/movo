@@ -8,7 +8,8 @@ import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, Peo
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
-export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord }
+import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
+export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Swaps, SwapRow }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -204,6 +205,10 @@ component TranscriptLine inherits Rectangle {
     in property <int> jump;
     callback reach();
     callback follow-line();
+    // its words are links: a click on one asks how to write it; `fix` turns that on and off
+    in property <bool> fixing;
+    callback fix();
+    callback word(string, length, length);
     background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1)
         : root.speaking ? Palette.foreground.with-alpha(0.08) : row-pointer.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
     animate background { duration: 150ms; }
@@ -245,21 +250,26 @@ component TranscriptLine inherits Rectangle {
         }
     }
     row-pointer := TouchArea {
-        enabled: root.playable;
-        mouse-cursor: pointer;
+        mouse-cursor: root.playable ? pointer : default;
         accessible-role: button;
         accessible-enabled: root.playable;
         accessible-label: @tr("Відтворити з {}", root.line.time);
-        accessible-action-default => { root.seek(root.line.start); }
+        accessible-action-default => {
+            if root.playable {
+                root.seek(root.line.start);
+            }
+        }
         clicked => {
-            row-focus.focus();
-            root.seek(root.line.start);
+            if root.playable {
+                row-focus.focus();
+                root.seek(root.line.start);
+            }
         }
     }
     HorizontalLayout {
         spacing: 12px;
         padding-left: 14px + root.gutter;
-        padding-right: 14px + root.gutter;
+        padding-right: 8px + root.gutter;
         padding-top: 5px;
         padding-bottom: 5px;
         Text {
@@ -278,12 +288,36 @@ component TranscriptLine inherits Rectangle {
             overflow: elide;
             vertical-alignment: top;
         }
-        Text {
+        VerticalLayout {
             horizontal-stretch: 1;
-            text: root.line.text;
-            color: Palette.foreground;
-            wrap: word-wrap;
-            vertical-alignment: top;
+            alignment: start;
+            if !root.fixing: Text {
+                text: root.line.text;
+                color: Palette.foreground;
+                wrap: word-wrap;
+            }
+            if root.fixing: StyledText {
+                text: Swaps.linked(root.line.text);
+                default-color: Palette.foreground;
+                link-color: Palette.foreground;
+                link-clicked(n) => {
+                    root.word(Swaps.word(root.line.text, n), self.absolute-position.x, root.absolute-position.y + root.height);
+                }
+            }
+        }
+        // room for the pencil, so a line keeps its shape under the pointer
+        Rectangle {
+            width: 26px;
+            fix-btn := IconBtn {
+                y: -3px;
+                icon: Icons.pencil;
+                tip: root.fixing ? @tr("Виберіть слово") : @tr("Виправити слово");
+                flat: true;
+                active: root.fixing;
+                opacity: root.fixing || row-pointer.has-hover || self.has-hover || self.focused ? 1 : 0;
+                animate opacity { duration: 120ms; }
+                clicked => { root.fix(); }
+            }
         }
     }
 }
@@ -824,6 +858,10 @@ export component SettingsWindow inherits Window {
     in-out property <string> drop;
     property <length> drop-x;
     property <length> drop-y;
+    // the line of the record whose words can be picked, and the word picked
+    in-out property <int> fixing: -1;
+    in-out property <string> fixing-word;
+    changed comparing => { root.fixing = -1; }
     function drop-at(x: length, y: length) {
         root.drop-x = x;
         root.drop-y = y;
@@ -922,6 +960,7 @@ export component SettingsWindow inherits Window {
         }
     }
     changed record-key => {
+        root.fixing = -1;
         root.gliding = false;
         root.playback-away = false;
     }
@@ -1205,6 +1244,10 @@ export component SettingsWindow inherits Window {
             root.record-finish-rename(false);
             return true;
         }
+        if root.fixing >= 0 && root.page == 0 {
+            root.fixing = -1;
+            return true;
+        }
         if People.confirm-person != 0 || People.confirm-category != 0 {
             People.confirm-person = 0;
             People.confirm-category = 0;
@@ -1237,7 +1280,7 @@ export component SettingsWindow inherits Window {
     property <length> page-cap: root.page == 0 && !root.records-settings ? 4000px : root.page == 7 || root.page == 8 ? 1180px : root.page == 9 && root.width >= 1440px ? 1180px : 840px;
     animate page-cap { duration: 160ms; easing: ease-out; }
     out property <length> page-width: column.width;
-    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8 || root.page == 9) || root.changed || root.saved || root.update-offered;
+    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8 || root.page == 9 || root.page == 10) || root.changed || root.saved || root.update-offered;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => { keys.focus(); }
@@ -1315,6 +1358,12 @@ export component SettingsWindow inherits Window {
                     icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
                     selected: root.page == 2;
                     clicked => { root.page = 2; }
+                }
+                NavItem {
+                    text: @tr("Заміни");
+                    icon: "M 4 8 h 14 M 15 4.5 l 3.5 3.5 l -3.5 3.5 M 20 16 h -14 M 9 12.5 l -3.5 3.5 l 3.5 3.5";
+                    selected: root.page == 10;
+                    clicked => { root.page = 10; }
                 }
                 NavItem {
                     text: @tr("Мікрофон");
@@ -1861,6 +1910,15 @@ export component SettingsWindow inherits Window {
                                                                     last: self.playable && i == root.playback-line;
                                                                     speaking: self.last && root.playback-position < l.end;
                                                                     follow: root.playback-begun && !root.playback-away;
+                                                                    fixing: root.fixing == i;
+                                                                    fix => { root.fixing = root.fixing == i ? -1 : i; }
+                                                                    word(w, x, y) => {
+                                                                        if w != "" {
+                                                                            root.fixing-word = w;
+                                                                            root.drop-at(x, min(y, root.height - 160px));
+                                                                            root.open-drop("word");
+                                                                        }
+                                                                    }
                                                                     toggle => { root.playback-toggle(); }
                                                                     seek(s) => {
                                                                         root.playback-away = false;
@@ -2052,6 +2110,15 @@ export component SettingsWindow inherits Window {
                                     root.records-settings = false;
                                     root.record-show(key);
                                 }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 10;
+                            fill: true;
+                            SwapsPage {
+                                vertical-stretch: 1;
                             }
                         }
                         // Записи: the recording settings, apart from a long list
@@ -2934,6 +3001,21 @@ export component SettingsWindow inherits Window {
             height: root.height;
             at-x: root.drop-x;
             at-y: root.drop-y;
+            close => { root.drop = ""; }
+        }
+        if root.drop == "word": WordSwap {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            word: root.fixing-word;
+            added => {
+                root.drop = "";
+                root.fixing = -1;
+                root.page = 10;
+            }
             close => { root.drop = ""; }
         }
         if root.picking: PersonPicker {

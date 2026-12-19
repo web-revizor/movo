@@ -15,10 +15,12 @@ mod accent;
 mod compare;
 mod agents;
 mod people;
+mod swaps;
 mod track;
 pub mod whatsnew;
 
 pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
+pub use swaps::replacements;
 pub use people::{Contact, Contacts, PeopleAction, people};
 
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
@@ -369,6 +371,8 @@ pub struct Hooks {
     pub people: Box<dyn Fn(PeopleAction)>,
     /// what agents may open changed: answer later, outside the call
     pub agents: Box<dyn Fn(AgentsAction)>,
+    /// the words written the user's way: the whole list after a change, kept at once
+    pub replacements: Box<dyn Fn(texts::swap::Replacements)>,
     /// the record's name before an agent's: answer later, outside the call, with `records` and `record_page`
     pub record_title_back: Box<dyn Fn(String)>,
     /// «Гаразд» on the record's news: answer later, outside the call, with `record_page`
@@ -450,6 +454,7 @@ struct Open {
     found: Option<std::collections::HashSet<String>>,
     people: people::State,
     agents: AgentsView,
+    swaps: swaps::State,
 }
 
 thread_local! {
@@ -691,6 +696,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     people::connect(&ui);
     agents::connect(&ui);
+    swaps::connect(&ui);
     ui.on_record_note_seen(|key| {
         with(|o| (o.hooks.record_note_seen)(key.into()));
     });
@@ -740,7 +746,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     when_made(&ui);
     let compare_rows: Rc<VecModel<CompareRow>> = Default::default();
     ui.set_compare_rows(compare_rows.clone().into());
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, picks: Default::default(), compare_rows, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default(), swaps: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -1281,6 +1287,7 @@ fn open_dialog() -> Option<std::path::PathBuf> {
 pub fn close() {
     let open = OPEN.with(|o| o.borrow_mut().take());
     if let Some(o) = open {
+        swaps::flush(&o);
         if let Some(key) = &o.record {
             (o.hooks.record_playback)(key.clone(), PlaybackAction::Leave);
         }

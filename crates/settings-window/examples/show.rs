@@ -25,7 +25,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use settings_window::{Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
+use texts::swap::{Replacements, Swap};
+use settings_window::{Swaps, Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -59,7 +60,7 @@ mod accent {
     /// Clearly orange points of the window.
     pub fn orange() -> usize {
         let px = settings_window::snapshot().map(|s| s.2).unwrap_or_default();
-        px.chunks_exact(4).filter(|p| p[0] > p[1].saturating_add(40) && p[1] > p[2].saturating_add(40)).count()
+        px.as_chunks::<4>().0.iter().filter(|p| p[0] > p[1].saturating_add(40) && p[1] > p[2].saturating_add(40)).count()
     }
 }
 
@@ -170,7 +171,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (playback, choose, people) = (asked.clone(), asked.clone(), asked.clone());
-    let (agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
+    let (swaps, agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -194,6 +195,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
         agents: Box::new(move |a| agents.borrow_mut().push(format!("agents {a:?}"))),
+        replacements: Box::new(move |r| swaps.borrow_mut().push(format!("replacements {r:?}"))),
         record_note_seen: Box::new(move |k| seen.borrow_mut().push(format!("note seen {k}"))),
         records_model: Box::new(move |id| chosen.borrow_mut().push(format!("records model {id}"))),
         record_title_back: Box::new(move |k| back.borrow_mut().push(format!("title back {k}"))),
@@ -228,6 +230,7 @@ fn quiet_hooks() -> Hooks {
         record_retitle: Box::new(|_, _| {}),
         people: Box::new(|_| {}),
         agents: Box::new(|_| {}),
+        replacements: Box::new(|_| {}),
         record_title_back: Box::new(|_| {}),
         record_note_seen: Box::new(|_| {}),
         records_model: Box::new(|_| {}),
@@ -318,7 +321,15 @@ fn agents_on() -> AgentsView {
 }
 
 /// The sections checked at both sizes, and the widest each grows (Записи take the whole window).
-const SECTIONS: [(i32, f32); 10] = [(0, 4000.0), (8, 1180.0), (9, 1180.0), (1, 840.0), (2, 840.0), (3, 840.0), (4, 840.0), (5, 840.0), (7, 1180.0), (6, 840.0)];
+const SECTIONS: [(i32, f32); 11] = [(0, 4000.0), (8, 1180.0), (9, 1180.0), (1, 840.0), (2, 840.0), (10, 840.0), (3, 840.0), (4, 840.0), (5, 840.0), (7, 1180.0), (6, 840.0)];
+
+/// Where «Збірку» of the sixth line of `record_view`, scrolled to its end, is in a window 960 × 600.
+const WORD_AT: (f32, f32) = (780.0, 263.0);
+
+/// The rows of «Заміни»: the variants and the right word.
+fn swap_rows() -> Vec<(Vec<String>, String)> {
+    settings_window::with_window(|ui| ui.global::<Swaps>().get_rows().iter().map(|r| (r.heard.iter().map(Into::into).collect(), r.write.into())).collect()).unwrap_or_default()
+}
 
 /// The window's size in logical pixels, as the user would drag it.
 /// Where the first changed line of `compare_view` is in a window 960 × 600.
@@ -1531,10 +1542,73 @@ fn main() {
             }
             101 => {
                 shot("record-same-text");
+                settings_window::replacements(Default::default());
+                asked.borrow_mut().clear();
+                w(|ui| ui.set_page(10));
+            }
+            102 => {
+                shot("swaps-none");
+                w(|ui| ui.global::<Swaps>().invoke_add());
+            }
+            // the row has unfolded
+            104 => {
+                keys(&["В", "е", "р", "ц", "е", "л", "ь", ",", "v", "\"", "\\", &key(Key::Return), "п", "у", "л", &key(Key::Tab)]);
+                ok(swap_rows() == [(vec!["верцель".to_string(), "v\"\\".into(), "пул".into()], String::new())], &format!("what is typed, also when the field is left, becomes variants: {:?}", swap_rows()));
+                let _ = w(|ui| {
+                    let g = ui.global::<Swaps>();
+                    g.invoke_write(0, "Vercel".into());
+                    g.invoke_unhear(0, 1);
+                    g.invoke_unhear(0, 1);
+                    g.set_records(false);
+                    g.invoke_switched();
+                    g.set_records(true);
+                });
+                let last = Replacements { dictation: true, records: false, list: vec![Swap { heard: vec!["верцель".into()], write: "Vercel".into() }] };
+                ok(asked.borrow().last() == Some(&format!("replacements {last:?}")), &format!("the program gets the list as it is now: {:?}", asked.borrow().last()));
+                let list = |heard: &[&str], write: &str| Swap { heard: heard.iter().map(|h| h.to_string()).collect(), write: write.into() };
+                settings_window::replacements(Replacements { list: vec![list(&["верцель", "версель", "вер цель"], "Vercel"), list(&["пул реквест", "пул-реквест", "пулреквест", "пул рікваст", "пуль реквест"], "pull request"), list(&["хлода"], "Claude")], ..Default::default() });
+                w(|ui| {
+                    let g = ui.global::<Swaps>();
+                    g.set_try_text("Хлода створила пул реквест, верцель збере <b>\"C:\\\\нова\"</b>.".into());
+                    g.invoke_try("".into());
+                });
+            }
+            105 => {
+                shot("swaps");
+                let shown = w(|ui| format!("{:?}", ui.global::<Swaps>().get_try_result())).unwrap_or_default();
+                ok(["Claude", "pull request", "Vercel"].iter().all(|t| shown.contains(t)) && !shown.contains("верцель"), &format!("the phrase shows how it will be written: {shown}"));
+                settings_window::record_page(Some(record_view(12)));
+                w(|ui| {
+                    ui.set_page(0);
+                    ui.set_fixing(5);
+                });
+            }
+            106 => {
+                shot("record-words");
+                asked.borrow_mut().clear();
+                click(WORD_AT.0, WORD_AT.1);
+                ok(w(|ui| ui.get_drop() == "word" && ui.get_fixing_word() == "Збірку") == Some(true) && asked.borrow().is_empty(), &format!("a click on a word asks how to write it and plays nothing: {:?}", w(|ui| (ui.get_drop(), ui.get_fixing_word()))));
+            }
+            107 => {
+                shot("record-word");
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.get_drop().is_empty() && ui.get_fixing() == 5) == Some(true), "Esc closes the question first");
+                ok(w(|ui| ui.invoke_go_back() && ui.get_fixing() == -1 && ui.get_record_open()) == Some(true), "then the line is as it was");
+                w(|ui| ui.set_fixing(5));
+                click(WORD_AT.0, WORD_AT.1);
+            }
+            108 => {
+                keys(&["З", "\"", "\\", &key(Key::Return)]);
+                ok(swap_rows().first() == Some(&(vec!["збірку".to_string()], "З\"\\".into())) && swap_rows().len() == 4, &format!("the word and how to write it are the first in the list: {:?}", swap_rows().first()));
+                ok(w(|ui| ui.get_page()) == Some(10), "which opens");
+                size(960.0, 600.0);
+            }
+            110 => {
+                shot("swaps-added");
                 settings_window::close();
             }
-            102..=108 => whatsnew.step(i - 102, &ok),
-            109 => {
+            111..=117 => whatsnew.step(i - 111, &ok),
+            118 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

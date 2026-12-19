@@ -41,6 +41,7 @@ export component Btn inherits Rectangle {
     in property <int> joined;
     callback clicked();
     out property <bool> has-hover: ta.has-hover;
+    out property <bool> focused: fs.has-focus;
     in property <length> corner-radius: Look.radius;
     height: small ? 26px : Look.height;
     min-width: narrow ? (small ? 22px : 28px) : max(label.preferred-width + lead + (small ? 16px : 24px), self.height);
@@ -324,6 +325,8 @@ export component IconBtn inherits Rectangle {
     callback clicked();
     callback pick(int);
     callback act(string);
+    out property <bool> has-hover: b.has-hover;
+    out property <bool> focused: b.focused;
     property <bool> tip-open;
     width: 26px;
     height: 26px;

@@ -739,3 +739,57 @@ msgstr "Old"
 
 msgid "Зберегти вибране"
 msgstr "Save selected"
+
+msgid "Заміни"
+msgstr "Replacements"
+
+msgid "Додати заміну"
+msgstr "Add a replacement"
+
+msgid "Замінювати в диктуванні"
+msgstr "Replace in dictation"
+
+msgid "Замінювати в нових записах розмов"
+msgstr "Replace in new conversation records"
+
+msgid "Додайте слово, яке Movo постійно пише неправильно."
+msgstr "Add a word Movo keeps getting wrong."
+
+msgid "Або наведіть на рядок у записі, натисніть олівець і виберіть слово."
+msgstr "Or point at a line in a record, click the pencil and choose a word."
+
+msgid "Movo чує"
+msgstr "Movo hears"
+
+msgid "Писати"
+msgstr "Write"
+
+msgid "Що чує Movo"
+msgstr "What Movo hears"
+
+msgid "ще варіант"
+msgstr "another variant"
+
+msgid "Писати так"
+msgstr "Write it like this"
+
+msgid "Перевірити"
+msgstr "Try it"
+
+msgid "Напишіть фразу для перевірки"
+msgstr "Type a phrase to try"
+
+msgid "Завжди писати «{}» як"
+msgstr "Always write “{}” as"
+
+msgid "Додати"
+msgstr "Add"
+
+msgid "Прибрати «{}»"
+msgstr "Remove “{}”"
+
+msgid "Виправити слово"
+msgstr "Correct a word"
+
+msgid "Виберіть слово"
+msgstr "Choose a word"

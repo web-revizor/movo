@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 #[cfg(test)]
 mod po;
+pub mod swap;
 
 mod table {
     include!(concat!(env!("OUT_DIR"), "/en.rs"));
