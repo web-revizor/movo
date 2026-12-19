@@ -1067,21 +1067,49 @@ fn main() {
                 settings_window::record_page(Some(sample));
             }
             76 => {
+                let samples: Vec<f32> = (0..120).map(|i| if i % 17 < 3 { 0.04 } else { 0.12 + ((i * 43) % 84) as f32 / 100.0 }).collect();
+                settings_window::record_waveform(OPENED, samples);
+                settings_window::record_waveform("a-different-record", vec![0.0; 2]);
+                ok(w(|ui| ui.get_playback_waveform().row_count()) == Some(120), "waveform belongs to the open record only");
                 shot("record-playback");
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "the saved record has a player");
                 asked.borrow_mut().clear();
                 w(|ui| {
                     ui.invoke_playback_toggle();
                     ui.invoke_playback_seek(35.0);
+                    ui.invoke_playback_skip(-10);
                     ui.invoke_playback_from_line(46.0);
                     ui.invoke_playback_speed_selected(2);
                 });
                 ok(asked.borrow().as_slice() == [
                     format!("playback {OPENED} Toggle"),
                     format!("playback {OPENED} Seek(35.0)"),
+                    format!("playback {OPENED} Skip(-10)"),
                     format!("playback {OPENED} FromLine(46.0)"),
                     format!("playback {OPENED} Speed(2)"),
                 ], "the player acts on the open record");
+                // At 960 × 600 the waveform spans the right-hand record card.
+                // Drag across it through the window, rather than invoking its callbacks directly.
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    use slint::LogicalPosition;
+                    use slint::platform::{PointerEventButton, WindowEvent};
+                    let window = ui.window();
+                    let start = LogicalPosition::new(490.0, 190.0);
+                    let end = LogicalPosition::new(750.0, 190.0);
+                    let button = PointerEventButton::Left;
+                    window.dispatch_event(WindowEvent::PointerMoved { position: start });
+                    window.dispatch_event(WindowEvent::PointerPressed { position: start, button });
+                    window.dispatch_event(WindowEvent::PointerMoved { position: end });
+                    window.dispatch_event(WindowEvent::PointerReleased { position: end, button });
+                });
+                keys(&[&key(Key::LeftArrow)]);
+                let captured = asked.borrow();
+                let seek = captured.first().and_then(|a| a.strip_prefix(&format!("playback {OPENED} Seek(")))
+                    .and_then(|s| s.strip_suffix(')')).and_then(|s| s.parse::<f32>().ok());
+                ok(seek.is_some_and(|s| (1080.0..=1260.0).contains(&s)), "dragging the waveform seeks to the final pointer");
+                ok(captured.get(1) == Some(&format!("playback {OPENED} Skip(-5)")), "the waveform takes keyboard focus on drag");
+                drop(captured);
                 settings_window::record_playback(settings_window::PlaybackView {
                     key: OPENED.into(), position: 46.5, time: "00:00:46".into(),
                     playing: true, speed: 2, error: String::new(),

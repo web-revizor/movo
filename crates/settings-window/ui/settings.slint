@@ -1,8 +1,9 @@
 // The settings window: sections in a sidebar, changes kept until Зберегти. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Palette, ScrollView, LineEdit, Slider } from "std-widgets.slint";
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
+import { RecordPlayer } from "record-player.slint";
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -205,7 +206,8 @@ component TranscriptLine inherits Rectangle {
     // raised to bring the match shown into view: `reach` asks for that
     in property <int> jump;
     callback reach();
-    background: root.speaking ? Palette.control-background.mix(Palette.accent-background, 0.68)
+    callback follow-line();
+    background: root.speaking ? Palette.accent-background.with-alpha(0.16)
         : root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1) : transparent;
     animate background { duration: 150ms; }
     changed jump => {
@@ -215,8 +217,21 @@ component TranscriptLine inherits Rectangle {
     }
     changed speaking => {
         if root.speaking && root.follow {
-            root.reach();
+            root.follow-line();
         }
+    }
+    changed follow => {
+        if root.speaking && root.follow {
+            root.follow-line();
+        }
+    }
+    if root.speaking: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 3px;
+        height: parent.height;
+        background: Palette.accent-background;
+        border-radius: 1px;
     }
     HorizontalLayout {
         spacing: 12px;
@@ -224,21 +239,37 @@ component TranscriptLine inherits Rectangle {
         padding-right: 14px;
         padding-top: 5px;
         padding-bottom: 5px;
-        VerticalLayout {
+        Rectangle {
             width: 62px;
-            alignment: start;
-            if root.playable: Btn {
-                text: root.line.time;
-                small: true;
-                min-width: 62px;
-                preferred-width: 62px;
-                clicked => { root.seek(root.line.start); }
-            }
-            if !root.playable: Text {
+            min-height: stamp.preferred-height;
+            stamp := Text {
                 text: root.line.time;
                 font-size: 12px;
-                color: Palette.foreground.with-alpha(0.5);
-                vertical-alignment: top;
+                color: !root.playable ? Palette.foreground.with-alpha(0.5)
+                    : stamp-pointer.has-hover || stamp-focus.has-focus || root.speaking ? Palette.accent-background : Palette.foreground.with-alpha(0.78);
+                height: self.preferred-height;
+            }
+            stamp-focus := FocusScope {
+                enabled: root.playable;
+                key-pressed(e) => {
+                    if e.text == " " || e.text == "\n" {
+                        root.seek(root.line.start);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            stamp-pointer := TouchArea {
+                enabled: root.playable;
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-enabled: root.playable;
+                accessible-label: @tr("Відтворити з {}", root.line.time);
+                accessible-action-default => { root.seek(root.line.start); }
+                clicked => {
+                    stamp-focus.focus();
+                    root.seek(root.line.start);
+                }
             }
         }
         Text {
@@ -843,18 +874,17 @@ export component SettingsWindow inherits Window {
     in property <bool> playback-playing;
     in property <int> playback-rate;
     in property <string> playback-error;
+    in property <[float]> playback-waveform;
     out property <bool> playback-visible: root.page == 0 && root.record-open && !root.records-settings && root.playback-duration > 0;
     property <bool> playback-follow: true;
-    property <bool> playback-scrubbing;
-    property <float> playback-drag-at;
     callback playback-toggle();
     callback playback-seek(float);
+    callback playback-skip(int);
     callback playback-from-line(float);
     callback playback-speed-selected(int);
     callback playback-leave(string);
     changed playback-visible => {
         if !root.playback-visible {
-            root.playback-scrubbing = false;
             root.playback-leave(root.record-key);
         }
     }
@@ -1618,79 +1648,20 @@ export component SettingsWindow inherits Window {
                                             if root.record-note != "": Line { }
                                             if root.playback-visible: VerticalLayout {
                                                 vertical-stretch: 0;
-                                                VerticalLayout {
-                                                    vertical-stretch: 0;
-                                                    padding-top: 10px;
-                                                    padding-bottom: 8px;
-                                                    padding-left: 14px;
-                                                    padding-right: 14px;
-                                                    spacing: 5px;
-                                                    HorizontalLayout {
-                                                        height: 32px;
-                                                        spacing: 8px;
-                                                        Btn {
-                                                            text: root.playback-playing ? @tr("Пауза") : @tr("Відтворити");
-                                                            min-width: 94px;
-                                                            clicked => { root.playback-toggle(); }
-                                                        }
-                                                        Choice {
-                                                            min-width: 72px;
-                                                            max-width: 72px;
-                                                            horizontal-stretch: 0;
-                                                            model: ["1×", @tr("1,5×"), "2×"];
-                                                            current-index: root.playback-rate;
-                                                            selected => { root.playback-speed-selected(self.current-index); }
-                                                        }
-                                                        Rectangle { horizontal-stretch: 1; }
-                                                        VerticalLayout {
-                                                            alignment: center;
-                                                            Toggle { checked <=> root.playback-follow; }
-                                                        }
-                                                        Text {
-                                                            text: @tr("Стежити за репліками");
-                                                            font-size: 12px;
-                                                            vertical-alignment: center;
-                                                        }
-                                                    }
-                                                    HorizontalLayout {
-                                                        height: 24px;
-                                                        spacing: 8px;
-                                                        Text {
-                                                            width: 51px;
-                                                            font-size: 12px;
-                                                            text: root.playback-time;
-                                                            vertical-alignment: center;
-                                                            color: Palette.foreground.with-alpha(0.8);
-                                                        }
-                                                        Slider {
-                                                            horizontal-stretch: 1;
-                                                            minimum: 0;
-                                                            maximum: root.playback-duration;
-                                                            step: 0.1;
-                                                            accessible-label: @tr("Позиція відтворення");
-                                                            value: root.playback-scrubbing ? root.playback-drag-at : root.playback-position;
-                                                            changed(v) => {
-                                                                root.playback-drag-at = v;
-                                                                root.playback-scrubbing = true;
-                                                            }
-                                                            released(v) => {
-                                                                root.playback-scrubbing = false;
-                                                                root.playback-seek(v);
-                                                            }
-                                                        }
-                                                        Text {
-                                                            width: 51px;
-                                                            font-size: 12px;
-                                                            text: root.playback-length;
-                                                            horizontal-alignment: right;
-                                                            vertical-alignment: center;
-                                                            color: Palette.foreground.with-alpha(0.8);
-                                                        }
-                                                    }
-                                                    if root.playback-error != "": Text {
-                                                        text: root.playback-error;
-                                                        wrap: word-wrap;
-                                                    }
+                                                RecordPlayer {
+                                                    duration: root.playback-duration;
+                                                    length: root.playback-length;
+                                                    position: root.playback-position;
+                                                    time: root.playback-time;
+                                                    playing: root.playback-playing;
+                                                    rate: root.playback-rate;
+                                                    error: root.playback-error;
+                                                    waveform: root.playback-waveform;
+                                                    follow <=> root.playback-follow;
+                                                    toggle => { root.playback-toggle(); }
+                                                    seek(at) => { root.playback-seek(at); }
+                                                    skip(by) => { root.playback-skip(by); }
+                                                    speed(index) => { root.playback-speed-selected(index); }
                                                 }
                                                 Line { }
                                             }
@@ -1752,6 +1723,12 @@ export component SettingsWindow inherits Window {
                                                         // the match in the middle of the view, as far as the text lets it
                                                         reach => {
                                                             root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                        }
+                                                        follow-line => {
+                                                            let from = -root.record-scroll;
+                                                            if self.y < from || self.y + self.height > from + lines.visible-height {
+                                                                root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, 30px - self.y));
+                                                            }
                                                         }
                                                     }
                                                 }

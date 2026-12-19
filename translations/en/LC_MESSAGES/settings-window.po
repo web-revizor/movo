@@ -529,3 +529,15 @@ msgstr "Follow transcript"
 
 msgid "1,5×"
 msgstr "1.5×"
+
+msgid "Назад на 10 секунд"
+msgstr "Back 10 seconds"
+
+msgid "Уперед на 10 секунд"
+msgstr "Forward 10 seconds"
+
+msgid "Вимкнути прокручування за реплікою"
+msgstr "Stop following the transcript"
+
+msgid "Прокручувати за реплікою"
+msgstr "Follow the transcript"

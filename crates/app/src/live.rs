@@ -718,6 +718,11 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.pause_playback();
             }
         }
+        Event::RecordPlayback(key, PlaybackAction::Prepare) => {
+            if let Some(r) = records_ui::find(&root, &key).filter(records::Record::can_retry) {
+                c.parts.player.prepare_waveform(&r);
+            }
+        }
         Event::RecordPlayback(key, action) => {
             if c.is_idle() && c.parts.records.phase() != Phase::Recording
                 && let Some(r) = records_ui::find(&root, &key).filter(records::Record::can_retry)

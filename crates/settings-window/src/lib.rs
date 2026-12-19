@@ -228,8 +228,10 @@ pub enum RecordPhase {
 
 #[derive(Clone, Copy, Debug)]
 pub enum PlaybackAction {
+    Prepare,
     Toggle,
     Seek(f32),
+    Skip(i32),
     FromLine(f32),
     Speed(usize),
     Leave,
@@ -576,6 +578,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     ui.on_playback_toggle(|| ask_playback(PlaybackAction::Toggle));
     ui.on_playback_seek(|s| ask_playback(PlaybackAction::Seek(s)));
+    ui.on_playback_skip(|s| ask_playback(PlaybackAction::Skip(s)));
     ui.on_playback_from_line(|s| ask_playback(PlaybackAction::FromLine(s)));
     ui.on_playback_speed_selected(|i| ask_playback(PlaybackAction::Speed(i.max(0) as usize)));
     ui.on_playback_leave(|key| {
@@ -624,6 +627,14 @@ pub fn record_playback(view: PlaybackView) {
             o.ui.set_playback_playing(view.playing);
             o.ui.set_playback_rate(view.speed);
             o.ui.set_playback_error(view.error.into());
+        }
+    });
+}
+
+pub fn record_waveform(key: &str, waveform: Vec<f32>) {
+    with(|o| {
+        if o.record.as_deref() == Some(key) {
+            o.ui.set_playback_waveform(ModelRc::new(VecModel::from(waveform)));
         }
     });
 }
@@ -825,6 +836,7 @@ pub fn record_page(view: Option<RecordView>) {
     let follow = with(|o| match view {
         Some(v) => {
             let same = o.record.as_deref() == Some(v.key.as_str()) && o.ui.get_record_open();
+            let prepare = v.playback_duration > 0.0 && (!same || o.ui.get_playback_duration() <= 0.0);
             let follow = same && o.ui.get_record_at_bottom();
             if !same {
                 o.ui.set_confirm_delete(false);
@@ -893,6 +905,17 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_key(v.key.as_str().into());
             o.record = Some(v.key);
             o.ui.set_record_open(true);
+            if prepare {
+                o.ui.set_playback_waveform(ModelRc::default());
+                let key = o.record.clone();
+                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                    with(|o| {
+                        if o.record == key && o.ui.get_playback_visible() && let Some(key) = key {
+                            (o.hooks.record_playback)(key, PlaybackAction::Prepare);
+                        }
+                    });
+                });
+            }
             (follow && !jump, jump)
         }
         None => {
