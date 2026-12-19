@@ -35,6 +35,34 @@ use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 
+/// The message Windows sends when its accent colour changes, and what the window shows after it.
+mod accent {
+    use slint::ComponentHandle;
+    use slint::private_unstable_api::ensure_context;
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_DWMCOLORIZATIONCOLORCHANGED};
+
+    pub fn now() -> u32 {
+        ensure_context().unwrap().accent_color().as_argb_encoded()
+    }
+
+    pub fn tell(argb: u32) {
+        let h = settings_window::with_window(|ui| ui.window().with_winit_window(|w: &slint::winit_030::winit::window::Window| w.window_handle().map(|h| h.as_raw())));
+        if let Some(Some(Ok(RawWindowHandle::Win32(h)))) = h {
+            // SAFETY: the open window of this thread.
+            unsafe { SendMessageW(HWND(h.hwnd.get() as *mut _), WM_DWMCOLORIZATIONCOLORCHANGED, Some(WPARAM(argb as usize)), Some(LPARAM(0))) };
+        }
+    }
+
+    /// Clearly orange points of the window.
+    pub fn orange() -> usize {
+        let px = settings_window::snapshot().map(|s| s.2).unwrap_or_default();
+        px.chunks_exact(4).filter(|p| p[0] > p[1].saturating_add(40) && p[1] > p[2].saturating_add(40)).count()
+    }
+}
+
 /// The README states one by one, each held until the screenshot tool says it is taken.
 fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
     use settings_window::with_window as w;
@@ -660,6 +688,17 @@ fn main() {
                 ok(w(|ui| !ui.get_changed()) == Some(true), "nothing changed yet: Зберегти is off");
                 w(|ui| ui.invoke_learn());
                 settings_window::learn_press("Миша X1", 1);
+            }
+            7 => {
+                // Windows says its accent colour changed: told to this window alone, with no setting touched
+                let ok = ok.clone();
+                let was = accent::now();
+                let before = accent::orange();
+                accent::tell(0x00FF_8C00);
+                slint::Timer::single_shot(Duration::from_millis(150), move || {
+                    ok(before == 0 && accent::orange() > 50, "the open window takes the new accent colour of Windows");
+                    accent::tell(was);
+                });
             }
             8 => {
                 shot("button-learning");

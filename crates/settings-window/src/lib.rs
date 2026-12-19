@@ -11,6 +11,7 @@ use window_place::Place;
 
 slint::include_modules!();
 
+mod accent;
 mod compare;
 mod agents;
 mod people;
@@ -475,6 +476,7 @@ fn when_made(ui: &SettingsWindow) {
             tries.set(tries.get() + 1);
             let made = w.upgrade().and_then(|ui| {
                 ui.window().with_winit_window(|w: &winit::window::Window| {
+                    accent::follow(w);
                     if let Some(i) = &icon {
                         w.set_taskbar_icon(Some(i.clone()));
                     }

@@ -136,6 +136,7 @@ fn when_made(ui: &WhatsNewWindow, focus: bool) {
             tries.set(tries.get() + 1);
             let made = w.upgrade().and_then(|ui| {
                 ui.window().with_winit_window(|w: &winit::window::Window| {
+                    crate::accent::follow(w);
                     if let Some(i) = &icon {
                         w.set_taskbar_icon(Some(i.clone()));
                     }
