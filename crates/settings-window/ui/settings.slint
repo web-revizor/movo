@@ -243,6 +243,7 @@ component TranscriptLine inherits Rectangle {
             width: 62px;
             min-height: stamp.preferred-height;
             stamp := Text {
+                y: 0px;
                 text: root.line.time;
                 font-size: 12px;
                 color: !root.playable ? Palette.foreground.with-alpha(0.5)
@@ -956,6 +957,7 @@ export component SettingsWindow inherits Window {
     in-out property <bool> confirm-audio;
     in-out property <bool> records-offer;
     in-out property <bool> records-speakers;
+    in-out property <bool> records-drop-echo;
     in-out property <bool> records-keep-audio;
     in-out property <bool> records-live-text;
     in-out property <bool> records-delete-on-uninstall;
@@ -1778,6 +1780,15 @@ export component SettingsWindow inherits Window {
                                     note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
                                     Toggle {
                                         checked <=> root.records-speakers;
+                                        toggled => { root.changed = true; }
+                                    }
+                                }
+                                Line { }
+                                Row {
+                                    title: @tr("Прибирати луну з колонок");
+                                    note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
+                                    Toggle {
+                                        checked <=> root.records-drop-echo;
                                         toggled => { root.changed = true; }
                                     }
                                 }

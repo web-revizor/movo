@@ -26,6 +26,8 @@ pub trait Speakers {
 pub struct PassOptions {
     pub speakers: bool,
     pub keep_audio: bool,
+    /// «Я» lines that repeat what the other side says at that moment are dropped: the microphone heard the speakers
+    pub drop_echo: bool,
     /// quiet streams raised before recognition, as dictation's auto gain does
     pub gain: bool,
     pub title: String,
@@ -42,9 +44,10 @@ pub struct PassOptions {
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
 pub fn lines(me: &[f32], them: &[f32], r: &dyn Recognize, s: Option<&dyn Speakers>) -> Result<Vec<Line>, String> {
-    lines_by(me, them, r, s, engine::vad::speech_runs)
+    lines_told(me, them, r, s, true, engine::vad::speech_runs, &|_, _| {})
 }
 
+#[cfg(test)]
 pub(crate) fn lines_by(
     me: &[f32],
     them: &[f32],
@@ -52,15 +55,17 @@ pub(crate) fn lines_by(
     s: Option<&dyn Speakers>,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
 ) -> Result<Vec<Line>, String> {
-    lines_told(me, them, r, s, runs, &|_, _| {})
+    lines_told(me, them, r, s, true, runs, &|_, _| {})
 }
 
-/// As `lines_by`, telling `tell` how far each step is: recognition by the seconds of audio recognised.
+/// As `lines`, telling `tell` how far each step is: recognition by the seconds of audio recognised. `drop_echo`: see
+/// `PassOptions`.
 fn lines_told(
     me: &[f32],
     them: &[f32],
     r: &dyn Recognize,
     s: Option<&dyn Speakers>,
+    drop_echo: bool,
     runs: fn(&[f32]) -> Vec<(usize, usize)>,
     tell: &(dyn Fn(Step, f64) + Sync),
 ) -> Result<Vec<Line>, String> {
@@ -140,7 +145,7 @@ fn lines_told(
             let heard: Vec<String> =
                 theirs.iter().filter(|u| u.0 < pb && pa < u.1).flat_map(|u| words(&u.3)).collect();
             let found = mine.iter().filter(|w| heard.contains(w)).count();
-            if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
+            if drop_echo && !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
                 continue; // the microphone heard the speakers
             }
             let retained = kept.get_or_insert_with(|| (pa, pb, vec![]));
@@ -243,7 +248,7 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
             p.set(step, done);
         }
     };
-    let mut lines = lines_told(&me, &them, &halt, if o.speakers { s } else { None }, engine::vad::speech_runs, &tell)?;
+    let mut lines = lines_told(&me, &them, &halt, if o.speakers { s } else { None }, o.drop_echo, engine::vad::speech_runs, &tell)?;
     if o.speakers && s.is_some() && rec.meta.file.is_some() {
         // an imported file has no «Я» and no «Вони»: one voice in it is a speaker like any other
         for l in &mut lines {
@@ -427,6 +432,15 @@ mod tests {
     }
 
     #[test]
+    fn echo_is_kept_when_dropping_it_is_off() {
+        let them = audio(30.0, &[(10.0, 12.0, 10)]);
+        let me = audio(30.0, &[(10.05, 12.0, 11)]);
+        let lines = |drop_echo| who(&lines_told(&me, &them, &Fake, None, drop_echo, nonzero, &|_, _| {}).unwrap());
+        assert_eq!(lines(true), vec![Who::Them]);
+        assert_eq!(lines(false), vec![Who::Them, Who::Me]);
+    }
+
+    #[test]
     fn echo_glued_to_own_speech_is_dropped() {
         // the microphone hears the speakers (10-12 s) and the user goes on talking right after: one speech run
         let them = audio(30.0, &[(10.0, 12.0, 10)]);
@@ -440,7 +454,7 @@ mod tests {
     /// What `lines_told` reported, in order.
     fn reported(me: &[f32], them: &[f32], s: Option<&dyn Speakers>) -> Vec<(Step, f64)> {
         let got = std::sync::Mutex::new(vec![]);
-        lines_told(me, them, &Fake, s, nonzero, &|step, d| got.lock().unwrap().push((step, d))).unwrap();
+        lines_told(me, them, &Fake, s, true, nonzero, &|step, d| got.lock().unwrap().push((step, d))).unwrap();
         got.into_inner().unwrap()
     }
 
@@ -542,6 +556,7 @@ mod tests {
         PassOptions {
             speakers: true,
             keep_audio,
+            drop_echo: true,
             gain: true,
             title: "T".into(),
             stop: Default::default(),

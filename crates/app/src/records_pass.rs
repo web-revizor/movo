@@ -218,6 +218,7 @@ pub fn run(
         speakers,
         // an imported file is still where it was: no copy of its audio is kept
         keep_audio: rec.meta.keep_audio || (s.records_keep_audio && rec.meta.file.is_none()),
+        drop_echo: s.records_drop_echo,
         gain: s.auto_gain,
         stop,
         progress: Some(progress),

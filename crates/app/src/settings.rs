@@ -84,6 +84,8 @@ pub struct Settings {
     pub records_offer: bool,
     /// Tell the other side's voices apart («Мовець 1, 2…»).
     pub records_speakers: bool,
+    /// Drop «Я» lines that only repeat the other side (heard from the speakers).
+    pub records_drop_echo: bool,
     /// Keep the audio after the text is written.
     pub records_keep_audio: bool,
     /// Recognize both sides while recording, for the pill's text and the draft (off: the text comes from the pass).
@@ -146,6 +148,7 @@ impl Default for Settings {
             esc_cancels: true,
             records_offer: true,
             records_speakers: true,
+            records_drop_echo: true,
             records_keep_audio: false,
             records_live_text: false,
             records_pill_at: None,
@@ -322,6 +325,7 @@ impl Settings {
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
             records_offer: r.get("records_offer", d.records_offer, Value::as_bool),
             records_speakers: r.get("records_speakers", d.records_speakers, Value::as_bool),
+            records_drop_echo: r.get("records_drop_echo", d.records_drop_echo, Value::as_bool),
             records_keep_audio: r.get("records_keep_audio", d.records_keep_audio, Value::as_bool),
             records_live_text: r.get("records_live_text", d.records_live_text, Value::as_bool),
             records_pill_at: r.get("records_pill_at", d.records_pill_at, |v| match v {
@@ -393,6 +397,7 @@ impl Settings {
             ("esc_cancels", json!(self.esc_cancels)),
             ("records_offer", json!(self.records_offer)),
             ("records_speakers", json!(self.records_speakers)),
+            ("records_drop_echo", json!(self.records_drop_echo)),
             ("records_keep_audio", json!(self.records_keep_audio)),
             ("records_live_text", json!(self.records_live_text)),
             ("records_pill_at", json!(self.records_pill_at.map(|(x, y)| [x, y]))),
@@ -565,15 +570,15 @@ mod tests {
     fn records_settings_default_and_round_trip() {
         let (s, bad) = Settings::parse(OLD);
         assert!(bad.is_empty());
-        assert!(s.records_offer && s.records_speakers && !s.records_keep_audio);
+        assert!(s.records_offer && s.records_speakers && s.records_drop_echo && !s.records_keep_audio);
         assert_eq!(s.records_format, "md");
-        let (mut s, bad) = Settings::parse(r#"{"records_keep_audio": true, "records_live_text": true, "records_format": "txt", "records_speakers": false}"#);
+        let (mut s, bad) = Settings::parse(r#"{"records_keep_audio": true, "records_live_text": true, "records_format": "txt", "records_speakers": false, "records_drop_echo": false}"#);
         assert!(bad.is_empty(), "{bad:?}");
-        assert!(s.records_keep_audio && !s.records_speakers);
+        assert!(s.records_keep_audio && !s.records_speakers && !s.records_drop_echo);
         assert_eq!(s.records_format, "txt");
         s.records_offer = false;
         let (back, _) = Settings::parse(&s.to_json());
-        assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers && back.records_live_text);
+        assert!(!back.records_offer && back.records_keep_audio && !back.records_speakers && !back.records_drop_echo && back.records_live_text);
         assert!(!Settings::default().records_live_text, "off unless turned on");
         let d = Settings::default();
         assert_eq!((d.records_model.as_str(), d.records_langs()), ("tinyasr", "uk"), "the pass as before");

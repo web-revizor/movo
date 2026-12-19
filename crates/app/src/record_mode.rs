@@ -10,7 +10,7 @@
 //!
 //! The pass prints how far it is and the time left, as the window shows them.
 //!
-//! Common options: `[--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--records-model id]
+//! Common options: `[--voices N] [--speakers on|off] [--drop-echo on|off] [--keep-audio] [--model f.tzf] [--records-model id]
 //! [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]`; defaults from the settings
 //! file (`--lang` sets the pass's languages too). `<dir>` is the record folder itself (made when missing).
 
@@ -86,6 +86,13 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
                     o => return Err(format!("--speakers must be on or off, not {o}")),
                 }
             }
+            "--drop-echo" => {
+                a.s.records_drop_echo = match val("--drop-echo")?.as_str() {
+                    "on" => true,
+                    "off" => false,
+                    o => return Err(format!("--drop-echo must be on or off, not {o}")),
+                }
+            }
             "--keep-audio" => a.s.records_keep_audio = true,
             "--model" => a.paths = Paths { store: a.paths.store.take(), ..Paths::beside(Path::new(&val("--model")?)) },
             "--records-model" => a.s.records_model = val("--records-model")?,
@@ -110,7 +117,7 @@ fn parse(args: &[String], s: &Settings, dir: &Path) -> Result<Args, String> {
         || (a.mode == Mode::Feed && (a.me.as_os_str().is_empty() || a.them.as_os_str().is_empty()))
         || (a.mode == Mode::Live && a.seconds <= 0.0);
     if bad {
-        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--keep-audio] [--model f.tzf] [--records-model tinyasr|parakeet-uk] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
+        return Err("usage: movo --record <dir> | --record-feed <dir> --me a.wav --them b.wav [--realtime] [--no-pass] | --record-live <dir> --seconds N [--app <exe>] [--no-pass] | --record-import <file> [--into <root>]; options [--voices N] [--speakers on|off] [--drop-echo on|off] [--keep-audio] [--model f.tzf] [--records-model tinyasr|parakeet-uk] [--seg f.onnx] [--emb f.onnx] [--threshold 0.75] [--lang uk] [--beam 4] [--threads 4]".into());
     }
     Ok(a)
 }

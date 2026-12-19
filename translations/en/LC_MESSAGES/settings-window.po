@@ -524,8 +524,14 @@ msgstr "Play"
 msgid "Позиція відтворення"
 msgstr "Playback position"
 
-msgid "Стежити за репліками"
-msgstr "Follow transcript"
+msgid "Відтворити з {}"
+msgstr "Play from {}"
+
+msgid "Прибирати луну з колонок"
+msgstr "Remove echo from the speakers"
+
+msgid "Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути"
+msgstr "So the other person's words are not written as yours. You can turn it off when you use headphones"
 
 msgid "1,5×"
 msgstr "1.5×"

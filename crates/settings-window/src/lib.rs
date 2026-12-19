@@ -64,6 +64,7 @@ pub struct Form {
     pub ui_lang: usize,
     pub records_offer: bool,
     pub records_speakers: bool,
+    pub records_drop_echo: bool,
     pub records_keep_audio: bool,
     /// recognize both sides while recording (the pill's text)
     pub records_live_text: bool,
@@ -1157,6 +1158,7 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_ui_lang(f.ui_lang as i32);
     ui.set_records_offer(f.records_offer);
     ui.set_records_speakers(f.records_speakers);
+    ui.set_records_drop_echo(f.records_drop_echo);
     ui.set_records_keep_audio(f.records_keep_audio);
     ui.set_records_live_text(f.records_live_text);
     ui.set_record_formats(strings(&f.record_formats.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()));
@@ -1213,6 +1215,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         ui_lang: ui.get_ui_lang().max(0) as usize,
         records_offer: ui.get_records_offer(),
         records_speakers: ui.get_records_speakers(),
+        records_drop_echo: ui.get_records_drop_echo(),
         records_keep_audio: ui.get_records_keep_audio(),
         records_live_text: ui.get_records_live_text(),
         record_formats: f.record_formats.clone(),

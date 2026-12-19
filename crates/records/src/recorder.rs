@@ -192,7 +192,7 @@ impl Recorder {
     /// A side that stopped recording, and why; each one is reported once.
     pub fn problem(&self) -> Option<String> {
         self.shared.problems.lock().ok()?.iter_mut().enumerate().find_map(|(side, reason)| {
-            reason.take().map(|reason| format!("{}: {reason}", tr(if side == 0 { "Мікрофон" } else { "Звук комп’ютера" })))
+            reason.take().map(|reason| format!("{}: {reason}", if side == 0 { tr("Мікрофон") } else { tr("Звук комп’ютера") }))
         })
     }
 

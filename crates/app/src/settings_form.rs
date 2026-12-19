@@ -169,6 +169,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         screen_h: 0.0,
         records_offer: s.records_offer,
         records_speakers: s.records_speakers,
+        records_drop_echo: s.records_drop_echo,
         records_keep_audio: s.records_keep_audio,
         records_live_text: s.records_live_text,
         record_formats: crate::records_ui::formats(),
@@ -234,6 +235,7 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     }
     s.records_offer = f.records_offer;
     s.records_speakers = f.records_speakers;
+    s.records_drop_echo = f.records_drop_echo;
     s.records_keep_audio = f.records_keep_audio;
     s.records_live_text = f.records_live_text;
     // records_format is the last one a record was saved in: set by saving one, never by this form
@@ -444,9 +446,12 @@ mod tests {
         let mut back = s.clone();
         apply(&f, &lists, &mut back);
         assert_eq!((back.records_offer, back.records_speakers, back.records_keep_audio, back.records_live_text), (false, false, true, true));
+        assert!(f.records_drop_echo && back.records_drop_echo);
+        f.records_drop_echo = false;
         assert!(!f.records_delete_on_uninstall);
         f.records_delete_on_uninstall = true;
         apply(&f, &lists, &mut back);
+        assert!(!back.records_drop_echo);
         assert!(back.records_delete_on_uninstall);
     }
 
