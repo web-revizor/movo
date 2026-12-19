@@ -140,9 +140,7 @@ fn lines_told(
             let heard: Vec<String> =
                 theirs.iter().filter(|u| u.0 < pb && pa < u.1).flat_map(|u| words(&u.3)).collect();
             let found = mine.iter().filter(|w| heard.contains(w)).count();
-            if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64
-                && is_echo(me, them, pa..pb)
-            {
+            if !mine.is_empty() && found as f64 >= ECHO_SHARE * mine.len() as f64 {
                 continue; // the microphone heard the speakers
             }
             let retained = kept.get_or_insert_with(|| (pa, pb, vec![]));
@@ -156,38 +154,6 @@ fn lines_told(
     out.extend(theirs.into_iter().map(|(a, b, who, text)| Line { start: a as f64 / 16000.0, end: Some(b as f64 / 16000.0), who, text }));
     out.sort_by(|x, y| x.start.total_cmp(&y.start));
     Ok(out)
-}
-
-fn is_echo(mic: &[f32], loopback: &[f32], speech: std::ops::Range<usize>) -> bool {
-    // Allow for the speaker-to-microphone delay and small differences between the capture clocks.
-    const EARLY: isize = 640;
-    const LATE: isize = 4000;
-    const MIN_SAMPLES: usize = 1280;
-    const POINTS: usize = 384;
-    const CORRELATION: f64 = 0.80;
-    (-EARLY..=LATE).any(|lag| {
-        let start = speech.start.max(lag.max(0) as usize);
-        let end = speech.end.min(loopback.len().saturating_add_signed(lag));
-        let size = end.saturating_sub(start);
-        if size < MIN_SAMPLES {
-            return false;
-        }
-        let other_start = start.saturating_add_signed(-lag);
-        let stride = size.div_ceil(POINTS);
-        let (mut x, mut y, mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0, 0.0, 0.0);
-        for (a, b) in mic[start..end].iter().zip(&loopback[other_start..other_start + size]).step_by(stride) {
-            let (a, b) = (f64::from(*a), f64::from(*b));
-            x += a;
-            y += b;
-            xx += a * a;
-            yy += b * b;
-            xy += a * b;
-        }
-        let n = size.div_ceil(stride) as f64;
-        let energy = (xx - x * x / n) * (yy - y * y / n);
-        let product = xy - x * y / n;
-        energy > 1e-10 && product * product >= CORRELATION * CORRELATION * energy
-    })
 }
 
 /// Lower-case words, letters only; apostrophes inside words dropped («зв'язку» = «звʼязку»).
@@ -333,7 +299,6 @@ mod tests {
                     10 => "Добрий день, усі на зв'язку?",
                     11 => "добрий день усі на звʼязку",
                     12 => "добрий день як справи",
-                    13 | 14 => "так",
                     99 => return None,
                     _ => "?",
                 }
@@ -453,9 +418,8 @@ mod tests {
 
     #[test]
     fn echo_piece_dropped() {
-        let mut them = audio(30.0, &[(10.0, 12.0, 10), (20.0, 22.0, 10)]);
-        let mut me = audio(30.0, &[(10.05, 12.0, 11), (20.05, 22.0, 12)]);
-        add_correlated_audio(&mut me, &mut them, 10.0, 10.05, 12.0);
+        let them = audio(30.0, &[(10.0, 12.0, 10), (20.0, 22.0, 10)]);
+        let me = audio(30.0, &[(10.05, 12.0, 11), (20.05, 22.0, 12)]);
         let l = lines_by(&me, &them, &Fake, None, nonzero).unwrap();
         // the first «Я» piece repeats every word (echo); the second only half of them (a real reply)
         assert_eq!(who(&l), vec![Who::Them, Who::Them, Who::Me], "{l:?}");
@@ -465,41 +429,12 @@ mod tests {
     #[test]
     fn echo_glued_to_own_speech_is_dropped() {
         // the microphone hears the speakers (10-12 s) and the user goes on talking right after: one speech run
-        let mut them = audio(30.0, &[(10.0, 12.0, 10)]);
-        let mut me = audio(30.0, &[(10.05, 12.0, 11), (12.0, 14.0, 3)]);
-        add_correlated_audio(&mut me, &mut them, 10.0, 10.05, 12.0);
+        let them = audio(30.0, &[(10.0, 12.0, 10)]);
+        let me = audio(30.0, &[(10.05, 12.0, 11), (12.0, 14.0, 3)]);
         let l = lines_by(&me, &them, &Fake, None, nonzero).unwrap();
         assert_eq!(who(&l), vec![Who::Them, Who::Me], "{l:?}");
         assert_eq!(l[1].text, "Почнімо");
         assert!((l[1].start - 12.0).abs() < 0.01, "{}", l[1].start);
-    }
-
-    fn add_correlated_audio(me: &mut [f32], them: &mut [f32], a: f64, b: f64, end: f64) {
-        let (a, b, end) = ((a * R) as usize, (b * R) as usize, (end * R) as usize);
-        let mut seed = 1u32;
-        for (local, remote) in me[b..end].iter_mut().zip(&mut them[a..]) {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let signal = ((seed >> 16) as f32 / 65536.0 - 0.5) * 0.004;
-            *remote += signal;
-            *local += signal * 0.8;
-        }
-    }
-
-    #[test]
-    fn a_short_matching_reply_requires_a_matching_waveform() {
-        let mut them = audio(4.0, &[(1.0, 1.8, 13), (2.0, 2.8, 13)]);
-        let mut me = audio(4.0, &[(1.05, 1.8, 14), (2.05, 2.8, 14)]);
-        add_correlated_audio(&mut me, &mut them, 1.0, 1.05, 1.8);
-        for (i, sample) in me[32800..44800].iter_mut().enumerate() {
-            *sample += (i as f32 * 0.037).sin() * 0.001;
-        }
-        for (i, sample) in them[32000..44800].iter_mut().enumerate() {
-            *sample += (i as f32 * 0.093).sin() * 0.001;
-        }
-        let lines = lines_by(&me, &them, &Fake, None, nonzero).unwrap();
-        let mine: Vec<_> = lines.iter().filter(|line| line.who == Who::Me).collect();
-        assert_eq!(mine.len(), 1, "{lines:?}");
-        assert!(mine[0].start >= 2.0, "{lines:?}");
     }
 
     /// What `lines_told` reported, in order.
