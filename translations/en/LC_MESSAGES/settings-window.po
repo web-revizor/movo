@@ -750,13 +750,13 @@ msgid "Замінювати в диктуванні"
 msgstr "Replace in dictation"
 
 msgid "Замінювати в нових записах розмов"
-msgstr "Replace in new conversation records"
+msgstr "Replace in new conversation recordings"
 
 msgid "Додайте слово, яке Movo постійно пише неправильно."
 msgstr "Add a word Movo keeps getting wrong."
 
 msgid "Або наведіть на рядок у записі, натисніть олівець і виберіть слово."
-msgstr "Or point at a line in a record, click the pencil and choose a word."
+msgstr "Or point at a line in a recording, click the pencil and choose a word."
 
 msgid "Movo чує"
 msgstr "Movo hears"

@@ -1,5 +1,21 @@
 # What's new in Movo
 
+## 1.5.0 — 2026-12-20
+
+### New
+- You can listen to a recording right on its page, if its audio was kept. The player under the text shows who speaks when, the line you hear is marked and the text follows it. Click a line to play from there. You can skip by line or by 10 seconds and change the speed.
+- After «Process again», Movo shows the old and the new text with the changes marked. Keep either one, or take only the changes you want.
+- The new «People» section keeps the people from your conversations. Click a speaker in a recording and say who it is; next time, choose them from the list. Put people into categories such as work and home, and show only the recordings of the people and categories you choose.
+- The new «Replacements» section is for words Movo keeps getting wrong: list what it hears and how to write it. Replacements work in dictation and in new recordings. To add a word from a recording, point at its line, click the pencil and choose the word.
+- The new «Agents» section lets AI agents on your PC, such as Claude Code, find and read the recordings you open to them, and name them if you allow it. Access is off until you turn it on. Agents can't get the audio or delete anything. If an agent works in the cloud, the text it reads goes to its server.
+- Click the tray icon to open your recordings. The icon's menu now has «Open Movo».
+- The recording settings have a switch, «Remove echo from the speakers». If you use headphones, you can turn it off.
+- If nobody is heard for 3 minutes while a conversation is recorded, Movo asks whether it is over. It keeps recording until you answer.
+
+### Fixed
+- Movo notices the start and the end of a call sooner. The recording stops a few seconds after the call ends, also when you started it yourself while calling.
+- The Movo window changes its accent colour together with Windows while it is open.
+
 ## 1.4.0 — 2026-12-16
 
 ### New

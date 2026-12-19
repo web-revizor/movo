@@ -54,7 +54,9 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
 - The first letter and the end of the text as you choose, or automatic: a capital letter at the start of a sentence, no period when you dictate into the middle of one.
-- Conversation records: your microphone and the other side's sound apart, the text with times and who said what, copy or save as .md / .txt. Say who each speaker is once and choose them again in other conversations; sort people into categories such as work and home, and show only the recordings of the people and categories you choose. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately; the new text is shown beside the old one with the changes marked, and you choose which to keep. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
+- Conversation records: your microphone and the other side's sound apart, the text with times and who said what, copy or save as .md / .txt. Say who each speaker is once and choose them again in other conversations; sort people into categories such as work and home, and show only the recordings of the people and categories you choose. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately; the new text is shown beside the old one with the changes marked, and you keep either one or only the changes you want. With the audio kept, you can listen to a recording and follow its text. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
+- Replacements for words that keep coming out wrong, such as names and terms: in dictation and in recordings.
+- AI agents on your PC can find and read the recordings you open to them. Off until you turn it on; what an agent in the cloud reads goes to its server.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 75 MB of memory while idle, one program.
@@ -89,9 +91,10 @@ Open the tray menu, **Settings**.
 |---|---|
 | Recordings | recorded conversations and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
 | People | the people from your recordings, their categories and the conversations with them |
-| Agents | which recordings AI agents may read or name: by category, or your conversations with one person; off until you turn it on. Connects Claude Code and other agents that support MCP |
+| Agents | which recordings AI agents may read or name: by category, or your conversations with one person; off until you turn it on. An agent is connected with a text pasted into its chat or through MCP |
 | Button | the dictation button; whether Esc cancels a recording |
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
+| Replacements | words Movo keeps getting wrong and how to write them; in dictation, in recordings or both |
 | Microphone | the device; open only while recording |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
 | Models | download or delete Parakeet UK, choose the model that writes the text of recordings |
