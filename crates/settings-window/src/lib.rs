@@ -11,6 +11,7 @@ use window_place::Place;
 
 slint::include_modules!();
 
+mod compare;
 mod track;
 pub mod whatsnew;
 
@@ -147,6 +148,36 @@ pub struct Speaker {
     pub color: i32,
 }
 
+/// A word or a run of them in two texts compared.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mark {
+    Same,
+    Removed,
+    Added,
+}
+
+/// A line of two texts compared; `color` as in `TextLine`, `note`: what else changed (who says it, the line is new or
+/// gone).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareLine {
+    pub time: String,
+    pub start: f32,
+    pub end: f32,
+    pub who: String,
+    pub color: i32,
+    pub note: String,
+    pub changed: bool,
+    pub parts: Vec<(Mark, String)>,
+}
+
+/// The text of another pass beside the record's: how the passes differ («Модель: … → …»), how much changed, the lines.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompareView {
+    pub how: String,
+    pub counts: String,
+    pub lines: Vec<CompareLine>,
+}
+
 /// A record's page.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordView {
@@ -176,6 +207,8 @@ pub struct RecordView {
     pub lines: Vec<TextLine>,
     /// Відомості: (what, its value), only what is known
     pub details: Vec<(String, String)>,
+    /// another pass's text waits for the user to choose one
+    pub compare: Option<CompareView>,
 }
 
 /// A model on its own disk: what Моделі shows for it and what can be done with it.
@@ -277,6 +310,8 @@ pub struct Hooks {
     /// (record key, voices of the other side; 0: found by the pass): process a record again; answer with `records` /
     /// `record_page`
     pub record_retry: Box<dyn Fn(String, u32)>,
+    /// (record key, whether the new text stays) of the two compared on its page: answer with `records` / `record_page`
+    pub record_choose: Box<dyn Fn(String, bool)>,
     /// an audio or video file chosen after Імпортувати: answer with `records` and the new record's `record_page`
     pub record_import: Box<dyn Fn(std::path::PathBuf)>,
     /// (record key, speaker key, new name trimmed; empty: back to the usual name): answer later, outside the call,
@@ -349,6 +384,7 @@ struct Open {
     previewing: bool,
     /// the record whose page is open
     record: Option<String>,
+    compare: Option<CompareView>,
     // kept and changed in place, so a refresh of the open record keeps what is on screen (scroll, a name being typed)
     speakers: Rc<VecModel<RecordSpeaker>>,
     lines: Rc<VecModel<RecordLine>>,
@@ -534,6 +570,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     ui.on_record_retry(|key, voices| {
         with(|o| (o.hooks.record_retry)(key.into(), voices.max(0) as u32));
     });
+    ui.on_record_choose(|key, new| {
+        with(|o| (o.hooks.record_choose)(key.into(), new));
+    });
+    ui.on_compare_filter(|| {
+        with(|o| show_compare(o));
+    });
     ui.on_record_import(|| {
         let Some(file) = open_dialog() else { return };
         with(|o| (o.hooks.record_import)(file));
@@ -615,7 +657,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     }
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     when_made(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, speakers, lines, rows: vec![], found: None }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, speakers, lines, rows: vec![], found: None }));
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
@@ -835,6 +877,12 @@ pub fn models(list: &[ModelInfo], total: &str) {
     });
 }
 
+fn show_compare(o: &Open) {
+    if let Some(c) = &o.compare {
+        o.ui.set_compare_rows(ModelRc::new(VecModel::from(compare::rows(&c.lines, o.ui.get_compare_only()))));
+    }
+}
+
 /// Opens (or refreshes) a record's page; `None`: back to the list. Refreshing the open record keeps the scroll
 /// position (or keeps following the end of the text when it was there), a name being typed and the delete question.
 pub fn record_page(view: Option<RecordView>) {
@@ -867,6 +915,18 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_playback_length(v.playback_length.as_str().into());
             o.ui.set_record_imported(v.imported);
             o.ui.set_record_voices(v.voices as i32);
+            if !same {
+                o.ui.set_compare_only(true);
+            }
+            // the rows of a comparison just answered stay while it fades
+            if v.compare.is_some() && (!same || o.compare != v.compare) {
+                o.compare.clone_from(&v.compare);
+                let c = v.compare.as_ref();
+                o.ui.set_compare_how(c.map_or("", |c| &c.how).into());
+                o.ui.set_compare_counts(c.map_or("", |c| &c.counts).into());
+                show_compare(o);
+            }
+            o.ui.set_comparing(v.compare.is_some());
             let details: Vec<RecordDetail> = v.details.iter().map(|(l, d)| RecordDetail { label: l.as_str().into(), value: d.as_str().into() }).collect();
             o.ui.set_record_details(ModelRc::new(VecModel::from(details)));
             if !v.audio {

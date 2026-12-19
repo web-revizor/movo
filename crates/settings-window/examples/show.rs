@@ -141,7 +141,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let playback = asked.clone();
+    let (playback, choose) = (asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -167,6 +167,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
+        record_choose: Box::new(move |k, new| choose.borrow_mut().push(format!("choose {k} {new}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
         model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
@@ -195,6 +196,7 @@ fn quiet_hooks() -> Hooks {
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
         record_import: Box::new(|_| {}),
+        record_choose: Box::new(|_, _| {}),
         record_delete_audio: Box::new(|_| {}),
         update_check: Box::new(|| {}),
         update_notes: Box::new(|| {}),
@@ -268,6 +270,9 @@ const OPENED: &str = "2026-12-05_16-30-00";
 const SECTIONS: [(i32, bool); 8] = [(0, true), (1, false), (2, false), (3, false), (4, false), (5, false), (7, true), (6, false)];
 
 /// The window's size in logical pixels, as the user would drag it.
+/// Where the first changed line of `compare_view` is in a window 960 × 600.
+const COMPARE_LISTEN_Y: f32 = 263.0;
+
 fn size(width: f32, height: f32) {
     settings_window::with_window(|ui| ui.window().set_size(slint::LogicalSize::new(width, height)));
 }
@@ -354,7 +359,43 @@ fn record_view(n: usize) -> settings_window::RecordView {
         found: String::new(),
         lines,
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} хв {} с", &[&3, &20])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
+        compare: None,
     }
+}
+
+/// The open record with another pass's text waiting beside its own.
+fn compare_view() -> settings_window::RecordView {
+    use settings_window::Mark::{Added, Removed, Same};
+    let line = |s: usize, who: &str, color, note: &str, parts: &[(settings_window::Mark, &str)]| settings_window::CompareLine {
+        time: format!("00:{:02}:{:02}", s / 60, s % 60),
+        start: s as f32,
+        end: (s + 4) as f32,
+        who: who.into(),
+        color,
+        note: note.into(),
+        changed: !note.is_empty() || parts.iter().any(|p| p.0 != Same),
+        parts: parts.iter().map(|(m, t)| (*m, t.to_string())).collect(),
+    };
+    let mut v = record_view(12);
+    v.playback_duration = 120.0;
+    v.playback_length = "00:02:00".into();
+    v.compare = Some(settings_window::CompareView {
+        how: format!("{}: tinyasr → Parakeet UK", texts::tr("Модель")),
+        counts: [texts::trf("Виправлено: {}", &[&3]), texts::trf("інший мовець: {}", &[&1]), texts::trf("додано: {}", &[&1]), texts::trf("прибрано: {}", &[&1])].join(" · "),
+        lines: vec![
+            line(4, "Я", 0, "", &[(Same, "Добрий день, усі на зв'язку? Тоді почнімо з релізу.")]),
+            line(11, "Мовець 1", 1, "", &[(Same, "Так, чути добре. Збірку вчора закінчили, інсталятор"), (Removed, "перевірив"), (Added, "перевірили"), (Same, "на двох"), (Removed, "машин."), (Added, "машинах.")]),
+            line(14, "Я", 0, texts::tr("прибрано"), &[(Removed, "Збірку вчора закінчили, інсталятор.")]),
+            line(18, "Я", 0, "", &[(Same, "Чудово. Що лишилося до четверга?")]),
+            line(25, "Мовець 2", 2, &texts::trf("раніше: {}", &[&"Мовець 1"]), &[(Same, "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе.")]),
+            line(33, "Мовець 1", 1, "", &[(Same, "Я допоможу зі знімками, у мене є чистий"), (Removed, "вікно."), (Added, "Windows у C:\\VM_1 *тут*.")]),
+            line(38, "Я", 0, texts::tr("додано"), &[(Added, "Добре, домовились.")]),
+            line(44, "Мовець 2", 2, "", &[(Same, "Ще питання щодо перекладу: англійські тексти хтось перечитає?")]),
+            line(52, "Я", 0, "", &[(Same, "Надішліть мені, перечитаю сьогодні ввечері.")]),
+            line(64, "Мовець 1", 1, "", &[(Same, "Стара версія пропонує"), (Removed, "нового разу"), (Added, "нову одразу"), (Same, "після запуску.")]),
+        ],
+    });
+    v
 }
 
 /// The open record with `n` lines as a search for `query` (lower case, ' as the apostrophe) marks them.
@@ -1180,10 +1221,47 @@ fn main() {
             }
             82 => {
                 ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
+                settings_window::record_page(Some(compare_view()));
+            }
+            83 => {
+                shot("record-compare");
+                ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
+                asked.borrow_mut().clear();
+                // «Послухати» of the first changed line
+                click(912.0, COMPARE_LISTEN_Y);
+                ok(asked.borrow().as_slice() == [format!("playback {OPENED} FromLine(11.0)")], "a line can be listened to");
+                let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing, speed: 0, error: String::new() });
+                at(60.0, true);
+                at(11.2, true);
+                w(|ui| {
+                    ui.set_compare_only(false);
+                    ui.invoke_compare_filter();
+                });
+                asked.borrow_mut().clear();
+            }
+            84 => {
+                shot("record-compare-all");
+                ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
+                ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
+                settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
+            }
+            85 => {
+                ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "the line ends and so does the sound");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.invoke_record_choose(ui.get_record_key(), true);
+                    ui.invoke_record_choose(ui.get_record_key(), false);
+                });
+                ok(asked.borrow().as_slice() == [format!("choose {OPENED} true"), format!("choose {OPENED} false")], "one of the two texts is chosen");
+                settings_window::record_page(Some(record_view(12)));
+                ok(w(|ui| !ui.get_comparing()) == Some(true), "the choice made, the text is back");
+            }
+            86 => {
+                shot("record-compare-after");
                 settings_window::close();
             }
-            85..=91 => whatsnew.step(i - 85, &ok),
-            92 => {
+            87..=93 => whatsnew.step(i - 87, &ok),
+            94 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1514,6 +1592,7 @@ mod tour {
             speakers: speakers.into(),
             found: String::new(),
             lines,
+            compare: None,
             details: vec![],
         }
     }

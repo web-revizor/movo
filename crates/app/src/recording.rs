@@ -213,8 +213,7 @@ impl Passes {
         let pass = move |dir: &Path, stop: Arc<AtomicBool>, tell: Tell| -> Result<PassEnd, String> {
             let mut rec = records::open(dir, std::time::SystemTime::now())?;
             let s = settings.lock().map_err(|e| e.to_string())?.clone();
-            crate::records_pass::run(&mut rec, &s, &paths, stop, tell)?;
-            if rec.meta.state == records::State::Stopped {
+            if crate::records_pass::run(&mut rec, &s, &paths, stop, tell)? == records::Ended::Stopped {
                 return Ok(PassEnd::Stopped);
             }
             let folder = dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned());
@@ -254,7 +253,7 @@ impl Passes {
                     };
                     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&dir, stop, tell))).unwrap_or_else(|_| {
                         if let Ok(mut rec) = records::open(&dir, std::time::SystemTime::now()) {
-                            let _ = rec.update_meta(|m| m.state = records::State::Failed);
+                            let _ = rec.pass_left(records::State::Failed);
                         }
                         PassEnd::Failed(tr("Не вдалося обробити запис").into())
                     });

@@ -36,6 +36,16 @@ pub fn langs_label(codes: &[String]) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
+/// What the settings call the search width `beam`.
+pub fn speed_label(beam: usize) -> String {
+    let (_, names, at) = with_current(BEAMS.to_vec(), speeds(), beam);
+    names.get(at).cloned().unwrap_or_default()
+}
+
+fn speeds() -> Vec<String> {
+    vec![tr("Швидше").into(), tr("Звичайно").into(), tr("Точніше").into()]
+}
+
 /// Every choice of languages the model offers: one language each first, then the mixes.
 pub fn lang_choices(model: &[String]) -> Vec<Vec<String>> {
     let n = model.len().min(8);
@@ -125,7 +135,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         std::iter::once(tr("Авто").to_string()).chain((1..=cores).map(|n| n.to_string())).collect(),
         s.threads,
     );
-    let (beams, speeds, speed) = with_current(BEAMS.to_vec(), vec![tr("Швидше").into(), tr("Звичайно").into(), tr("Точніше").into()], s.beam);
+    let (beams, speeds, speed) = with_current(BEAMS.to_vec(), speeds(), s.beam);
     let (clicks, click_list, click) = ms_choices(&CLICKS_MS, s.click_seconds);
     let (shortest, shortest_list, shortest_i) = ms_choices(&SHORTEST_MS, s.min_seconds);
     let f = Form {

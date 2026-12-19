@@ -76,6 +76,8 @@ enum Event {
     RecordStopPass(String),
     /// (record key, voices of the other side; 0: found by the pass)
     RecordRetry(String, u32),
+    /// (record key, whether another pass's text stays)
+    RecordChoose(String, bool),
     /// a file chosen to import
     RecordImport(PathBuf),
     /// (record key, speaker key, name)
@@ -582,7 +584,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     };
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
-    let (toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let (retitle, search) = (tx.clone(), tx.clone());
     let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
@@ -626,6 +628,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_stop: stop,
             record_retry: Box::new(move |key, voices| {
                 let _ = retry.send(Event::RecordRetry(key, voices));
+            }),
+            record_choose: Box::new(move |key, new| {
+                let _ = choose.send(Event::RecordChoose(key, new));
             }),
             record_import: Box::new(move |file| {
                 let _ = import.send(Event::RecordImport(file));
@@ -808,6 +813,18 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 && let Err(e) = c.parts.records.retry(&r.dir, voices)
             {
                 c.parts.tray.notice(tr("Не вдалося знову обробити запис"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordChoose(key, new) => {
+            if c.parts.player.is_for(&key) {
+                c.parts.pause_playback();
+            }
+            if let Some(mut r) = records_ui::find(&root, &key) {
+                let done = if new { records::take(&mut r) } else { records::drop_new(&r) };
+                if let Err(e) = done {
+                    c.parts.tray.notice(tr("Не вдалося зберегти вибір"), &e);
+                }
             }
             refresh_records(c);
         }
@@ -1048,7 +1065,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {
@@ -1358,6 +1375,9 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
     }
     refresh_records(c);
     match r {
+        PassEnd::Done(title) if records::open(dir, std::time::SystemTime::now()).is_ok_and(|r| records::is_waiting(&r)) => {
+            c.parts.tray.notice_click(tr("Новий текст готовий"), &title, Some(OPEN_RECORD));
+        }
         PassEnd::Done(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
         // not tried again on its own: the click opens the record, where «Обробити ще раз» is
         PassEnd::Failed(e) => c.parts.tray.notice_click(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),

@@ -149,7 +149,7 @@ fn decode_import(rec: &mut records::Record, stop: &std::sync::atomic::AtomicBool
             let _ = std::fs::remove_file(&out);
             match r {
                 Ok(audio::decode::Decoded::Stopped) => {
-                    rec.update_meta(|m| m.state = records::State::Stopped)?;
+                    rec.pass_left(records::State::Stopped)?;
                     Ok(false)
                 }
                 Ok(audio::decode::Decoded::Done(_)) => Err(written.err().unwrap_or_default()),
@@ -189,21 +189,20 @@ pub fn run(
     p: &Paths,
     stop: Arc<std::sync::atomic::AtomicBool>,
     tell: impl Fn(records::Shown) + Send + Sync + 'static,
-) -> Result<(), String> {
+) -> Result<records::Ended, String> {
     let began = std::time::Instant::now();
     let file_s = if rec.meta.file.is_some() && !rec.has_audio() { rec.source_file().map(|f| file_seconds(&f)) } else { None };
     let plan = records::plan(file_s, seconds(&rec.dir.join("me.wav")), seconds(&rec.dir.join("them.wav")), splits(s, p, rec.meta.voices));
     let progress = Arc::new(records::Progress::new(&plan, tell));
     match decode_import(rec, &stop, &progress, file_s.unwrap_or_default()) {
         Ok(true) => {}
-        Ok(false) => return Ok(()),
+        Ok(false) => return Ok(records::Ended::Stopped),
         Err(e) => {
-            let _ = rec.update_meta(|m| m.state = records::State::Failed);
+            let _ = rec.pass_left(records::State::Failed);
             return Err(e);
         }
     }
     let (speech, fallback) = speech(s, p)?;
-    rec.update_meta(|m| m.fallback = fallback)?;
     // without the speaker models the other side is one «Вони»
     let voices = diarizer(s, p, rec.meta.voices, &stop);
     let speakers = voices.is_some();
@@ -226,6 +225,8 @@ pub fn run(
         model: Some(model),
         langs: languages,
         began,
+        fallback,
+        beam: matches!(speech, Speech::BuiltIn(_)).then(|| u32::try_from(s.beam).unwrap_or(u32::MAX)),
     };
     let speakers = voices.as_ref().map(|v| v as &dyn records::Speakers);
     match &speech {

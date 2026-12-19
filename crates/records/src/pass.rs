@@ -1,7 +1,7 @@
 //! The clean pass: after a recording stops, both streams are recognised again in file mode, the other side split by
 //! voice, and the result written to `record.md`.
 
-use crate::folder::{Record, State, write_atomic};
+use crate::folder::{How, Record, State, write_atomic};
 use crate::markdown::{Line, Who};
 use crate::progress::{Progress, Step};
 use crate::wav::{read, repair_header};
@@ -40,6 +40,16 @@ pub struct PassOptions {
     pub model: Option<String>,
     pub langs: Vec<String>,
     pub began: std::time::Instant,
+    /// see `Meta::fallback`; the built-in model's search width, none with another one
+    pub fallback: Option<String>,
+    pub beam: Option<u32>,
+}
+
+/// How a pass without an error ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Ended {
+    Done,
+    Stopped,
 }
 
 /// Lines of both streams by start time. `s` None: the other side is one «Вони».
@@ -174,12 +184,13 @@ fn words(t: &str) -> Vec<String> {
 }
 
 /// Processes a stopped recording: `record.md` written, audio deleted unless kept, state Done; on any error state
-/// Failed, and when `o.stop` is set state Stopped, both with the audio kept for another pass.
-pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
+/// Failed, and when `o.stop` is set state Stopped, both with the audio kept for another pass. A record processed again
+/// keeps its text: the new one waits beside it (`compare`), and an error or a stop leaves the record Done as it was.
+pub fn run(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<Ended, String> {
     rec.update_meta(|m| m.state = State::Processing)?;
     let res = process(rec, r, s, o);
     if res.is_err() {
-        let _ = rec.update_meta(|m| m.state = State::Failed);
+        let _ = rec.pass_left(State::Failed);
     }
     res
 }
@@ -205,13 +216,15 @@ impl Recognize for Halting<'_> {
     }
 }
 
-fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<(), String> {
+fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &PassOptions) -> Result<Ended, String> {
     // Older builds could remove the streams before marking the saved transcript done.
     if !rec.has_audio() && rec.dir.join("record.md").is_file() {
-        return rec.update_meta(|m| {
+        rec.update_meta(|m| {
             m.audio = false;
+            m.again = false;
             m.state = State::Done;
-        });
+        })?;
+        return Ok(Ended::Done);
     }
     let stream = |name: &str| -> Result<Vec<f32>, String> {
         let p = rec.dir.join(name);
@@ -223,10 +236,11 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     };
     let stopped = || o.stop.load(Ordering::SeqCst);
     // the audio stays for another pass, the draft is what the record shows
-    let stop = |rec: &mut Record| rec.update_meta(|m| {
-        m.audio = true;
-        m.state = State::Stopped;
-    });
+    let stop = |rec: &mut Record| {
+        rec.update_meta(|m| m.audio = true)?;
+        rec.pass_left(State::Stopped)?;
+        Ok(Ended::Stopped)
+    };
     if stopped() {
         return stop(rec);
     }
@@ -260,28 +274,42 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
     if stopped() {
         return stop(rec);
     }
-    write_atomic(&rec.dir.join("record.md"), crate::markdown::record_markdown(&o.title, &lines).as_bytes())?;
+    let markdown = crate::markdown::record_markdown(&o.title, &lines);
     let mut voices: Vec<u32> = lines.iter().filter_map(|l| if let Who::Speaker(n) = l.who { Some(n) } else { None }).collect();
     voices.sort_unstable();
     voices.dedup();
     let speakers = if voices.is_empty() { u32::from(lines.iter().any(|l| l.who == Who::Them)) } else { voices.len() as u32 };
     let audio = STREAMS.iter().any(|n| rec.dir.join(n).exists());
     let duration_s = me.len().max(them.len()) as f64 / 16000.0;
-    let processed = crate::folder::stamp(std::time::SystemTime::now());
+    let mut pass = rec.meta.clone();
+    pass.speakers = speakers;
+    pass.fallback.clone_from(&o.fallback);
+    pass.processed = crate::folder::stamp(std::time::SystemTime::now());
+    pass.pass_s = Some(o.began.elapsed().as_secs_f64());
+    pass.model.clone_from(&o.model);
+    pass.langs.clone_from(&o.langs);
+    pass.how = Some(How { drop_echo: o.drop_echo, gain: o.gain, beam: o.beam });
+    // the same text leaves nothing to choose
+    let waits = rec.meta.again && crate::view::text(rec).1 != crate::view::parse_markdown(&markdown).1;
+    if waits {
+        crate::compare::keep(rec, &crate::compare::New { markdown, meta: pass.clone() })?;
+    } else {
+        write_atomic(&rec.dir.join("record.md"), markdown.as_bytes())?;
+        crate::compare::drop_new(rec)?;
+    }
     rec.update_meta(|m| {
-        m.speakers = speakers;
+        if !waits {
+            m.take_pass(&pass);
+        }
+        m.again = false;
         m.audio = audio;
         m.discard_audio = audio && !o.keep_audio;
         m.duration_s = duration_s;
         m.state = State::Done;
-        m.processed = processed;
-        m.pass_s = Some(o.began.elapsed().as_secs_f64());
-        m.model.clone_from(&o.model);
-        m.langs.clone_from(&o.langs);
     })?;
     // A restart retries cleanup if either the deletion or the metadata update fails.
     let _ = rec.discard_finished_audio();
-    Ok(())
+    Ok(Ended::Done)
 }
 
 #[cfg(test)]
@@ -564,7 +592,72 @@ mod tests {
             model: Some("tinyasr".into()),
             langs: vec!["uk".into(), "en".into()],
             began: std::time::Instant::now(),
+            fallback: None,
+            beam: None,
         }
+    }
+
+    #[test]
+    fn another_pass_leaves_the_text_until_the_new_one_is_taken() {
+        use crate::compare::{drop_new, is_waiting, take, waiting};
+        let root = temp_root("again");
+        let mut rec = record_with_audio(&root);
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        let first = std::fs::read(rec.dir.join("record.md")).unwrap();
+        // what the record has by now: an edited text and a name given
+        let given = "<!-- movo-time 0 900 -->\n`00:00:00` **Я:** Шлях «C:\\Звіти» і \"лапки\" <b class=\"x\">\n";
+        std::fs::write(rec.dir.join("record.md"), format!("# T\n\n{given}")).unwrap();
+        let old = std::fs::read(rec.dir.join("record.md")).unwrap();
+        crate::view::rename(&mut rec, "speaker:1", "Олена").unwrap();
+        let was = rec.meta.clone();
+        let read = || crate::folder::list(&root).remove(0);
+
+        // stopped, and failed: as if it had not been processed again
+        rec.process_again(0).unwrap();
+        assert!(read().meta.again && !is_waiting(&read()), "asked by the next start too when this one is cut short");
+        let o = opts(true);
+        o.stop.store(true, Ordering::SeqCst);
+        assert_eq!(run(&mut rec, &Fake, None, &o), Ok(Ended::Stopped));
+        assert_eq!((read().meta.state, read().meta.again, &read().meta.names), (State::Done, false, &was.names));
+        rec.process_again(0).unwrap();
+        struct Broken;
+        impl Speakers for Broken {
+            fn turns(&self, _: &[f32]) -> Result<Vec<Turn>, String> {
+                Err("broken".into())
+            }
+        }
+        assert!(run(&mut rec, &Fake, Some(&Broken), &opts(true)).is_err());
+        assert_eq!((read().meta.state, read().meta.again), (State::Done, false));
+        assert_eq!(std::fs::read(rec.dir.join("record.md")).unwrap(), old);
+
+        // done: the new text waits, the record is as it was
+        let other = || PassOptions { model: Some("parakeet-uk".into()), drop_echo: false, ..opts(true) };
+        rec.process_again(2).unwrap();
+        assert_eq!(run(&mut rec, &Fake, Some(&Fixed(vec![])), &other()), Ok(Ended::Done));
+        assert_eq!(std::fs::read(rec.dir.join("record.md")).unwrap(), old);
+        assert_eq!((read().meta.state, &read().meta.model, &read().meta.names, read().meta.how), (State::Done, &was.model, &was.names, was.how));
+        let new = waiting(&read()).unwrap();
+        assert_eq!(new.markdown.as_bytes(), first);
+        assert_eq!((new.meta.model.as_deref(), new.meta.how.map(|h| h.drop_echo)), (Some("parakeet-uk"), Some(false)));
+
+        // not taken: nothing of it stays
+        drop_new(&rec).unwrap();
+        assert!(!is_waiting(&read()) && waiting(&read()).is_none());
+        assert_eq!(std::fs::read(rec.dir.join("record.md")).unwrap(), old);
+
+        // taken: its text and what wrote it
+        rec.process_again(0).unwrap();
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &other()).unwrap();
+        take(&mut rec).unwrap();
+        assert_eq!(std::fs::read(rec.dir.join("record.md")).unwrap(), first);
+        assert_eq!((read().meta.model.as_deref(), is_waiting(&read())), (Some("parakeet-uk"), false));
+
+        // the same text once more: nothing to choose
+        rec.process_again(0).unwrap();
+        run(&mut rec, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
+        assert!(!is_waiting(&read()));
+        assert_eq!(read().meta.model.as_deref(), Some("tinyasr"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

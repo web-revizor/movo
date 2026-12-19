@@ -49,6 +49,19 @@ pub struct Meta {
     pub pass_s: Option<f64>,
     pub model: Option<String>,
     pub langs: Vec<String>,
+    /// the settings of its last pass
+    pub how: Option<How>,
+    /// processed again while it has its text: the new one waits beside it (`compare`)
+    pub again: bool,
+}
+
+/// The settings of a pass that change its text, besides the model and the languages.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct How {
+    pub drop_echo: bool,
+    pub gain: bool,
+    /// the built-in model's search width; none: another model wrote the text
+    pub beam: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -224,10 +237,23 @@ impl Meta {
             pass_s: None,
             model: None,
             langs: vec![],
+            how: None,
+            again: false,
         }
     }
 
-    fn to_json(&self) -> String {
+    /// What a pass says of the text it wrote, from `new`.
+    pub(crate) fn take_pass(&mut self, new: &Meta) {
+        self.speakers = new.speakers;
+        self.fallback.clone_from(&new.fallback);
+        self.processed.clone_from(&new.processed);
+        self.pass_s = new.pass_s;
+        self.model.clone_from(&new.model);
+        self.langs.clone_from(&new.langs);
+        self.how = new.how;
+    }
+
+    pub(crate) fn to_json(&self) -> String {
         let mut v = serde_json::json!({
             "version": self.version,
             "started": self.started,
@@ -265,6 +291,12 @@ impl Meta {
         if !self.langs.is_empty() {
             v["langs"] = self.langs.clone().into();
         }
+        if let Some(h) = self.how {
+            v["how"] = serde_json::json!({ "drop_echo": h.drop_echo, "gain": h.gain, "beam": h.beam });
+        }
+        if self.again {
+            v["again"] = true.into();
+        }
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
 
@@ -293,6 +325,12 @@ impl Meta {
             processed: v["processed"].as_str().filter(|s| local(s).is_some()).map(str::to_string),
             pass_s: v["pass_s"].as_f64().filter(|s| s.is_finite() && *s >= 0.0),
             model: v["model"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
+            how: v["how"]["drop_echo"].as_bool().zip(v["how"]["gain"].as_bool()).map(|(drop_echo, gain)| How {
+                drop_echo,
+                gain,
+                beam: v["how"]["beam"].as_u64().and_then(|b| u32::try_from(b).ok()),
+            }),
+            again: v["again"].as_bool().unwrap_or(false),
             langs: v["langs"].as_array().map(|a| a.iter().filter_map(|l| l.as_str()).map(str::to_string).collect()).unwrap_or_default(),
         })
     }
@@ -366,19 +404,24 @@ impl Record {
     }
 
     /// Marks the record for another pass with `voices` on the other side (0: found by the pass): processing, a
-    /// recording's audio kept after it, and the names given to numbered speakers dropped (the new pass may number the
-    /// voices differently); «Я» and «Вони» keep theirs.
+    /// recording's audio kept after it. A record that has its text keeps it, names and all, until the user takes the
+    /// new one; else the names given to numbered speakers are dropped (the pass may number the voices differently),
+    /// «Я» and «Вони» keep theirs.
     pub fn process_again(&mut self, voices: u32) -> Result<(), String> {
         if !self.can_retry() {
             return Err(texts::tr("Аудіо цього запису вже немає").into());
         }
+        let again = self.dir.join("record.md").is_file();
         self.update_meta(|m| {
             m.state = State::Processing;
+            m.again = again;
             m.discard_audio = false;
             // an imported file is still where it was: no copy of its audio is kept
             m.keep_audio = m.file.is_none();
             m.voices = voices.min(MAX_VOICES);
-            m.names.retain(|k, _| !k.starts_with("speaker:"));
+            if !again {
+                m.names.retain(|k, _| !k.starts_with("speaker:"));
+            }
         })
     }
 }
@@ -451,7 +494,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()] };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);

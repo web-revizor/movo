@@ -4,7 +4,8 @@
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
 import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
-export { RecordLine, TrackPart }
+import { RecordCompare, CompareRow } from "record-compare.slint";
+export { RecordLine, TrackPart, CompareRow }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -926,6 +927,15 @@ export component SettingsWindow inherits Window {
     in-out property <string> retry-pending;
     // Відомості of the open record: what is known of it and its last pass, and whether they show
     in property <[RecordDetail]> record-details;
+    // the text of another pass waits: the page compares it with the record's
+    in property <bool> comparing;
+    in property <[CompareRow]> compare-rows;
+    in property <string> compare-how;
+    in property <string> compare-counts;
+    in-out property <bool> compare-only: true;
+    callback compare-filter();
+    // the record's key; true: the new text stays
+    callback record-choose(string, bool);
     in-out property <bool> details-open;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
@@ -1441,7 +1451,7 @@ export component SettingsWindow inherits Window {
                                                 small: true;
                                                 icon: Icons.save;
                                                 tip: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
-                                                enabled: root.record-lines.length > 0;
+                                                enabled: root.record-lines.length > 0 && !root.comparing;
                                                 items: root.record-formats;
                                                 current: root.record-format;
                                                 clicked => { root.record-save(root.record-key, root.record-format); }
@@ -1494,7 +1504,7 @@ export component SettingsWindow inherits Window {
                                             }
                                             // the rarer actions: copying the text, processing the record again, its details
                                             if !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
-                                                property <bool> copy: root.record-lines.length > 0;
+                                                property <bool> copy: root.record-lines.length > 0 && !root.comparing;
                                                 icon: Icons.more;
                                                 tip: @tr("Ще");
                                                 items: self.copy && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз"), @tr("Відомості")]
@@ -1613,7 +1623,7 @@ export component SettingsWindow inherits Window {
                                         }
                                         // who speaks; a chip is clicked to rename them
                                         Rectangle {
-                                            height: root.record-speakers.length > 0 ? 32px : 0;
+                                            height: root.record-speakers.length > 0 && !root.comparing ? 32px : 0;
                                             clip: true;
                                             animate height { duration: 180ms; easing: ease-out; }
                                             HorizontalLayout {
@@ -1650,146 +1660,175 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
                                         }
-                                        Card {
+                                        Rectangle {
                                             vertical-stretch: 1;
-                                            if root.record-note != "": HorizontalLayout {
-                                                padding-left: 14px;
-                                                padding-right: 14px;
-                                                padding-top: 8px;
-                                                padding-bottom: 8px;
-                                                // beside the list a longer note takes two lines
-                                                Text {
-                                                    min-height: 18px;
-                                                    wrap: word-wrap;
-                                                    text: root.record-note;
-                                                    font-size: 12px;
-                                                    vertical-alignment: center;
-                                                    color: Palette.foreground.with-alpha(0.75);
-                                                }
-                                            }
-                                            if root.record-note != "": Line { }
-                                            // the search's matches in this record and the way through them, while a search runs
-                                            Rectangle {
-                                                height: root.record-found != "" ? hits-bar.preferred-height : 0;
-                                                opacity: root.record-found != "" ? 1 : 0;
-                                                clip: true;
-                                                animate height, opacity { duration: 200ms; easing: ease-out; }
-                                                hits-bar := VerticalLayout {
-                                                    y: 0;
-                                                    height: self.preferred-height;
-                                                    HorizontalLayout {
-                                                        padding-left: 14px;
-                                                        padding-right: 8px;
-                                                        padding-top: 4px;
-                                                        padding-bottom: 4px;
-                                                        spacing: 4px;
-                                                        Text {
-                                                            horizontal-stretch: 1;
-                                                            text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
-                                                            font-size: 12px;
-                                                            overflow: elide;
-                                                            vertical-alignment: center;
-                                                            color: Palette.foreground.with-alpha(0.75);
-                                                        }
-                                                        IconBtn {
-                                                            icon: Icons.up;
-                                                            tip: @tr("Попередній збіг");
-                                                            enabled: root.record-hits.length > 0;
-                                                            clicked => { root.record-step-hit(-1); }
-                                                        }
-                                                        IconBtn {
-                                                            icon: Icons.down;
-                                                            tip: @tr("Наступний збіг");
-                                                            enabled: root.record-hits.length > 0;
-                                                            clicked => { root.record-step-hit(1); }
-                                                        }
+                                            Card {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                opacity: root.comparing ? 0 : 1;
+                                                visible: self.opacity > 0.01;
+                                                animate opacity { duration: 200ms; easing: ease-out; }
+                                                if root.record-note != "": HorizontalLayout {
+                                                    padding-left: 14px;
+                                                    padding-right: 14px;
+                                                    padding-top: 8px;
+                                                    padding-bottom: 8px;
+                                                    // beside the list a longer note takes two lines
+                                                    Text {
+                                                        min-height: 18px;
+                                                        wrap: word-wrap;
+                                                        text: root.record-note;
+                                                        font-size: 12px;
+                                                        vertical-alignment: center;
+                                                        color: Palette.foreground.with-alpha(0.75);
                                                     }
-                                                    Line { }
                                                 }
-                                            }
-                                            Rectangle {
-                                                vertical-stretch: 1;
-                                                lines := ScrollView {
-                                                    content-y <=> root.record-scroll;
-                                                    VerticalLayout {
-                                                        alignment: start;
-                                                        padding-top: 6px;
-                                                        padding-bottom: 6px;
-                                                        for l[i] in root.record-lines: TranscriptLine {
-                                                            line: l;
-                                                            current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
-                                                            playable: root.playback-visible && l.start >= 0;
-                                                            last: self.playable && i == root.playback-line;
-                                                            speaking: self.last && root.playback-position < l.end;
-                                                            follow: root.playback-begun && !root.playback-away;
-                                                            toggle => { root.playback-toggle(); }
-                                                            seek(s) => {
-                                                                root.playback-away = false;
-                                                                root.playback-from-line(s);
+                                                if root.record-note != "": Line { }
+                                                // the search's matches in this record and the way through them, while a search runs
+                                                Rectangle {
+                                                    height: root.record-found != "" ? hits-bar.preferred-height : 0;
+                                                    opacity: root.record-found != "" ? 1 : 0;
+                                                    clip: true;
+                                                    animate height, opacity { duration: 200ms; easing: ease-out; }
+                                                    hits-bar := VerticalLayout {
+                                                        y: 0;
+                                                        height: self.preferred-height;
+                                                        HorizontalLayout {
+                                                            padding-left: 14px;
+                                                            padding-right: 8px;
+                                                            padding-top: 4px;
+                                                            padding-bottom: 4px;
+                                                            spacing: 4px;
+                                                            Text {
+                                                                horizontal-stretch: 1;
+                                                                text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
+                                                                font-size: 12px;
+                                                                overflow: elide;
+                                                                vertical-alignment: center;
+                                                                color: Palette.foreground.with-alpha(0.75);
                                                             }
-                                                            jump: root.record-jump;
-                                                            // the match in the middle of the view, as far as the text lets it
-                                                            reach => {
-                                                                root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                            IconBtn {
+                                                                icon: Icons.up;
+                                                                tip: @tr("Попередній збіг");
+                                                                enabled: root.record-hits.length > 0;
+                                                                clicked => { root.record-step-hit(-1); }
                                                             }
-                                                            follow-line => {
-                                                                let from = -root.record-scroll;
-                                                                if self.y < from + 10px || self.y + self.height > from + lines.visible-height - 40px {
-                                                                    root.glide(max(min(0px, lines.visible-height - lines.content-height), min(0px, lines.visible-height / 3 - self.y)));
+                                                            IconBtn {
+                                                                icon: Icons.down;
+                                                                tip: @tr("Наступний збіг");
+                                                                enabled: root.record-hits.length > 0;
+                                                                clicked => { root.record-step-hit(1); }
+                                                            }
+                                                        }
+                                                        Line { }
+                                                    }
+                                                }
+                                                Rectangle {
+                                                    vertical-stretch: 1;
+                                                    lines := ScrollView {
+                                                        content-y <=> root.record-scroll;
+                                                        VerticalLayout {
+                                                            alignment: start;
+                                                            padding-top: 6px;
+                                                            padding-bottom: 6px;
+                                                            for l[i] in root.record-lines: TranscriptLine {
+                                                                line: l;
+                                                                current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                                playable: root.playback-visible && l.start >= 0;
+                                                                last: self.playable && i == root.playback-line;
+                                                                speaking: self.last && root.playback-position < l.end;
+                                                                follow: root.playback-begun && !root.playback-away;
+                                                                toggle => { root.playback-toggle(); }
+                                                                seek(s) => {
+                                                                    root.playback-away = false;
+                                                                    root.playback-from-line(s);
+                                                                }
+                                                                jump: root.record-jump;
+                                                                // the match in the middle of the view, as far as the text lets it
+                                                                reach => {
+                                                                    root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                                }
+                                                                follow-line => {
+                                                                    let from = -root.record-scroll;
+                                                                    if self.y < from + 10px || self.y + self.height > from + lines.visible-height - 40px {
+                                                                        root.glide(max(min(0px, lines.visible-height - lines.content-height), min(0px, lines.visible-height / 3 - self.y)));
+                                                                    }
                                                                 }
                                                             }
                                                         }
                                                     }
+                                                    back := Rectangle {
+                                                        x: (parent.width - self.width) / 2;
+                                                        y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
+                                                        width: back-btn.preferred-width;
+                                                        height: back-btn.height;
+                                                        border-radius: self.height / 2;
+                                                        background: Palette.background;
+                                                        drop-shadow-blur: 8px;
+                                                        drop-shadow-color: #0005;
+                                                        opacity: root.playback-back-shown ? 1 : 0;
+                                                        visible: self.opacity > 0.01;
+                                                        animate opacity, y { duration: 180ms; easing: ease-out; }
+                                                        back-btn := Btn {
+                                                            width: parent.width;
+                                                            corner-radius: self.height / 2;
+                                                            text: @tr("До поточної репліки");
+                                                            enabled: root.playback-back-shown;
+                                                            clicked => { root.playback-away = false; }
+                                                        }
+                                                    }
                                                 }
-                                                back := Rectangle {
-                                                    x: (parent.width - self.width) / 2;
-                                                    y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
-                                                    width: back-btn.preferred-width;
-                                                    height: back-btn.height;
-                                                    border-radius: self.height / 2;
-                                                    background: Palette.background;
-                                                    drop-shadow-blur: 8px;
-                                                    drop-shadow-color: #0005;
-                                                    opacity: root.playback-back-shown ? 1 : 0;
-                                                    visible: self.opacity > 0.01;
-                                                    animate opacity, y { duration: 180ms; easing: ease-out; }
-                                                    back-btn := Btn {
-                                                        width: parent.width;
-                                                        corner-radius: self.height / 2;
-                                                        text: @tr("До поточної репліки");
-                                                        enabled: root.playback-back-shown;
-                                                        clicked => { root.playback-away = false; }
+                                                if root.playback-visible: VerticalLayout {
+                                                    vertical-stretch: 0;
+                                                    Line { }
+                                                    RecordPlayer {
+                                                        duration: root.playback-duration;
+                                                        length: root.playback-length;
+                                                        position: root.playback-position;
+                                                        time: root.playback-time;
+                                                        playing: root.playback-playing;
+                                                        rate: root.playback-rate;
+                                                        error: root.playback-error;
+                                                        parts: root.playback-parts;
+                                                        lines: root.record-lines;
+                                                        line-at(at) => { root.playback-line-at(at) }
+                                                        toggle => { root.playback-toggle(); }
+                                                        seek(at) => {
+                                                            root.playback-away = false;
+                                                            root.playback-seek(at);
+                                                        }
+                                                        skip(by) => {
+                                                            root.playback-away = false;
+                                                            root.playback-skip(by);
+                                                        }
+                                                        step(by) => {
+                                                            root.playback-away = false;
+                                                            root.playback-step(by);
+                                                        }
+                                                        speed(index) => { root.playback-speed-selected(index); }
                                                     }
                                                 }
                                             }
-                                            if root.playback-visible: VerticalLayout {
-                                                vertical-stretch: 0;
-                                                Line { }
-                                                RecordPlayer {
-                                                    duration: root.playback-duration;
-                                                    length: root.playback-length;
+                                            // another pass's text waits for the choice
+                                            Card {
+                                                width: parent.width;
+                                                height: parent.height;
+                                                opacity: root.comparing ? 1 : 0;
+                                                visible: self.opacity > 0.01;
+                                                animate opacity { duration: 200ms; easing: ease-out; }
+                                                RecordCompare {
+                                                    rows: root.compare-rows;
+                                                    how: root.compare-how;
+                                                    counts: root.compare-counts;
+                                                    only-changes <=> root.compare-only;
+                                                    only-changes-toggled => { root.compare-filter(); }
+                                                    playable: root.playback-visible;
+                                                    playing: root.comparing && root.playback-playing;
                                                     position: root.playback-position;
-                                                    time: root.playback-time;
-                                                    playing: root.playback-playing;
-                                                    rate: root.playback-rate;
                                                     error: root.playback-error;
-                                                    parts: root.playback-parts;
-                                                    lines: root.record-lines;
-                                                    line-at(at) => { root.playback-line-at(at) }
-                                                    toggle => { root.playback-toggle(); }
-                                                    seek(at) => {
-                                                        root.playback-away = false;
-                                                        root.playback-seek(at);
-                                                    }
-                                                    skip(by) => {
-                                                        root.playback-away = false;
-                                                        root.playback-skip(by);
-                                                    }
-                                                    step(by) => {
-                                                        root.playback-away = false;
-                                                        root.playback-step(by);
-                                                    }
-                                                    speed(index) => { root.playback-speed-selected(index); }
+                                                    play(at) => { root.playback-from-line(at); }
+                                                    pause => { root.playback-toggle(); }
+                                                    choose(new) => { root.record-choose(root.record-key, new); }
                                                 }
                                             }
                                         }

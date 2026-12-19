@@ -1,5 +1,6 @@
 //! Recordings of conversations: one folder per recording under `%AppData%\Movo\records`, named by its start time.
 
+mod compare;
 mod folder;
 mod markdown;
 mod pass;
@@ -10,9 +11,10 @@ mod track;
 mod view;
 mod wav;
 
-pub use folder::{MAX_VOICES, Meta, Record, State, create, import, list, open, root, today, write_atomic};
+pub use compare::{Change, New, Part, changes, drop_new, is_waiting, names_in, take, waiting};
+pub use folder::{How, MAX_VOICES, Meta, Record, State, create, import, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, clock, title, to_markdown, to_text, who};
-pub use pass::{PassOptions, Recognize, Speakers, lines, run};
+pub use pass::{Ended, PassOptions, Recognize, Speakers, lines, run};
 pub use progress::{Progress, Shown, Step, plan};
 pub use search::{Searchable, fold, hits};
 pub use recorder::{Clock, DRAFT_EVERY, Recorder, Stream};

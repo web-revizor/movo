@@ -591,3 +591,54 @@ msgstr "The audio device disconnected"
 
 msgid "Не вдалося відтворити аудіо."
 msgstr "Could not play the audio."
+
+msgid "Новий текст готовий"
+msgstr "The new text is ready"
+
+msgid "Виправлено: {}"
+msgstr "Changed: {}"
+
+msgid "інший мовець: {}"
+msgstr "other speaker: {}"
+
+msgid "додано: {}"
+msgstr "added: {}"
+
+msgid "прибрано: {}"
+msgstr "removed: {}"
+
+msgid "додано"
+msgstr "added"
+
+msgid "прибрано"
+msgstr "removed"
+
+msgid "раніше: {}"
+msgstr "before: {}"
+
+msgid "Слова й мовці ті самі, інші лише розділові знаки, великі літери чи поділ на репліки"
+msgstr "The words and speakers are the same; only punctuation, capital letters or line breaks differ"
+
+msgid "Прибирання луни"
+msgstr "Echo removal"
+
+msgid "Підсилення тихого голосу"
+msgstr "Quiet voice boost"
+
+msgid "Розпізнавання"
+msgstr "Recognition"
+
+msgid "увімкнено"
+msgstr "on"
+
+msgid "вимкнено"
+msgstr "off"
+
+msgid "Обробляється ще раз; поки що показано попередній текст."
+msgstr "Being processed again; the previous text is shown for now."
+
+msgid "Не вдалося зберегти вибір"
+msgstr "Could not save the choice"
+
+msgid "Реплік без змін у словах: {}"
+msgstr "Lines with the same words: {}"

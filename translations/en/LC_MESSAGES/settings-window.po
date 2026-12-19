@@ -553,3 +553,21 @@ msgstr "Next line"
 
 msgid "Швидкість {}"
 msgstr "Speed {}"
+
+msgid "Порівняйте тексти"
+msgstr "Compare the texts"
+
+msgid "Лише зміни"
+msgstr "Changes only"
+
+msgid "Залишити старий текст"
+msgstr "Keep the old text"
+
+msgid "Взяти новий"
+msgstr "Use the new one"
+
+msgid "Зупинити відтворення"
+msgstr "Stop playback"
+
+msgid "Послухати репліку {}"
+msgstr "Listen to the line at {}"

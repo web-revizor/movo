@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use records::{Record, State, Who};
-use settings_window::{PassCard, RecordView, Row, RowState, Speaker, TextLine};
+use settings_window::{CompareLine, CompareView, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
 use crate::settings::RECORD_FORMATS;
@@ -41,7 +41,7 @@ pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row
                 key: key(r),
                 when: when(r, today),
                 title: name(r),
-                meta: if r.unfinished() { String::new() } else { records::summary(&r.meta) },
+                meta: if r.unfinished() { String::new() } else if records::is_waiting(r) { tr("Новий текст готовий").into() } else { records::summary(&r.meta) },
                 state: match r.meta.state {
                     _ if running.is_some() => RowState::Processing,
                     _ if now.waiting.contains(&r.dir) => RowState::Waiting,
@@ -128,6 +128,89 @@ pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
     out
 }
 
+/// The text of another pass beside the one the record has; none when no new text waits.
+fn compare(r: &Record, old: &[records::Line]) -> Option<CompareView> {
+    let new = records::waiting(r)?;
+    let lines = new.lines();
+    let mut named = r.meta.clone();
+    named.names = records::names_in(&r.meta, old, &lines);
+    let changes = records::changes(old, &lines);
+    let count = |f: &dyn Fn(&records::Change) -> bool| changes.iter().filter(|c| f(c)).count();
+    let counts: Vec<String> = [
+        (tr("Виправлено: {}"), count(&records::Change::edited)),
+        (tr("інший мовець: {}"), count(&|c| c.moved)),
+        (tr("додано: {}"), count(&|c| c.old.is_none())),
+        (tr("прибрано: {}"), count(&|c| c.new.is_none())),
+    ]
+    .into_iter()
+    .filter(|(_, n)| *n > 0)
+    .map(|(t, n)| t.replace("{}", &n.to_string()))
+    .collect();
+    let line = |c: &records::Change| {
+        let who = c.new.map_or_else(|| c.old.map(|w| (w, &r.meta)), |w| Some((w, &named)));
+        let note = match (c.old, c.new) {
+            (None, _) => tr("додано").into(),
+            (_, None) => tr("прибрано").into(),
+            (Some(w), _) if c.moved => trf("раніше: {}", &[&records::speaker_name(&r.meta, w)]),
+            _ => String::new(),
+        };
+        CompareLine {
+            time: records::clock(c.start),
+            start: c.start as f32,
+            end: c.end as f32,
+            who: who.map_or_else(String::new, |(w, m)| records::speaker_name(m, w)),
+            color: who.map_or(0, |(w, _)| color(w)),
+            note,
+            changed: !c.same(),
+            parts: c
+                .parts
+                .iter()
+                .map(|(p, t)| {
+                    let mark = match p {
+                        records::Part::Same => Mark::Same,
+                        records::Part::Removed => Mark::Removed,
+                        records::Part::Added => Mark::Added,
+                    };
+                    (mark, t.clone())
+                })
+                .collect(),
+        }
+    };
+    Some(CompareView {
+        how: how(r, &new.meta, voices(old), voices(&lines)),
+        counts: if counts.is_empty() { tr("Слова й мовці ті самі, інші лише розділові знаки, великі літери чи поділ на репліки").into() } else { counts.join(" · ") },
+        lines: changes.iter().map(line).collect(),
+    })
+}
+
+fn voices(lines: &[records::Line]) -> usize {
+    lines.iter().map(|l| records::speaker_key(l.who)).collect::<std::collections::HashSet<_>>().len()
+}
+
+/// How the pass that wrote the new text differs from the one before; what is not known of the earlier one is left out.
+fn how(r: &Record, new: &records::Meta, voices_before: usize, voices_now: usize) -> String {
+    let old = &r.meta;
+    let mut out = vec![];
+    let mut add = |what: &str, before: Option<String>, now: Option<String>| {
+        if let (Some(a), Some(b)) = (before, now)
+            && a != b
+        {
+            out.push(format!("{what}: {a} → {b}"));
+        }
+    };
+    let model = |m: &records::Meta| m.model.as_ref().map(|id| catalog::find(id).map_or_else(|| id.clone(), |c| c.name.clone()));
+    add(tr("Модель"), model(old), model(new));
+    let langs = |m: &records::Meta| (!m.langs.is_empty()).then(|| crate::settings_form::langs_label(&m.langs));
+    add(tr("Мови"), langs(old), langs(new));
+    add(tr("Голоси"), Some(voices_before.to_string()), Some(voices_now.to_string()));
+    let on = |b: bool| if b { tr("увімкнено") } else { tr("вимкнено") }.to_string();
+    add(tr("Прибирання луни"), old.how.map(|h| on(h.drop_echo)), new.how.map(|h| on(h.drop_echo)));
+    add(tr("Підсилення тихого голосу"), old.how.map(|h| on(h.gain)), new.how.map(|h| on(h.gain)));
+    let beam = |m: &records::Meta| m.how.and_then(|h| h.beam).map(|b| crate::settings_form::speed_label(b as usize));
+    add(tr("Розпізнавання"), beam(old), beam(new));
+    out.join(" · ")
+}
+
 /// The record's page; the lines that `query` finds are marked.
 pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
     let (_, lines, draft) = records::text(r);
@@ -144,6 +227,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
         note: match r.meta.state {
             State::Recording => tr("Триває запис; поки що показано чернетку.").into(),
             // an imported file has no draft
+            State::Processing if !draft => tr("Обробляється ще раз; поки що показано попередній текст.").into(),
             State::Processing if lines.is_empty() => tr("Текст ще готується.").into(),
             State::Processing => tr("Готується остаточний текст; поки що показано чернетку.").into(),
             State::Failed if r.can_retry() => tr("Запис не вдалося обробити; аудіо збережено.").into(),
@@ -168,6 +252,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
         imported: r.meta.file.is_some(),
         voices: r.meta.voices,
         details: details(r, heard.len()),
+        compare: compare(r, &lines),
         speakers: heard
             .into_iter()
             .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
@@ -333,6 +418,53 @@ mod tests {
         assert!(p.note.contains("Parakeet UK") && p.note.contains("вбудована"), "{}", p.note);
         let row = &rows(&[stopped], records::today(), &PassesNow::default())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_new_text_waits_beside_the_record_s_own_and_says_what_changed() {
+        let d = root("compare");
+        let mut r = record(&d, State::Done, Some("Teams"));
+        let line = |start: f64, who: Who, text: &str| records::Line { start, end: Some(start + 4.0), who, text: text.into() };
+        let old = [
+            line(0.0, Who::Speaker(1), "Шлях C:\\Звіти, «план» і \"бюджет\" на завтра."),
+            line(5.0, Who::Me, "Це п'ятниця, <b class=\"x\">чи ні?"),
+            line(10.0, Who::Speaker(2), "Так, у п'ятницю зранку."),
+        ];
+        std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &old)).unwrap();
+        records::rename(&mut r, "speaker:1", "Олена").unwrap();
+        r.update_meta(|m| {
+            m.model = Some("tinyasr".into());
+            m.how = Some(records::How { drop_echo: true, gain: true, beam: Some(6) });
+        })
+        .unwrap();
+        assert_eq!(page(&r, records::today(), "").compare, None);
+        // the voices numbered the other way round
+        let new = [line(0.0, Who::Speaker(2), "Шлях C:\\Звіти, «план» і \"бюджети\" на завтра."), line(5.0, Who::Me, "Це п'ятниця, <b class=\"x\">чи ні?")];
+        let mut meta = r.meta.clone();
+        meta.model = Some("parakeet-uk".into());
+        meta.how = Some(records::How { drop_echo: false, gain: true, beam: None });
+        let waiting = serde_json::json!({ "markdown": records::to_markdown("T", &new), "meta": {
+            "version": 1, "started": meta.started, "state": "done", "model": meta.model,
+            "how": { "drop_echo": false, "gain": true, "beam": null },
+        }});
+        std::fs::write(r.dir.join("new.json"), waiting.to_string()).unwrap();
+        let p = page(&r, records::today(), "");
+        assert_eq!(p.lines.len(), 3, "the record's own text stays the page's");
+        let c = p.compare.unwrap();
+        assert_eq!(c.how, "Модель: tinyasr → Parakeet UK · Голоси: 3 → 2 · Прибирання луни: увімкнено → вимкнено");
+        assert_eq!(c.counts, "Виправлено: 1 · прибрано: 1");
+        assert_eq!(c.lines.iter().map(|l| (l.who.as_str(), l.note.as_str(), l.changed)).collect::<Vec<_>>(), [("Олена", "", true), ("Я", "", false), ("Мовець 2", "прибрано", true)]);
+        assert_eq!(c.lines[0].parts, [
+            (Mark::Same, "Шлях C:\\Звіти, «план» і".to_string()),
+            (Mark::Removed, "\"бюджет\"".into()),
+            (Mark::Added, "\"бюджети\"".into()),
+            (Mark::Same, "на завтра.".into()),
+        ]);
+        assert_eq!(rows(&[r.clone()], records::today(), &PassesNow::default())[0].meta, "Новий текст готовий");
+        records::take(&mut r).unwrap();
+        let p = page(&r, records::today(), "");
+        assert_eq!((p.compare, p.lines.len(), p.lines[0].who.as_str()), (None, 2, "Олена"), "the name goes with the voice");
         let _ = std::fs::remove_dir_all(&d);
     }
 
