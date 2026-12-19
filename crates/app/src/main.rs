@@ -11,6 +11,7 @@ mod changelog;
 mod control;
 mod keep;
 mod live;
+mod mic_watch;
 mod models_ui;
 mod offers;
 mod paste_log;

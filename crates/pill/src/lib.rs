@@ -440,8 +440,18 @@ impl PillHandle {
     /// Shows the call prompt for `app` («{app} почав дзвінок»), or replaces the one on screen and starts its 15 s
     /// again (still one answer). Shows with or without the pill; `Pill::on_offer` gets the answer.
     pub fn offer(&self, app: &str) {
-        let (app, t) = (app.to_string(), now());
-        on_ui(move || offer::show(&app, t));
+        self.ask(offer::Ask::Record(app.to_string()));
+    }
+
+    /// The same card asks whether the conversation being recorded is over, as nobody was heard for `minutes`:
+    /// `Pill::on_offer` gets true for «Зупинити запис».
+    pub fn ask_over(&self, minutes: u64) {
+        self.ask(offer::Ask::Over(minutes));
+    }
+
+    fn ask(&self, ask: offer::Ask) {
+        let t = now();
+        on_ui(move || offer::show(&ask, t));
     }
 
     /// Hides the call prompt without an answer.

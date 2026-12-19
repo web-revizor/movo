@@ -49,17 +49,32 @@ pub const BUTTON_PX: f32 = 13.0;
 /// Share of the way to its place the card moves each tick when the pill pushes it aside.
 const MOVE_EASE: f32 = 0.3;
 
-pub fn title(app: &str) -> String {
-    texts::trf("{} почав дзвінок", &[&app])
+/// What the card asks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// this program started a call: record it?
+    Record(String),
+    /// nobody was heard for this many minutes: stop the recording?
+    Over(u64),
 }
-pub fn question() -> &'static str {
-    texts::tr("Записати розмову?")
+
+/// The card's words; `yes` is the red button.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Words {
+    pub title: String,
+    pub question: String,
+    pub no: &'static str,
+    pub yes: &'static str,
 }
-pub fn not_now() -> &'static str {
-    texts::tr("Не зараз")
-}
-pub fn record() -> &'static str {
-    texts::tr("Записати")
+
+impl Ask {
+    pub fn words(&self) -> Words {
+        use texts::{tr, trf};
+        match self {
+            Ask::Record(app) => Words { title: trf("{} почав дзвінок", &[app]), question: tr("Записати розмову?").into(), no: tr("Не зараз"), yes: tr("Записати") },
+            Ask::Over(minutes) => Words { title: tr("Розмова закінчилася?").into(), question: trf("Уже {} хв нікого не чути", &[minutes]), no: tr("Ще триває"), yes: tr("Зупинити запис") },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -230,6 +245,7 @@ struct OfferUi {
     timer: slint::Timer,
     prompt: Prompt,
     on_answer: Option<Rc<dyn Fn(bool)>>,
+    words: Words,
     buttons: Buttons,
     look: Look,
     work: RECT,
@@ -288,6 +304,7 @@ pub(crate) fn start() -> Result<(), String> {
             timer: slint::Timer::default(),
             prompt: Prompt::default(),
             on_answer: None,
+            words: Words::default(),
             buttons: Buttons::default(),
             look: Look::default(),
             work: RECT::default(),
@@ -323,17 +340,20 @@ pub(crate) fn set_on_answer(f: impl Fn(bool) + 'static) {
     });
 }
 
-/// Shows or replaces the prompt for `app`; UI thread.
-pub(crate) fn show(app: &str, t: f64) {
+/// Shows or replaces the prompt; UI thread.
+pub(crate) fn show(ask: &Ask, t: f64) {
     OFFER.with(|o| {
         if let Some(o) = o.borrow_mut().as_mut() {
-            o.ui.set_title_text(title(app).into());
-            o.ui.set_question(question().into());
-            o.ui.set_not_now(not_now().into());
-            o.ui.set_record(record().into());
+            let words = ask.words();
+            o.ui.set_title_text(words.title.as_str().into());
+            o.ui.set_question(words.question.as_str().into());
+            o.ui.set_not_now(words.no.into());
+            o.ui.set_record(words.yes.into());
+            let other = (o.words.no, o.words.yes) != (words.no, words.yes);
+            o.words = words;
             let away = o.prompt.is_away();
             o.prompt.show(t);
-            if away || !o.shown {
+            if away || other || !o.shown {
                 o.layout();
             }
             o.wake();
@@ -456,7 +476,7 @@ impl OfferUi {
             ui.set_measure_text(s.into());
             if bold { ui.get_measured_bold() } else { ui.get_measured() }
         };
-        self.buttons = buttons(measure(&self.ui, not_now(), false), measure(&self.ui, record(), true));
+        self.buttons = buttons(measure(&self.ui, self.words.no, false), measure(&self.ui, self.words.yes, true));
         let b = self.buttons;
         self.ui.set_not_now_x(b.not_now.x);
         self.ui.set_not_now_w(b.not_now.w);

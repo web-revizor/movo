@@ -83,6 +83,8 @@ pub struct Active {
     _mic: device::Stream,
     _out: audio::Capture,
     started: Instant,
+    /// when either side was last heard
+    heard: std::cell::Cell<Instant>,
     /// the ticker runs while this is true
     ticking: Arc<AtomicBool>,
     /// both sides are recognized live (the pill shows their lines)
@@ -97,6 +99,9 @@ fn begin_both(mic: &Feed, out: &Feed) -> ((u32, std::sync::mpsc::Receiver<audio:
 
 /// The longest recording: its pass holds the whole audio in memory (about 550 MB per hour of recording).
 pub const MAX_LENGTH: Duration = Duration::from_secs(3 * 60 * 60);
+
+/// A level (RMS) above this is someone talking, not a quiet room.
+const HEARD: f32 = 0.008;
 
 fn limit_reached(started: Instant, now: Instant) -> bool {
     now.saturating_duration_since(started) >= MAX_LENGTH
@@ -151,13 +156,21 @@ impl Active {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out, started: Instant::now(), ticking, text: s.records_live_text })
+        Ok(Active { recorder, mic_feed, out_feed, _mic: mic, _out: out, started: Instant::now(), heard: Instant::now().into(), ticking, text: s.records_live_text })
     }
 
     /// What the pill shows now.
     pub fn conversation(&self) -> pill::Conversation {
         let (me, them) = self.recorder.draft();
         pill::Conversation { seconds: self.started.elapsed().as_secs(), me_level: self.mic_feed.level(), them_level: self.out_feed.level(), me, them, text: self.text }
+    }
+
+    /// How long neither side was heard (looked at on each tick).
+    pub fn quiet_for(&self) -> Duration {
+        if self.mic_feed.level().max(self.out_feed.level()) > HEARD {
+            self.heard.set(Instant::now());
+        }
+        self.heard.get().elapsed()
     }
 
     /// A side that stopped recording, and why (each once).
@@ -461,6 +474,11 @@ impl Records {
     /// What the pill shows while a recording runs.
     pub fn conversation(&self) -> Option<pill::Conversation> {
         self.active.as_ref().map(Active::conversation)
+    }
+
+    /// How long neither side of the running recording was heard.
+    pub fn quiet_for(&self) -> Option<Duration> {
+        self.active.as_ref().map(Active::quiet_for)
     }
 
     /// A side of the running recording that stopped recording, and why (each once).

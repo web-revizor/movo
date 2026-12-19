@@ -485,7 +485,16 @@ fn offer_states(p: pill::PillHandle, look: pill::Look, dir: std::path::PathBuf) 
                 pr.check(visible(h), "shown again for the next call");
                 p.offer_end();
             }
-            36 => pr.check(!visible(h), "hidden after offer_end"),
+            36 => {
+                pr.check(!visible(h), "hidden after offer_end");
+                p.ask_over(13);
+            }
+            42 => {
+                let b = offer::laid_buttons();
+                pr.check(visible(h) && b.not_now.x > offer::PAD_X && b.not_now.x + b.not_now.w < b.record.x, &format!("the question about the end: both buttons fit ({b:?})"));
+                shot("offer-over");
+                p.offer_end();
+            }
             T0 => {
                 got(&mut pr, &[true, false], "offer_end answers nothing");
                 p.offer("Zoom");

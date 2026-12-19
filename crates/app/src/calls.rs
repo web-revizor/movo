@@ -1,20 +1,31 @@
-//! Notices programs starting and ending calls, polled every 3 s from two sources:
-//! - the capture sessions of every active microphone (Core Audio): a process capturing now, by its exe path;
+//! Notices programs starting and ending calls from two sources:
+//! - the capture sessions of every active microphone (`mic_watch`): a process capturing now, by its exe path, read
+//!   when Windows signals a change and at least every 3 s;
 //! - the privacy log HKCU\…\CapabilityAccessManager\ConsentStore\microphone (packaged apps by family name, others
 //!   under `NonPackaged` by path with `#` for `\`; in use when `LastUsedTimeStart` is set and `LastUsedTimeStop` is
-//!   0). Newer Windows 11 builds stopped updating it, so the sessions are the main source.
+//!   0). Newer Windows 11 builds stopped updating it, so it counts only for programs the sessions never showed: an
+//!   old row would keep a call going for ever.
 //!
 //! Both give keys of the log's shape, so a program seen by either is one program.
 //!
 //! A program on the microphone is a call only once the same program also plays sound that lasts, as a voice does
 //! (its render sessions' meters, sampled while it waits): recording a voice message takes the microphone but plays
 //! nothing, or only a short message tone.
+//!
+//! A program that leaves the microphone may be back in a moment (another headset): its call is over once it has been
+//! away and silent for OVER_AFTER, or away for OVER_AT_MOST whatever it plays.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const POLL: Duration = Duration::from_secs(3);
+/// The same while the meters are read: a program may open another sound session.
+pub const POLL_LISTENING: Duration = Duration::from_secs(1);
+/// Signals come in bursts (a call opens several sessions): the read waits this long after the first.
+const SETTLE: Duration = Duration::from_millis(60);
+pub const OVER_AFTER: Duration = Duration::from_secs(3);
+pub const OVER_AT_MOST: Duration = Duration::from_secs(10);
 /// How often the playing programs' meters are read while a program on the microphone waits for sound.
 pub const SAMPLE: Duration = Duration::from_millis(250);
 /// A meter's peak (0..1, linear) above this is sound.
@@ -54,6 +65,10 @@ pub enum Change {
     Started(App),
     /// the program with this key released the microphone
     Stopped(String),
+    /// its call is over: it did not take the microphone back
+    Over(String),
+    /// the programs on the microphone that are not in a call (yet)
+    Waiting(Vec<String>),
 }
 
 /// One program's latest stretch of sound.
@@ -71,6 +86,8 @@ struct Sound {
 pub struct Calls {
     using: BTreeSet<String>,
     waiting: BTreeSet<String>,
+    /// programs that were in a call and left the microphone then
+    left: BTreeMap<String, Instant>,
     heard: BTreeMap<String, Sound>,
 }
 
@@ -82,8 +99,8 @@ pub fn two_way(voice: Option<Instant>, now: Instant) -> bool {
 impl Calls {
     /// What changed since the last poll; `me` (Movo's own exe) is never reported. A program on the microphone
     /// starts a call once it also played sound (`heard`), at this poll or a later one; it stays in the call until it
-    /// releases the microphone, however long it is silent. A program already in a call at the first poll counts as
-    /// started.
+    /// releases the microphone, however long it is silent. Back on the microphone before its call is over, it is in
+    /// the same call again at once. A program already in a call at the first poll counts as started.
     pub fn poll(&mut self, entries: &[Entry], me: &Path, now: Instant) -> Vec<Change> {
         let me = me.to_string_lossy().to_lowercase();
         let on: BTreeSet<String> = entries
@@ -92,16 +109,27 @@ impl Calls {
             .map(|e| e.key.clone())
             .collect();
         let mut out: Vec<Change> = self.using.difference(&on).map(|k| Change::Stopped(k.clone())).collect();
+        self.left.extend(self.using.difference(&on).map(|k| (k.clone(), now)));
         self.using.retain(|k| on.contains(k));
         self.heard.retain(|_, s| two_way(Some(s.last), now));
-        self.waiting.clear();
+        let waited = std::mem::take(&mut self.waiting);
         for k in on.difference(&self.using.clone()) {
-            if two_way(self.heard.get(k).and_then(|s| s.voice), now) {
+            if self.left.remove(k).is_some() || two_way(self.heard.get(k).and_then(|s| s.voice), now) {
                 self.using.insert(k.clone());
                 out.push(Change::Started(App { key: k.clone(), name: name(k), exe: exe(k) }));
             } else {
                 self.waiting.insert(k.clone());
             }
+        }
+        let since = |t: Instant| now.saturating_duration_since(t);
+        let silent = |k: &String| self.heard.get(k).is_none_or(|s| since(s.last) >= OVER_AFTER);
+        let over: Vec<String> = self.left.iter().filter(|(k, t)| since(**t) >= OVER_AT_MOST || (since(**t) >= OVER_AFTER && silent(k))).map(|(k, _)| k.clone()).collect();
+        for k in over {
+            self.left.remove(&k);
+            out.push(Change::Over(k));
+        }
+        if self.waiting != waited {
+            out.push(Change::Waiting(self.waiting.iter().cloned().collect()));
         }
         out
     }
@@ -121,9 +149,14 @@ impl Calls {
         }
     }
 
-    /// Some program on the microphone waits for sound: the meters are worth reading.
+    /// Some program waits for sound, or for its call to be over: the meters are worth reading.
     pub fn listening(&self) -> bool {
-        !self.waiting.is_empty()
+        !self.waiting.is_empty() || !self.left.is_empty()
+    }
+
+    /// A poll now would change something: a waiting program's sound has lasted as a voice does.
+    pub fn ready(&self, now: Instant) -> bool {
+        self.waiting.iter().any(|k| two_way(self.heard.get(k).and_then(|s| s.voice), now))
     }
 }
 
@@ -297,57 +330,52 @@ pub fn read_players(procs: &[crate::procs::Proc]) -> Vec<Player> {
     out
 }
 
-/// Programs capturing from any active microphone now, as log rows in use (COM initialized on this thread).
-pub fn read_sessions(procs: &[crate::procs::Proc]) -> Vec<Entry> {
-    use windows::Win32::Media::Audio::{AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture};
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
-    use windows::core::Interface;
-    let mut pids = std::collections::BTreeSet::new();
-    // SAFETY: COM calls on interfaces owned here; every result is checked
-    unsafe {
-        let Ok(en) = CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL) else { return vec![] };
-        let Ok(devs) = en.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE) else { return vec![] };
-        for i in 0..devs.GetCount().unwrap_or(0) {
-            let Ok(m) = devs.Item(i).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else { continue };
-            let Ok(list) = m.GetSessionEnumerator() else { continue };
-            for j in 0..list.GetCount().unwrap_or(0) {
-                let Ok(c) = list.GetSession(j) else { continue };
-                if c.GetState().is_ok_and(|st| st == AudioSessionStateActive)
-                    && let Ok(pid) = c.cast::<IAudioSessionControl2>().and_then(|c2| c2.GetProcessId())
-                    && pid != 0
-                {
-                    pids.insert(pid);
-                }
-            }
-        }
-    }
-    let mut keys: Vec<String> = procs.iter().filter(|(pid, _, _)| pids.contains(pid)).map(|(_, _, exe)| key_of(exe)).collect();
-    keys.sort();
-    keys.dedup();
+/// The processes in `pids` as log rows in use.
+fn rows_of(pids: &BTreeSet<u32>, procs: &[crate::procs::Proc]) -> Vec<Entry> {
+    let keys: BTreeSet<String> = procs.iter().filter(|(pid, _, _)| pids.contains(pid)).map(|(_, _, exe)| key_of(exe)).collect();
     keys.into_iter().map(|key| Entry { key, start: 1, stop: 0 }).collect()
 }
 
-/// Polls both sources every 3 s on its own thread and reports each change; while a program on the microphone
-/// waits for sound, reads the playing programs' meters every SAMPLE in between.
+/// Both sources as one list. `seen`: every key of the programs the sessions have shown so far; the log's rows of
+/// those are left out.
+fn merged(sessions: Vec<Entry>, log: Vec<Entry>, seen: &mut BTreeSet<String>) -> Vec<Entry> {
+    seen.extend(sessions.iter().filter_map(|e| exe(&e.key)).flat_map(|p| keys_of(&p.to_string_lossy())));
+    let mut out = sessions;
+    out.extend(log.into_iter().filter(|e| !seen.contains(&e.key)));
+    out
+}
+
+/// Watches both sources on its own thread and reports each change; while a program waits for sound, reads the playing
+/// programs' meters every SAMPLE in between.
 pub fn start(report: impl Fn(Change) + Send + 'static) {
     let me = std::env::current_exe().unwrap_or_default();
     let _ = std::thread::Builder::new().name("calls".into()).spawn(move || {
         // SAFETY: once for this thread, before its COM calls
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-        let mut calls = Calls::default();
+        let (signal, changed) = std::sync::mpsc::sync_channel(1);
+        let mut watch = crate::mic_watch::Watch::new(signal);
+        let (mut calls, mut seen) = (Calls::default(), BTreeSet::new());
+        // whether a signal came within `wait`
+        let signalled = |wait: Duration| {
+            let came = changed.recv_timeout(wait).is_ok();
+            if came {
+                std::thread::sleep(SETTLE);
+                while changed.try_recv().is_ok() {}
+            }
+            came
+        };
         loop {
             let procs = crate::procs::list();
-            let mut rows = read_sessions(&procs);
-            rows.extend(read_registry());
+            let rows = merged(rows_of(&watch.read(), &procs), read_registry(), &mut seen);
             for c in calls.poll(&rows, &me, Instant::now()) {
                 report(c);
             }
             if !calls.listening() {
-                std::thread::sleep(POLL);
+                signalled(POLL);
                 continue;
             }
             let players = read_players(&procs);
-            let end = Instant::now() + POLL;
+            let end = Instant::now() + POLL_LISTENING;
             while Instant::now() < end {
                 for p in &players {
                     // SAFETY: a meter read from a live interface
@@ -355,7 +383,9 @@ pub fn start(report: impl Fn(Change) + Send + 'static) {
                         calls.heard(&p.keys, Instant::now());
                     }
                 }
-                std::thread::sleep(SAMPLE);
+                if calls.ready(Instant::now()) || signalled(SAMPLE) {
+                    break;
+                }
             }
         }
     });
@@ -372,6 +402,13 @@ mod tests {
 
     fn e(key: &str, start: u64, stop: u64) -> Entry {
         Entry { key: key.into(), start, stop }
+    }
+
+    impl Calls {
+        /// `poll`'s starts and stops only.
+        fn calls_at(&mut self, rows: &[Entry], me: &Path, now: Instant) -> Vec<Change> {
+            self.poll(rows, me, now).into_iter().filter(|c| matches!(c, Change::Started(_) | Change::Stopped(_))).collect()
+        }
     }
 
     fn me() -> PathBuf {
@@ -397,7 +434,7 @@ mod tests {
         let t = Instant::now() + Duration::from_secs(5);
         let keys: Vec<String> = rows.iter().map(|e| e.key.clone()).collect();
         voice(c, &keys, t);
-        c.poll(rows, &me(), t)
+        c.calls_at(rows, &me(), t)
     }
 
     fn secs(t: Instant, s: u64) -> Instant {
@@ -415,10 +452,10 @@ mod tests {
         // a voice message: the microphone for a minute, nothing played
         let (mut c, t) = (Calls::default(), Instant::now());
         for s in (0..60).step_by(3) {
-            assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "at {s} s");
+            assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "at {s} s");
             assert!(c.listening());
         }
-        assert_eq!(c.poll(&[], &me(), secs(t, 63)), vec![], "released: no stop for a call never reported");
+        assert_eq!(c.calls_at(&[], &me(), secs(t, 63)), vec![], "released: no stop for a call never reported");
         assert!(!c.listening());
     }
 
@@ -426,28 +463,92 @@ mod tests {
     fn microphone_and_sound_is_a_call() {
         let (mut c, t) = (Calls::default(), Instant::now());
         voice(&mut c, &[TG.into()], secs(t, 1));
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg()]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg()]);
         assert!(!c.listening(), "in a call: no more meters");
     }
 
     #[test]
     fn sound_starting_later_starts_the_call_then() {
         let (mut c, t) = (Calls::default(), Instant::now());
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![]);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
         voice(&mut c, &[TG.into()], secs(t, 5));
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
     }
 
     #[test]
     fn silence_during_a_call_keeps_it_going() {
         let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
         voice(&mut c, &[TG.into()], t);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
         for s in (3..120).step_by(3) {
-            assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "silent the whole time: no new start, no stop");
+            assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "silent the whole time: no new start, no stop");
         }
-        assert_eq!(c.poll(&[], &me(), secs(t, 123)), vec![Change::Stopped(TG.into())], "the microphone released: the call ends");
+        assert_eq!(c.calls_at(&[], &me(), secs(t, 123)), vec![Change::Stopped(TG.into())], "the microphone released: the call ends");
+    }
+
+    fn in_call(t: Instant) -> Calls {
+        let mut c = Calls::default();
+        voice(&mut c, &[TG.into()], t);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
+        c
+    }
+
+    #[test]
+    fn a_call_is_over_three_silent_seconds_after_the_microphone() {
+        let t = Instant::now() + Duration::from_secs(5);
+        let mut c = in_call(t);
+        assert_eq!(c.poll(&[], &me(), secs(t, 60)), vec![Change::Stopped(TG.into())]);
+        assert!(c.listening(), "its sound is listened to until then");
+        assert_eq!(c.poll(&[], &me(), secs(t, 62)), vec![]);
+        assert_eq!(c.poll(&[], &me(), secs(t, 63)), vec![Change::Over(TG.into())]);
+        assert_eq!(c.poll(&[], &me(), secs(t, 70)), vec![], "once");
+        assert!(!c.listening());
+    }
+
+    #[test]
+    fn the_other_side_still_heard_keeps_it_for_ten_seconds_at_most() {
+        let t = Instant::now() + Duration::from_secs(5);
+        let mut c = in_call(t);
+        c.poll(&[], &me(), secs(t, 60));
+        play(&mut c, &[TG.into()], secs(t, 60), 9500);
+        assert_eq!(c.poll(&[], &me(), secs(t, 69)), vec![]);
+        assert_eq!(c.poll(&[], &me(), secs(t, 70)), vec![Change::Over(TG.into())]);
+    }
+
+    #[test]
+    fn back_on_the_microphone_is_the_same_call() {
+        let t = Instant::now() + Duration::from_secs(5);
+        let mut c = in_call(t);
+        c.poll(&[], &me(), secs(t, 60));
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 62)), vec![tg()], "at once, with nobody talking");
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 80)), vec![], "never over while it is there");
+        c.poll(&[], &me(), secs(t, 90));
+        c.poll(&[], &me(), secs(t, 93));
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 94)), vec![Change::Waiting(vec![TG.into()])], "after that a new one");
+    }
+
+    #[test]
+    fn who_waits_is_told_once_and_a_lasting_sound_asks_for_a_poll() {
+        let (mut c, t) = (Calls::default(), Instant::now());
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![Change::Waiting(vec![TG.into()])]);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 1)), vec![]);
+        play(&mut c, &[TG.into()], t, 2500);
+        assert!(!c.ready(secs(t, 3)));
+        play(&mut c, &[TG.into()], t + Duration::from_millis(2750), 250);
+        assert!(c.ready(secs(t, 3)));
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg(), Change::Waiting(vec![])]);
+        assert!(!c.ready(secs(t, 3)));
+    }
+
+    #[test]
+    fn the_logs_rows_count_only_for_programs_never_seen_capturing() {
+        let mut seen = BTreeSet::new();
+        assert_eq!(merged(vec![], vec![e(TG, 5, 0)], &mut seen), vec![e(TG, 5, 0)]);
+        let chat = key_of(r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2450.6.0_x64__cv1g1gvanyjgm\WhatsApp.exe");
+        let now = vec![e(TG, 1, 0), e(&chat, 1, 0)];
+        assert_eq!(merged(now.clone(), vec![e(TG, 5, 0), e(WHATSAPP, 5, 0), e(EDGE, 5, 0)], &mut seen), [now, vec![e(EDGE, 5, 0)]].concat());
+        assert_eq!(merged(vec![], vec![e(TG, 5, 0), e(WHATSAPP, 5, 0)], &mut seen), vec![], "a row left in use after the call");
     }
 
     #[test]
@@ -455,7 +556,7 @@ mod tests {
         // a long sound, then a voice message recorded well after it
         let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
         voice(&mut c, &[TG.into()], t);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t + HEARD_FOR + Duration::from_secs(1)), vec![]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t + HEARD_FOR + Duration::from_secs(1)), vec![]);
         assert!(two_way(Some(t), t + HEARD_FOR));
         assert!(!two_way(None, t));
     }
@@ -471,7 +572,7 @@ mod tests {
                 play(&mut c, &k, t + Duration::from_millis(tone * 3900), 2500);
                 tone += 1;
             }
-            assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "at {s} s");
+            assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, s)), vec![], "at {s} s");
         }
     }
 
@@ -483,7 +584,7 @@ mod tests {
         for i in 0..5 {
             play(&mut c, &k, t + Duration::from_millis(900 * i), 500);
         }
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
     }
 
     #[test]
@@ -492,18 +593,18 @@ mod tests {
         let (mut c, t) = (Calls::default(), Instant::now());
         let k = [TG.to_string()];
         play(&mut c, &k, t, 1000);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![]);
         play(&mut c, &k, secs(t, 4), 2500);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 7)), vec![], "2.5 s: not yet");
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 7)), vec![], "2.5 s: not yet");
         play(&mut c, &k, secs(t, 7), 2000);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 9)), vec![tg()], "the same stretch went on past 3 s");
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 9)), vec![tg()], "the same stretch went on past 3 s");
     }
 
     #[test]
     fn another_programs_sound_does_not_count() {
         let (mut c, t) = (Calls::default(), Instant::now());
         voice(&mut c, &[EDGE.into()], t);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![], "music in the browser while Telegram records a voice message");
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![], "music in the browser while Telegram records a voice message");
     }
 
     #[test]
@@ -513,7 +614,7 @@ mod tests {
         assert_eq!(keys, vec![key_of(exe), WHATSAPP.to_string()]);
         let (mut c, t) = (Calls::default(), Instant::now());
         voice(&mut c, &keys, t);
-        assert!(matches!(&c.poll(&[e(WHATSAPP, 5, 0)], &me(), t)[..], [Change::Started(a)] if a.name == "WhatsApp"), "the registry's row");
+        assert!(matches!(&c.calls_at(&[e(WHATSAPP, 5, 0)], &me(), t)[..], [Change::Started(a)] if a.name == "WhatsApp"), "the registry's row");
         assert_eq!(keys_of(r"C:\Program Files\Google\Chrome\Application\chrome.exe").len(), 1);
     }
 
@@ -583,7 +684,8 @@ mod tests {
     fn real_sessions() {
         // SAFETY: COM for this test thread
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
-        for e in read_sessions(&crate::procs::list()) {
+        let (signal, _changed) = std::sync::mpsc::sync_channel(1);
+        for e in rows_of(&crate::mic_watch::Watch::new(signal).read(), &crate::procs::list()) {
             println!("capturing: {} ({})", name(&e.key), e.key);
         }
     }
@@ -598,6 +700,8 @@ mod tests {
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
         let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|s| s.parse().ok()).unwrap_or(d);
         let (secs, every) = (env("MOVO_PROBE_SECS", 3), Duration::from_millis(env("MOVO_PROBE_MS", 50)));
+        let (signal, _changed) = std::sync::mpsc::sync_channel(1);
+        let mut watch = crate::mic_watch::Watch::new(signal);
         let t0 = Instant::now();
         let at = |t: Instant| t.duration_since(t0).as_secs_f32();
         // session → (program, start, last, peak)
@@ -609,7 +713,7 @@ mod tests {
         };
         while t0.elapsed() < Duration::from_secs(secs) {
             let procs = crate::procs::list();
-            let now: Vec<String> = read_sessions(&procs).into_iter().map(|e| name(&e.key)).collect();
+            let now: Vec<String> = rows_of(&watch.read(), &procs).into_iter().map(|e| name(&e.key)).collect();
             if now != mic {
                 println!("{:>7.2}s  microphone: {now:?}", at(Instant::now()));
                 mic = now;

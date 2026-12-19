@@ -1065,7 +1065,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             event
         };
         if c.parts.records.phase() != Phase::Recording {
-            offers.recording_ended();
+            show_offers(c, offers.recording_ended());
         }
         if !c.is_idle() || c.parts.records.phase() != Phase::Idle {
             used_at = Instant::now();
@@ -1114,8 +1114,8 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 if let Some(e) = c.parts.records.problem() {
                     c.parts.tray.notice(tr("Запис розмови"), &trf("Частину розмови не вдається записати: {}", &[&e]));
                 }
-                if offers.due(Instant::now()) && c.parts.records.phase() == Phase::Recording {
-                    record_menu(c, None);
+                if let Some(quiet) = c.parts.records.quiet_for() {
+                    show_offers(c, offers.quiet(quiet));
                 }
                 if c.parts.records.too_long(Instant::now()) && c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
@@ -1159,7 +1159,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             }
             Event::Call(ch) => {
                 let may = may_offer(c);
-                show_offers(c, offers.change(ch, may, Instant::now()));
+                show_offers(c, offers.change(ch, may));
             }
             Event::Offer(yes) => {
                 let may = may_offer(c);
@@ -1413,12 +1413,20 @@ fn may_offer(c: &Controller<Live>) -> bool {
     c.parts.s.records_offer && c.parts.pill.is_some() && c.is_idle() && c.parts.records.phase() == Phase::Idle
 }
 
-fn show_offers(c: &Controller<Live>, what: Vec<offers::Do>) {
-    let Some(p) = &c.parts.pill else { return };
+fn show_offers(c: &mut Controller<Live>, what: Vec<offers::Do>) {
     for d in what {
+        if d == offers::Do::Stop {
+            if c.parts.records.phase() == Phase::Recording {
+                record_menu(c, None);
+            }
+            continue;
+        }
+        let Some(p) = &c.parts.pill else { continue };
         match d {
             offers::Do::Show(app) => p.offer(&app.name),
+            offers::Do::AskOver(minutes) => p.ask_over(minutes),
             offers::Do::Hide => p.offer_end(),
+            offers::Do::Stop => {}
         }
     }
 }

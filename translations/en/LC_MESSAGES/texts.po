@@ -370,6 +370,15 @@ msgstr "{} started a call"
 msgid "Записати розмову?"
 msgstr "Record the conversation?"
 
+msgid "Розмова закінчилася?"
+msgstr "Is the conversation over?"
+
+msgid "Уже {} хв нікого не чути"
+msgstr "Nobody heard for {} min"
+
+msgid "Ще триває"
+msgstr "Still going"
+
 msgid "Не зараз"
 msgstr "Not now"
 
