@@ -13,7 +13,8 @@ Needs the portable folder (tools/make_portable.py). Packs it three times with to
   started again with 2.0.1 in the feed and both update switches off, it looks for nothing until Перевірити оновлення
   (id 9, the menu's line) opens the settings window and finds it, not downloading it; the tray's update line (id 4)
   opens «Що нового», its Оновити й перезапустити (id 7, as the window sends it) downloads it and quits, Update.exe
-  applies 2.0.1 and starts it again with its window open, the settings are still there;
+  applies 2.0.1 and starts it again with its window open, the settings are still there; all that while an agent runs
+  its movo-cli.exe;
   with both switches on 2.0.2 is downloaded and installed by itself while nobody uses the copy, which starts again
   without a window;
   Setup.exe run again over the install keeps them too;
@@ -85,6 +86,22 @@ def version_of(root: Path) -> str:
     return m.group(1) if m else ""
 
 
+def agent(root: Path, env: dict) -> subprocess.Popen:
+    """movo-cli as an agent keeps it running, on a records folder of its own."""
+    return subprocess.Popen([str(root / "current" / "movo-cli.exe"), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            text=True, encoding="utf-8", cwd=root.parent,
+                            env={**env, "MOVO_RECORDS_DIR": str(root.parent / "no-records")})
+
+
+def answers(p: subprocess.Popen) -> bool:
+    try:
+        p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}}) + "\n")
+        p.stdin.flush()
+        return "result" in json.loads(p.stdout.readline() or "{}")
+    except OSError:
+        return False
+
+
 def steps(feed: Path, root: Path, env: dict):
     release(feed, "2.0.0")
     run_before = check_app.run_value()
@@ -154,6 +171,8 @@ def steps(feed: Path, root: Path, env: dict):
     check(bool(until(opened, 90)), "the update line opens «Що нового»")
     check(version_of(root) == "2.0.0", "opening it changes nothing yet")
 
+    cli = agent(root, env)
+    check(answers(cli), "an agent runs movo-cli of the installed copy")
     last = [0.0]
 
     def chosen():
@@ -169,6 +188,13 @@ def steps(feed: Path, root: Path, env: dict):
     s = json.loads(settings.read_text(encoding="utf-8"))
     check(s.get("overlay_size") == 130 and s.get("trigger") == "key:135", "settings kept through the update")
     check(model.is_file(), "a downloaded model kept through the update")
+    print(f"     the agent's movo-cli after the update: {'runs on' if cli.poll() is None else f'ended ({cli.returncode})'}")
+    cli.kill()
+    cli.wait()
+    cli = agent(root, env)
+    check(answers(cli), "updated while an agent ran movo-cli: started again, it answers")
+    cli.kill()
+    cli.wait()
     quit_app(exe)
 
     release(feed, "2.0.2")

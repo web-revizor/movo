@@ -56,7 +56,7 @@ def py(*args) -> list:
 FAST = [
     ("lint (pyflakes, tools)", guarded(1024, 120, "uvx", "pyflakes", ROOT / "tools")),
     ("clippy", low("cargo", "clippy", "--release", "--workspace", "--all-targets", "--", "-D", "warnings")),
-    ("unit tests", low("cargo", "test", "--release", "--workspace")),
+    ("unit tests", low("cargo", "test", "--release", "--workspace", "--no-fail-fast")),
     ("recognizer tests (model and a recording)", low("cargo", "test", "--release", "-p", "movo", "--", "--ignored")),
 ]
 FULL = [

@@ -62,8 +62,10 @@ mod tests {
 
     #[test]
     fn this_test_process_is_listed_with_its_path() {
-        let me = std::env::current_exe().unwrap();
+        // a build folder may be a junction: one exe, two paths
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+        let me = real(&std::env::current_exe().unwrap());
         let list = list();
-        assert!(list.iter().any(|(pid, _, p)| *pid == std::process::id() && Path::new(p) == me), "{} processes", list.len());
+        assert!(list.iter().any(|(pid, _, p)| *pid == std::process::id() && real(Path::new(p)) == me), "{} processes", list.len());
     }
 }
