@@ -30,7 +30,7 @@ export global Agents {
     in property <int> total;
     // movo-cli is beside the program: there is something to connect
     in property <bool> can-connect;
-    // the text just copied: 1 the command, 2 the settings (0 none)
+    // the text just copied: 1 the command, 2 the settings, 3 the words for an agent (0 none)
     in-out property <int> copied;
     callback switch(bool);
     callback category(int, int);
@@ -202,13 +202,19 @@ component Opened inherits VerticalLayout {
             spacing: 4px;
             Title { text: @tr("Підключити агента"); }
             CopyRow {
-                title: "Claude Code";
+                title: @tr("Текст для агента");
+                note: @tr("Вставте в чат з агентом, який працює на цьому комп'ютері.");
+                button: @tr("Копіювати текст");
+                what: 3;
+            }
+            CopyRow {
+                title: "Claude Code, MCP";
                 note: @tr("Вставте команду в термінал.");
                 button: @tr("Копіювати команду");
                 what: 1;
             }
             CopyRow {
-                title: @tr("Інший агент");
+                title: @tr("Інший агент, MCP");
                 note: @tr("Вставте у файл налаштувань MCP цього агента.");
                 button: @tr("Копіювати налаштування");
                 what: 2;

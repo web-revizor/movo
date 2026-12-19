@@ -37,6 +37,8 @@ pub enum AgentsAction {
     Person(u32, Allowed),
     /// None: no limit
     Limit(u32, Option<Allowed>),
+    /// the words that tell an agent of movo-cli: answer with `agents_copied`
+    CopyPrompt,
     /// the command that connects Claude Code: answer with `agents_copied`
     CopyCommand,
     /// the settings for another agent: answer with `agents_copied`
@@ -85,7 +87,7 @@ pub fn agents(view: AgentsView) {
     });
 }
 
-/// The asked text is on the clipboard (1: the command, 2: the settings); the button says so for a moment.
+/// The asked text is on the clipboard (1: the command, 2: the settings, 3: the words for an agent); the button says so for a moment.
 pub fn agents_copied(what: i32) {
     with(|o| o.ui.global::<Agents>().set_copied(what));
     slint::Timer::single_shot(std::time::Duration::from_secs(2), move || {
@@ -126,7 +128,13 @@ pub(crate) fn connect(ui: &SettingsWindow) {
     g.on_category(|id, p| ask(AgentsAction::Category(id as u32, allowed(p))));
     g.on_person(|id, p| ask(AgentsAction::Person(id as u32, allowed(p))));
     g.on_limit(|id, p| ask(AgentsAction::Limit(id as u32, limit(p))));
-    g.on_copy(|what| ask(if what == 1 { AgentsAction::CopyCommand } else { AgentsAction::CopySettings }));
+    g.on_copy(|what| {
+        ask(match what {
+            1 => AgentsAction::CopyCommand,
+            2 => AgentsAction::CopySettings,
+            _ => AgentsAction::CopyPrompt,
+        });
+    });
 }
 
 #[cfg(test)]

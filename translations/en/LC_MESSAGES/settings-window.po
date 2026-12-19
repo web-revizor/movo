@@ -701,8 +701,8 @@ msgstr "Paste the command into a terminal."
 msgid "Копіювати команду"
 msgstr "Copy the command"
 
-msgid "Інший агент"
-msgstr "Another agent"
+msgid "Інший агент, MCP"
+msgstr "Another agent, MCP"
 
 msgid "Вставте у файл налаштувань MCP цього агента."
 msgstr "Paste into that agent's MCP settings file."
@@ -793,3 +793,9 @@ msgstr "Correct a word"
 
 msgid "Виберіть слово"
 msgstr "Choose a word"
+
+msgid "Текст для агента"
+msgstr "Text for an agent"
+
+msgid "Вставте в чат з агентом, який працює на цьому комп'ютері."
+msgstr "Paste it into a chat with an agent that runs on this computer."

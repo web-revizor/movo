@@ -1496,6 +1496,7 @@ fn main() {
                     g.invoke_limit(2, 0);
                     g.invoke_copy(1);
                     g.invoke_copy(2);
+                    g.invoke_copy(3);
                 });
                 let want = [
                     AgentsAction::On(true),
@@ -1505,10 +1506,11 @@ fn main() {
                     AgentsAction::Limit(2, None),
                     AgentsAction::CopyCommand,
                     AgentsAction::CopySettings,
+                    AgentsAction::CopyPrompt,
                 ];
                 ok(*asked.borrow() == want.map(|a| format!("agents {a:?}")), "each choice asks for its rule");
                 settings_window::agents(agents_on());
-                settings_window::agents_copied(1);
+                settings_window::agents_copied(3);
             }
             99 => {
                 shot("agents");

@@ -812,10 +812,16 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             }
             refresh_records(c);
         }
-        Event::Agents(action @ (AgentsAction::CopyCommand | AgentsAction::CopySettings)) => {
+        Event::Agents(action @ (AgentsAction::CopyCommand | AgentsAction::CopySettings | AgentsAction::CopyPrompt)) => {
             let Some(text) = agents_ui::to_copy(&action) else { return };
             match input::paste::put(&[input::paste::text_item(&text)], false) {
-                Ok(_) => pill::on_ui(move || settings_window::agents_copied(if action == AgentsAction::CopyCommand { 1 } else { 2 })),
+                Ok(_) => pill::on_ui(move || {
+                    settings_window::agents_copied(match action {
+                        AgentsAction::CopyCommand => 1,
+                        AgentsAction::CopySettings => 2,
+                        _ => 3,
+                    });
+                }),
                 Err(e) => c.parts.tray.notice(tr("Не вдалося скопіювати"), &e),
             }
         }
