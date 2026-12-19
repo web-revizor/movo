@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use records::{Book, Record, State, Who};
-use settings_window::{CompareLine, CompareView, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine};
+use settings_window::{CompareLine, CompareView, LineChange, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
 use crate::settings::RECORD_FORMATS;
@@ -134,8 +134,9 @@ pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
 fn compare(r: &Record, old: &[records::Line]) -> Option<CompareView> {
     let new = records::waiting(r)?;
     let lines = new.lines();
+    let voices_now = records::Voices::of(&r.meta, old, &lines);
     let mut named = r.meta.clone();
-    named.names = records::names_in(&r.meta, old, &lines);
+    named.names = voices_now.names.clone();
     let changes = records::changes(old, &lines);
     let count = |f: &dyn Fn(&records::Change) -> bool| changes.iter().filter(|c| f(c)).count();
     let counts: Vec<String> = [
@@ -149,21 +150,22 @@ fn compare(r: &Record, old: &[records::Line]) -> Option<CompareView> {
     .map(|(t, n)| t.replace("{}", &n.to_string()))
     .collect();
     let line = |c: &records::Change| {
-        let who = c.new.map_or_else(|| c.old.map(|w| (w, &r.meta)), |w| Some((w, &named)));
-        let note = match (c.old, c.new) {
-            (None, _) => tr("додано").into(),
-            (_, None) => tr("прибрано").into(),
-            (Some(w), _) if c.moved => trf("раніше: {}", &[&records::speaker_name(&r.meta, w)]),
-            _ => String::new(),
-        };
+        let was = c.old.map(|w| voices_now.now(w));
+        let said = |w| (records::speaker_name(&named, w), color(w));
+        let (who, color) = c.new.or(was).map_or_else(Default::default, said);
         CompareLine {
             time: records::clock(c.start),
             start: c.start as f32,
             end: c.end as f32,
-            who: who.map_or_else(String::new, |(w, m)| records::speaker_name(m, w)),
-            color: who.map_or(0, |(w, _)| color(w)),
-            note,
-            changed: !c.same(),
+            who,
+            color,
+            before: was.filter(|_| c.moved).map(said),
+            change: match (c.old, c.new) {
+                (None, _) => LineChange::Added,
+                (_, None) => LineChange::Removed,
+                _ if c.same() => LineChange::Same,
+                _ => LineChange::Edited,
+            },
             parts: c
                 .parts
                 .iter()
@@ -513,7 +515,7 @@ mod tests {
         let c = p.compare.unwrap();
         assert_eq!(c.how, "Модель: tinyasr → Parakeet UK · Голоси: 3 → 2 · Прибирання луни: увімкнено → вимкнено");
         assert_eq!(c.counts, "Виправлено: 1 · прибрано: 1");
-        assert_eq!(c.lines.iter().map(|l| (l.who.as_str(), l.note.as_str(), l.changed)).collect::<Vec<_>>(), [("Олена", "", true), ("Я", "", false), ("Мовець 2", "прибрано", true)]);
+        assert_eq!(c.lines.iter().map(|l| (l.who.as_str(), l.change)).collect::<Vec<_>>(), [("Олена", LineChange::Edited), ("Я", LineChange::Same), ("Мовець 3", LineChange::Removed)]);
         assert_eq!(c.lines[0].parts, [
             (Mark::Same, "Шлях C:\\Звіти, «план» і".to_string()),
             (Mark::Removed, "\"бюджет\"".into()),

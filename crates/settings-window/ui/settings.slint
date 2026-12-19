@@ -963,6 +963,13 @@ export component SettingsWindow inherits Window {
     callback compare-filter();
     // the record's key; true: the new text stays
     callback record-choose(string, bool);
+    // the changes picked one by one (the line's place, whether as in the old text; its correction's number)
+    in property <string> compare-picked;
+    in property <bool> compare-mixed;
+    in property <bool> compare-all-old;
+    callback compare-pick-line(int, bool);
+    callback compare-pick-part(int, string);
+    callback record-choose-picked(string);
     in-out property <bool> details-open;
     in property <[RecordLine]> record-lines;
     in property <[RecordSpeaker]> record-speakers;
@@ -1933,6 +1940,7 @@ export component SettingsWindow inherits Window {
                                                     visible: self.opacity > 0.01;
                                                     animate opacity { duration: 200ms; easing: ease-out; }
                                                     RecordCompare {
+                                                        narrow: root.width < 1160px;
                                                         rows: root.compare-rows;
                                                         how: root.compare-how;
                                                         counts: root.compare-counts;
@@ -1944,7 +1952,13 @@ export component SettingsWindow inherits Window {
                                                         error: root.playback-error;
                                                         play(at) => { root.playback-from-line(at); }
                                                         pause => { root.playback-toggle(); }
+                                                        picked: root.compare-picked;
+                                                        mixed: root.compare-mixed;
+                                                        all-old: root.compare-all-old;
+                                                        pick-line(line, old) => { root.compare-pick-line(line, old); }
+                                                        pick-part(line, part) => { root.compare-pick-part(line, part); }
                                                         choose(new) => { root.record-choose(root.record-key, new); }
+                                                        choose-picked => { root.record-choose-picked(root.record-key); }
                                                     }
                                                 }
                                             }

@@ -32,7 +32,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{AgentsAction, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
+use settings_window::{AgentsAction, Choice, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
 
 enum Event {
     Input(Input, f64),
@@ -79,7 +79,7 @@ enum Event {
     /// (record key, voices of the other side; 0: found by the pass)
     RecordRetry(String, u32),
     /// (record key, whether another pass's text stays)
-    RecordChoose(String, bool),
+    RecordChoose(String, Choice),
     /// a file chosen to import
     RecordImport(PathBuf),
     /// (record key, speaker key, name)
@@ -649,8 +649,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_retry: Box::new(move |key, voices| {
                 let _ = retry.send(Event::RecordRetry(key, voices));
             }),
-            record_choose: Box::new(move |key, new| {
-                let _ = choose.send(Event::RecordChoose(key, new));
+            record_choose: Box::new(move |key, choice| {
+                let _ = choose.send(Event::RecordChoose(key, choice));
             }),
             record_import: Box::new(move |file| {
                 let _ = import.send(Event::RecordImport(file));
@@ -892,12 +892,19 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             }
             refresh_records(c);
         }
-        Event::RecordChoose(key, new) => {
+        Event::RecordChoose(key, choice) => {
             if c.parts.player.is_for(&key) {
                 c.parts.pause_playback();
             }
             if let Some(mut r) = records_ui::find(&root, &key) {
-                let done = if new { records::take(&mut r) } else { records::drop_new(&r) };
+                let done = match choice {
+                    Choice::New => records::take(&mut r),
+                    Choice::Old => records::drop_new(&r),
+                    Choice::Some(picks) => {
+                        let picks: Vec<_> = picks.into_iter().map(|p| records::Pick { change: p.line, speaker: p.speaker, corrections: p.corrections }).collect();
+                        records::take_some(&mut r, &picks)
+                    }
+                };
                 if let Err(e) = done {
                     c.parts.tray.notice(tr("Не вдалося зберегти вибір"), &e);
                 }

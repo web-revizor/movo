@@ -55,6 +55,84 @@ pub fn take(rec: &mut Record) -> Result<(), String> {
     drop_new(rec)
 }
 
+/// What of one changed line stays as in the old text.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pick {
+    /// its place in `changes`
+    pub change: usize,
+    pub speaker: bool,
+    /// numbers of its corrections (`Change::corrections`)
+    pub corrections: Vec<usize>,
+}
+
+/// The new text with `picks` of the old one becomes the record's.
+pub fn take_some(rec: &mut Record, picks: &[Pick]) -> Result<(), String> {
+    let Some(new) = waiting(rec) else { return Ok(()) };
+    let (old, lines) = (crate::view::text(rec).1, new.lines());
+    let voices = Voices::of(&rec.meta, &old, &lines);
+    let none = Pick::default();
+    let mixed: Vec<Line> = changes(&old, &lines)
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.line(picks.iter().find(|p| p.change == i).unwrap_or(&none), &voices))
+        .collect();
+    let heard: Vec<String> = crate::markdown::heard(&mixed).into_iter().filter(|w| *w != Who::Me).map(crate::view::speaker_key).collect();
+    let title = crate::view::parse_markdown(&new.markdown).0;
+    write_atomic(&rec.dir.join("record.md"), crate::markdown::record_markdown(&title, &mixed).as_bytes())?;
+    // a voice only the lines left out had is not in the text
+    let there = |k: &String| !k.starts_with("speaker:") || heard.contains(k);
+    rec.update_meta(|m| {
+        m.take_pass(&new.meta);
+        m.speakers = heard.len() as u32;
+        m.names = voices.names.into_iter().filter(|(k, _)| there(k)).collect();
+        m.people = voices.people.into_iter().filter(|(k, _)| there(k)).collect();
+    })?;
+    drop_new(rec)
+}
+
+/// The voices of both texts in one numbering, the new text's; those it does not have come after them.
+pub struct Voices {
+    pub names: BTreeMap<String, String>,
+    pub people: BTreeMap<String, u32>,
+    of_old: Vec<(Who, Who)>,
+}
+
+impl Voices {
+    pub fn of(meta: &Meta, old: &[Line], new: &[Line]) -> Voices {
+        let key = crate::view::speaker_key;
+        let same = Matched::of(old, new).voices;
+        let mut out = Voices { names: names_in(meta, old, new), people: with_voices(&meta.people, old, new), of_old: vec![] };
+        let now = crate::markdown::heard(new);
+        let mut last = now.iter().map(|w| if let Who::Speaker(n) = w { *n } else { 0 }).max().unwrap_or(0);
+        for w in crate::markdown::heard(old) {
+            let found = now.iter().copied().find(|n| *n != Who::Me && same.get(&key(*n)) == Some(&w));
+            let to = match (w, found) {
+                (Who::Me, _) => Who::Me,
+                (_, Some(n)) => n,
+                (Who::Them, None) => Who::Them,
+                (Who::Speaker(_), None) => {
+                    last += 1;
+                    let to = Who::Speaker(last);
+                    if let Some(n) = meta.names.get(&key(w)) {
+                        out.names.insert(key(to), n.clone());
+                    }
+                    if let Some(p) = meta.people.get(&key(w)) {
+                        out.people.insert(key(to), *p);
+                    }
+                    to
+                }
+            };
+            out.of_old.push((w, to));
+        }
+        out
+    }
+
+    /// A voice of the old text in the common numbering.
+    pub fn now(&self, old: Who) -> Who {
+        self.of_old.iter().find(|v| v.0 == old).map_or(old, |v| v.1)
+    }
+}
+
 /// The record keeps its text; the new one is deleted.
 pub fn drop_new(rec: &Record) -> Result<(), String> {
     let p = rec.dir.join(FILE);
@@ -118,10 +196,47 @@ pub struct Change {
     pub new: Option<Who>,
     /// the new text gives it to another voice (not only another number of the same voice)
     pub moved: bool,
+    /// a run of parts that are not `Same` is one correction
     pub parts: Vec<(Part, String)>,
+    /// each `Same` part as the old text writes it (its capitals and punctuation); "" for the others
+    was: Vec<String>,
 }
 
 impl Change {
+    /// The line with what `pick` leaves of the old text; none when nothing of it is left.
+    fn line(&self, pick: &Pick, voices: &Voices) -> Option<Line> {
+        let (mut number, mut inside, mut all_old) = (0, false, true);
+        let numbers: Vec<Option<usize>> = self
+            .parts
+            .iter()
+            .map(|(p, _)| {
+                if *p == Part::Same {
+                    number += usize::from(inside);
+                    inside = false;
+                    return None;
+                }
+                inside = true;
+                all_old &= pick.corrections.contains(&number);
+                Some(number)
+            })
+            .collect();
+        all_old &= numbers.iter().any(Option::is_some) || pick.speaker;
+        let text: Vec<&str> = (self.parts.iter().zip(&self.was).zip(numbers))
+            .filter_map(|(((p, t), was), n)| match (p, n.is_some_and(|n| pick.corrections.contains(&n))) {
+                (Part::Same, _) if all_old => Some(was.as_str()),
+                (Part::Same, _) | (Part::Removed, true) | (Part::Added, false) => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        let who = match (self.old, self.new) {
+            (Some(w), None) => voices.now(w),
+            (Some(w), Some(_)) if self.moved && pick.speaker => voices.now(w),
+            (_, Some(w)) => w,
+            (None, None) => return None,
+        };
+        (!text.is_empty()).then(|| Line { start: self.start, end: Some(self.end), who, text: text.join(" ") })
+    }
+
     pub fn edited(&self) -> bool {
         self.old.is_some() && self.new.is_some() && self.parts.iter().any(|p| p.0 != Part::Same)
     }
@@ -311,9 +426,18 @@ pub fn changes(old: &[Line], new: &[Line]) -> Vec<Change> {
     let mut out: Vec<Change> = vec![];
     for (line, l) in new.iter().enumerate() {
         let mut parts: Vec<(Part, String)> = vec![];
-        let mut add = |part: Part, w: &str| match parts.last_mut() {
-            Some(p) if p.0 == part => p.1 = format!("{} {w}", p.1),
-            _ => parts.push((part, w.to_string())),
+        let mut spelled: Vec<String> = vec![];
+        let mut put = |part: Part, w: &str, was: &str| match (parts.last_mut(), spelled.last_mut()) {
+            (Some(p), Some(s)) if p.0 == part => {
+                p.1 = format!("{} {w}", p.1);
+                if part == Part::Same {
+                    *s = format!("{s} {was}");
+                }
+            }
+            _ => {
+                parts.push((part, w.to_string()));
+                spelled.push(was.to_string());
+            }
         };
         let range = new_words[line].clone();
         let mut heard: Vec<(Who, usize)> = vec![];
@@ -321,10 +445,10 @@ pub fn changes(old: &[Line], new: &[Line]) -> Vec<Change> {
             // said at the same time with no word in common: one line heard differently
             let at = gone.iter().position(|&g| (old[g].who == Who::Me) == (l.who == Who::Me) && together(old, g, new, line));
             if let Some(g) = at.map(|at| gone.remove(at)) {
-                old_words[g].clone().for_each(|i| add(Part::Removed, &m.old[i].raw));
+                old_words[g].clone().for_each(|i| put(Part::Removed, &m.old[i].raw, ""));
                 heard.push((old[g].who, 1));
             }
-            range.for_each(|j| add(Part::Added, &m.new[j].raw));
+            range.for_each(|j| put(Part::Added, &m.new[j].raw, ""));
         } else {
             let mut fresh: Vec<usize> = vec![];
             for j in range {
@@ -332,25 +456,25 @@ pub fn changes(old: &[Line], new: &[Line]) -> Vec<Change> {
                     fresh.push(j);
                     continue;
                 };
-                before.remove(&j).into_iter().flatten().for_each(|i| add(Part::Removed, &m.old[i].raw));
-                fresh.drain(..).for_each(|j| add(Part::Added, &m.new[j].raw));
-                add(Part::Same, &m.new[j].raw);
-                after.remove(&j).into_iter().flatten().for_each(|i| add(Part::Removed, &m.old[i].raw));
+                before.remove(&j).into_iter().flatten().for_each(|i| put(Part::Removed, &m.old[i].raw, ""));
+                fresh.drain(..).for_each(|j| put(Part::Added, &m.new[j].raw, ""));
+                put(Part::Same, &m.new[j].raw, &m.old[i].raw);
+                after.remove(&j).into_iter().flatten().for_each(|i| put(Part::Removed, &m.old[i].raw, ""));
                 let who = old[m.old[i].line].who;
                 match heard.iter_mut().find(|h| h.0 == who) {
                     Some(h) => h.1 += 1,
                     None => heard.push((who, 1)),
                 }
             }
-            fresh.into_iter().for_each(|j| add(Part::Added, &m.new[j].raw));
+            fresh.into_iter().for_each(|j| put(Part::Added, &m.new[j].raw, ""));
         }
         let was = heard.iter().max_by_key(|h| h.1).map(|h| h.0);
         let voice = m.voices.get(&crate::view::speaker_key(l.who)).copied().unwrap_or(l.who);
-        out.push(Change { start: l.start, end: end(new, line), old: was, new: Some(l.who), moved: was.is_some_and(|w| w != voice), parts });
+        out.push(Change { start: l.start, end: end(new, line), old: was, new: Some(l.who), moved: was.is_some_and(|w| w != voice), parts, was: spelled });
     }
     for g in gone {
         let l = &old[g];
-        let line = Change { start: l.start, end: end(old, g), old: Some(l.who), new: None, moved: false, parts: vec![(Part::Removed, l.text.clone())] };
+        let line = Change { start: l.start, end: end(old, g), old: Some(l.who), new: None, moved: false, parts: vec![(Part::Removed, l.text.clone())], was: vec![String::new()] };
         let at = out.iter().position(|c| c.start > l.start).unwrap_or(out.len());
         out.insert(at, line);
     }
@@ -476,5 +600,73 @@ mod tests {
         assert!(changes(&[], &[]).is_empty());
         assert_eq!(changes(&[line(0.0, A, "а")], &[]).len(), 1);
         assert_eq!(changes(&[], &[line(0.0, A, "а")]).len(), 1);
+    }
+
+    /// Every way to pick of a line: nothing, all, and each correction on its own.
+    #[test]
+    fn a_text_of_picked_changes() {
+        let old = [
+            line(0.0, Who::Me, "Добрий день, Усі?"),
+            line(6.0, A, "Збірку закінчили, інсталятор перевірив на двох машин."),
+            line(12.0, Who::Me, "Шлях C:\\Ціна \"старий\""),
+            line(20.0, B, "Тексти на сторінці і знімки екрана візьму на себе."),
+            line(30.0, A, "Дякую усім за роботу сьогодні."),
+        ];
+        // A is the second voice now, the line of B is given to A
+        let new = [
+            line(0.0, Who::Me, "добрий день усі"),
+            line(6.0, B, "Збірку закінчили інсталятор перевірили на двох машинах."),
+            line(20.0, B, "Тексти на сторінці і знімки екрана візьму на себе."),
+            line(30.0, B, "Дякую усім за роботу сьогодні."),
+            line(40.0, Who::Me, "Добре."),
+        ];
+        let meta = Meta { names: [("speaker:1".to_string(), "Олена".to_string()), ("speaker:2".into(), "О’Ніл \"Ко\"".into())].into(), people: [("speaker:2".to_string(), 7)].into(), ..Meta::from_json(r#"{"version":1,"started":"2026-12-06T12:05:00Z","state":"done"}"#).unwrap() };
+        let v = Voices::of(&meta, &old, &new);
+        assert_eq!((v.now(Who::Me), v.now(A), v.now(B)), (Who::Me, B, Who::Speaker(3)));
+        assert_eq!((v.names["speaker:2"].as_str(), v.names["speaker:3"].as_str(), v.people.get("speaker:3")), ("Олена", "О’Ніл \"Ко\"", Some(&7)));
+        let c = changes(&old, &new);
+        assert_eq!(c.iter().map(Change::same).collect::<Vec<_>>(), [true, false, false, false, true, false]);
+        let said = |i: usize, speaker: bool, corrections: &[usize]| c[i].line(&Pick { change: i, speaker, corrections: corrections.into() }, &v).map(|l| (l.who, l.text));
+        let is = |who, text: &str| Some((who, text.to_string()));
+        assert_eq!(said(1, false, &[]), is(B, "Збірку закінчили інсталятор перевірили на двох машинах."));
+        assert_eq!(said(1, false, &[0]), is(B, "Збірку закінчили інсталятор перевірив на двох машинах."));
+        assert_eq!(said(1, false, &[1]), is(B, "Збірку закінчили інсталятор перевірили на двох машин."));
+        assert_eq!(said(1, false, &[0, 1]), is(B, "Збірку закінчили, інсталятор перевірив на двох машин."), "the whole old line, its comma too");
+        assert_eq!((said(2, false, &[]), said(2, false, &[0])), (None, is(Who::Me, "Шлях C:\\Ціна \"старий\"")));
+        assert_eq!(said(3, false, &[]), is(B, "Тексти на сторінці і знімки екрана візьму на себе."));
+        assert_eq!(said(3, true, &[]), is(Who::Speaker(3), "Тексти на сторінці і знімки екрана візьму на себе."));
+        assert_eq!((said(5, false, &[]), said(5, false, &[0])), (is(Who::Me, "Добре."), None));
+
+        let root = std::env::temp_dir().join(format!("movo-take-some-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let begin = || {
+            let mut r = crate::create(&root, std::time::SystemTime::now()).unwrap();
+            std::fs::write(r.dir.join("record.md"), crate::markdown::record_markdown("T", &old)).unwrap();
+            r.update_meta(|m| (m.state, m.names, m.people) = (State::Done, meta.names.clone(), meta.people.clone())).unwrap();
+            let pass = Meta { model: Some("parakeet-uk".into()), ..r.meta.clone() };
+            keep(&r, &New { markdown: crate::markdown::record_markdown("Нова", &new), meta: pass }).unwrap();
+            r
+        };
+        let mut r = begin();
+        take_some(&mut r, &[Pick { change: 1, speaker: false, corrections: vec![0] }, Pick { change: 2, speaker: false, corrections: vec![0] }, Pick { change: 3, speaker: true, corrections: vec![] }, Pick { change: 5, speaker: false, corrections: vec![0] }]).unwrap();
+        let (title, lines, _) = crate::view::text(&r);
+        assert_eq!(title, "Нова");
+        assert_eq!(lines.iter().map(|l| (l.who, l.text.as_str())).collect::<Vec<_>>(), [
+            (Who::Me, "добрий день усі"),
+            (B, "Збірку закінчили інсталятор перевірив на двох машинах."),
+            (Who::Me, "Шлях C:\\Ціна \"старий\""),
+            (Who::Speaker(3), "Тексти на сторінці і знімки екрана візьму на себе."),
+            (B, "Дякую усім за роботу сьогодні."),
+        ]);
+        assert_eq!((lines[2].start, lines[2].end), (12.0, Some(17.0)));
+        assert_eq!((r.meta.speakers, r.meta.model.as_deref(), is_waiting(&r)), (2, Some("parakeet-uk"), false));
+        assert_eq!((r.meta.names.len(), r.meta.people.clone()), (2, [("speaker:3".to_string(), 7)].into()));
+        // nothing picked is the whole new text, and a voice it lacks leaves no name
+        let mut r = begin();
+        take_some(&mut r, &[]).unwrap();
+        let lines = crate::view::text(&r).1;
+        assert_eq!(lines, new);
+        assert_eq!((r.meta.names.keys().cloned().collect::<Vec<_>>(), r.meta.people.len()), (vec!["speaker:2".to_string()], 0));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

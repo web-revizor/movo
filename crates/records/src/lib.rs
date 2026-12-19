@@ -15,7 +15,7 @@ mod view;
 mod wav;
 
 pub use access::{Access, Level};
-pub use compare::{Change, New, Part, changes, drop_new, is_waiting, names_in, same_seen, take, waiting};
+pub use compare::{Change, New, Part, Pick, Voices, changes, drop_new, is_waiting, names_in, same_seen, take, take_some, waiting};
 pub use folder::{How, MAX_VOICES, Meta, Record, State, create, import, list, open, root, today, write_atomic};
 pub use markdown::{Line, Who, clock, heard, title, to_markdown, to_text, who};
 pub use pass::{Ended, PassOptions, Recognize, Speakers, lines, run};

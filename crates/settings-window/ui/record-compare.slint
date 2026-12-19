@@ -5,12 +5,15 @@ import { Voices } from "record-player.slint";
 // a line of two texts compared; `kind`: 0 the same in both, 1 changed, 2 lines left out (`note` says how many)
 export struct CompareRow {
     kind: int,
+    // its place among all the lines; what is picked: 0 the new text, 1 the old one, 2 some of each
+    line: int,
+    picked: int,
     time: string,
     start: float,
     end: float,
     who: string,
     color: int,
-    // what it says, the changes marked in the colours of a dark and of a light window
+    // what it says, the changes marked (each a link with its number) in the colours of a dark and of a light window
     dark: styled-text,
     light: styled-text,
     note: string,
@@ -57,11 +60,37 @@ component ListenBtn inherits Rectangle {
     }
 }
 
+// which text a changed line is taken from
+component PickBtns inherits HorizontalLayout {
+    in property <int> picked;
+    callback pick(bool);
+    alignment: start;
+    Btn {
+        small: true;
+        joined: 1;
+        primary: root.picked == 1;
+        text: @tr("Старе");
+        clicked => { root.pick(true); }
+    }
+    Btn {
+        small: true;
+        joined: 2;
+        primary: root.picked == 0;
+        text: @tr("Нове");
+        clicked => { root.pick(false); }
+    }
+}
+
 component CompareLine inherits Rectangle {
+    // no room beside the text: the buttons go under the speaker
+    in property <bool> narrow;
     in property <CompareRow> line;
     in property <bool> playable;
     in property <bool> playing;
     callback listen();
+    // true: as in the old text
+    callback pick(bool);
+    callback pick-part(string);
     background: root.line.kind == 1 ? Palette.foreground.with-alpha(0.04) : transparent;
     if root.line.kind == 1: Rectangle {
         x: 0px;
@@ -91,13 +120,20 @@ component CompareLine inherits Rectangle {
             color: Palette.foreground.with-alpha(0.7);
             vertical-alignment: top;
         }
-        if root.line.kind != 2: Text {
+        if root.line.kind != 2: VerticalLayout {
             width: 104px;
-            text: root.line.who;
-            font-weight: 600;
-            color: Voices.of(root.line.color);
-            overflow: elide;
-            vertical-alignment: top;
+            alignment: start;
+            spacing: 4px;
+            Text {
+                text: root.line.who;
+                font-weight: 600;
+                color: Voices.of(root.line.color);
+                overflow: elide;
+            }
+            if root.line.kind == 1 && root.narrow: PickBtns {
+                picked: root.line.picked;
+                pick(old) => { root.pick(old); }
+            }
         }
         if root.line.kind != 2: VerticalLayout {
             horizontal-stretch: 1;
@@ -106,12 +142,20 @@ component CompareLine inherits Rectangle {
             StyledText {
                 text: Palette.color-scheme == ColorScheme.dark ? root.line.dark : root.line.light;
                 default-color: Palette.foreground;
+                link-clicked(part) => { root.pick-part(part); }
             }
             if root.line.note != "": Text {
                 text: root.line.note;
                 font-size: 12px;
                 wrap: word-wrap;
                 color: Palette.foreground.with-alpha(0.7);
+            }
+        }
+        if root.line.kind == 1 && !root.narrow: VerticalLayout {
+            alignment: start;
+            PickBtns {
+                picked: root.line.picked;
+                pick(old) => { root.pick(old); }
             }
         }
         if root.line.kind != 2 && root.playable: VerticalLayout {
@@ -127,6 +171,7 @@ component CompareLine inherits Rectangle {
 
 // the text of another pass beside the one the record has: what changed, and which of the two stays
 export component RecordCompare inherits VerticalLayout {
+    in property <bool> narrow;
     in property <[CompareRow]> rows;
     // how the two passes differ, how much changed
     in property <string> how;
@@ -139,8 +184,15 @@ export component RecordCompare inherits VerticalLayout {
     callback only-changes-toggled();
     callback play(float);
     callback pause();
+    // of the changed lines, how many of which text; whether both are picked, or only the old one
+    in property <string> picked;
+    in property <bool> mixed;
+    in property <bool> all-old;
+    callback pick-line(int, bool);
+    callback pick-part(int, string);
     // true: the new text
     callback choose(bool);
+    callback choose-picked();
     // the line listened to, by its start (-1 none): it is played to its end
     property <float> heard: -1;
     property <float> heard-end;
@@ -219,9 +271,12 @@ export component RecordCompare inherits VerticalLayout {
             padding-bottom: 4px;
             for row in root.rows: CompareLine {
                 line: row;
+                narrow: root.narrow;
                 playable: root.playable;
                 playing: root.playing && root.heard == row.start && row.kind != 2;
                 listen => { root.listen(row); }
+                pick(old) => { root.pick-line(row.line, old); }
+                pick-part(part) => { root.pick-part(row.line, part); }
             }
         }
     }
@@ -229,18 +284,49 @@ export component RecordCompare inherits VerticalLayout {
         height: 1px;
         background: Palette.border;
     }
-    HorizontalLayout {
+    // the count above the buttons: the three leave no room beside them in a narrow window
+    VerticalLayout {
+        vertical-stretch: 0;
         padding: 10px;
-        spacing: 8px;
-        alignment: end;
-        Btn {
-            text: @tr("Залишити старий текст");
-            clicked => { root.choose(false); }
+        padding-top: 7px;
+        spacing: 7px;
+        Text {
+            text: root.picked;
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-alignment: right;
+            color: Palette.foreground.with-alpha(0.75);
         }
-        Btn {
-            primary: true;
-            text: @tr("Взяти новий");
-            clicked => { root.choose(true); }
+        HorizontalLayout {
+            height: save.height;
+            alignment: end;
+            Btn {
+                primary: root.all-old;
+                text: @tr("Залишити старий текст");
+                clicked => { root.choose(false); }
+            }
+            Rectangle { width: 8px; }
+            Btn {
+                primary: !root.mixed && !root.all-old;
+                text: @tr("Взяти новий");
+                clicked => { root.choose(true); }
+            }
+            Rectangle {
+                width: root.mixed ? save.min-width + 8px : 0px;
+                opacity: root.mixed ? 1 : 0;
+                visible: self.opacity > 0.01;
+                clip: true;
+                animate width, opacity { duration: 200ms; easing: ease-out; }
+                save := Btn {
+                    x: 8px;
+                    y: 0;
+                    width: self.min-width;
+                    primary: true;
+                    enabled: root.mixed;
+                    text: @tr("Зберегти вибране");
+                    clicked => { root.choose-picked(); }
+                }
+            }
         }
     }
 }

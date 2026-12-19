@@ -684,3 +684,18 @@ msgstr "Processed again: the text did not change. Model: {}."
 
 msgid "Оброблено ще раз: текст не змінився."
 msgstr "Processed again: the text did not change."
+
+msgid "не додавати"
+msgstr "not added"
+
+msgid "прибрану репліку лишено"
+msgstr "removed line kept"
+
+msgid "у новому тексті: {}"
+msgstr "in the new text: {}"
+
+msgid "Нове: {} · старе: {}"
+msgstr "New: {} · old: {}"
+
+msgid "частково: {}"
+msgstr "partly: {}"

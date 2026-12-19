@@ -733,3 +733,9 @@ msgstr "Titled by an agent"
 
 msgid "Повернути"
 msgstr "Undo"
+
+msgid "Старе"
+msgstr "Old"
+
+msgid "Зберегти вибране"
+msgstr "Save selected"

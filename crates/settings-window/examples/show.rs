@@ -173,7 +173,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
-        record_choose: Box::new(move |k, new| choose.borrow_mut().push(format!("choose {k} {new}"))),
+        record_choose: Box::new(move |k, what| choose.borrow_mut().push(format!("choose {k} {what:?}"))),
         record_delete_audio: Box::new(move |k| r9.borrow_mut().push(format!("delete audio {k}"))),
         model_download: Box::new(move |id| m1.borrow_mut().push(format!("download {id}"))),
         model_cancel: Box::new(move |id| m2.borrow_mut().push(format!("cancel {id}"))),
@@ -416,14 +416,19 @@ fn record_view(n: usize) -> settings_window::RecordView {
 /// The open record with another pass's text waiting beside its own.
 fn compare_view() -> settings_window::RecordView {
     use settings_window::Mark::{Added, Removed, Same};
-    let line = |s: usize, who: &str, color, note: &str, parts: &[(settings_window::Mark, &str)]| settings_window::CompareLine {
+    let line = |s: usize, who: &str, color, before: Option<&str>, parts: &[(settings_window::Mark, &str)]| settings_window::CompareLine {
         time: format!("00:{:02}:{:02}", s / 60, s % 60),
         start: s as f32,
         end: (s + 4) as f32,
         who: who.into(),
         color,
-        note: note.into(),
-        changed: !note.is_empty() || parts.iter().any(|p| p.0 != Same),
+        before: before.map(|w| (w.into(), 1)),
+        change: match parts {
+            [(Added, _)] => settings_window::LineChange::Added,
+            [(Removed, _)] => settings_window::LineChange::Removed,
+            _ if before.is_some() || parts.iter().any(|p| p.0 != Same) => settings_window::LineChange::Edited,
+            _ => settings_window::LineChange::Same,
+        },
         parts: parts.iter().map(|(m, t)| (*m, t.to_string())).collect(),
     };
     let mut v = record_view(12);
@@ -433,16 +438,16 @@ fn compare_view() -> settings_window::RecordView {
         how: format!("{}: tinyasr → Parakeet UK", texts::tr("Модель")),
         counts: [texts::trf("Виправлено: {}", &[&3]), texts::trf("інший мовець: {}", &[&1]), texts::trf("додано: {}", &[&1]), texts::trf("прибрано: {}", &[&1])].join(" · "),
         lines: vec![
-            line(4, "Я", 0, "", &[(Same, "Добрий день, усі на зв'язку? Тоді почнімо з релізу.")]),
-            line(11, "Мовець 1", 1, "", &[(Same, "Так, чути добре. Збірку вчора закінчили, інсталятор"), (Removed, "перевірив"), (Added, "перевірили"), (Same, "на двох"), (Removed, "машин."), (Added, "машинах.")]),
-            line(14, "Я", 0, texts::tr("прибрано"), &[(Removed, "Збірку вчора закінчили, інсталятор.")]),
-            line(18, "Я", 0, "", &[(Same, "Чудово. Що лишилося до четверга?")]),
-            line(25, "Мовець 2", 2, &texts::trf("раніше: {}", &[&"Мовець 1"]), &[(Same, "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе.")]),
-            line(33, "Мовець 1", 1, "", &[(Same, "Я допоможу зі знімками, у мене є чистий"), (Removed, "вікно."), (Added, "Windows у C:\\VM_1 *тут*.")]),
-            line(38, "Я", 0, texts::tr("додано"), &[(Added, "Добре, домовились.")]),
-            line(44, "Мовець 2", 2, "", &[(Same, "Ще питання щодо перекладу: англійські тексти хтось перечитає?")]),
-            line(52, "Я", 0, "", &[(Same, "Надішліть мені, перечитаю сьогодні ввечері.")]),
-            line(64, "Мовець 1", 1, "", &[(Same, "Стара версія пропонує"), (Removed, "нового разу"), (Added, "нову одразу"), (Same, "після запуску.")]),
+            line(4, "Я", 0, None, &[(Same, "Добрий день, усі на зв'язку? Тоді почнімо з релізу.")]),
+            line(11, "Мовець 1", 1, None, &[(Same, "Так, чути добре. Збірку вчора закінчили, інсталятор"), (Removed, "перевірив"), (Added, "перевірили"), (Same, "на двох"), (Removed, "машин."), (Added, "машинах.")]),
+            line(14, "Я", 0, None, &[(Removed, "Збірку вчора закінчили, інсталятор.")]),
+            line(18, "Я", 0, None, &[(Same, "Чудово. Що лишилося до четверга?")]),
+            line(25, "Мовець 2", 2, Some("Мовець 1"), &[(Same, "Тексти на сторінці завантаження і знімки екрана. Я візьму це на себе.")]),
+            line(33, "Мовець 1", 1, None, &[(Same, "Я допоможу зі знімками, у мене є чистий"), (Removed, "вікно."), (Added, "Windows у C:\\VM_1 *тут*.")]),
+            line(38, "Я", 0, None, &[(Added, "Добре, домовились.")]),
+            line(44, "Мовець 2", 2, None, &[(Same, "Ще питання щодо перекладу: англійські тексти хтось перечитає?")]),
+            line(52, "Я", 0, None, &[(Same, "Надішліть мені, перечитаю сьогодні ввечері.")]),
+            line(64, "Мовець 1", 1, None, &[(Same, "Стара версія пропонує"), (Removed, "нового разу"), (Added, "нову одразу"), (Same, "після запуску.")]),
         ],
     });
     v
@@ -1291,6 +1296,28 @@ fn main() {
                 let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing, speed: 0, error: String::new() });
                 at(60.0, true);
                 at(11.2, true);
+                let row = |i: usize| w(|ui| ui.get_compare_rows().row_data(i)).flatten().unwrap();
+                // the word «перевірив», on the second row of the first changed line
+                click(825.0, COMPARE_LISTEN_Y + 17.0);
+                ok(row(1).picked == 2, "a click on a correction takes the other text's words");
+                click(825.0, COMPARE_LISTEN_Y + 17.0);
+                ok(row(1).picked == 0, "and a second one the new words again");
+                w(|ui| ui.invoke_compare_pick_part(1, "1".into()));
+                ok(row(1).picked == 2 && w(|ui| ui.get_compare_mixed()) == Some(true), "one correction of a line is taken back");
+                w(|ui| {
+                    ui.invoke_compare_pick_line(4, true);
+                    ui.invoke_compare_pick_line(6, true);
+                });
+                ok(row(4).picked == 1 && row(4).who == "Мовець 1", "the speaker before");
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_record_choose_picked(ui.get_record_key()));
+                ok(
+                    asked.borrow().as_slice()
+                        == [format!("choose {OPENED} Some([LinePick {{ line: 1, speaker: false, corrections: [1] }}, LinePick {{ line: 4, speaker: true, corrections: [] }}, LinePick {{ line: 6, speaker: false, corrections: [0] }}])")],
+                    "the picked changes are what is kept",
+                );
+                settings_window::record_page(Some(compare_view()));
+                ok(row(4).picked == 1, "a refresh of the page keeps them");
                 w(|ui| {
                     ui.set_compare_only(false);
                     ui.invoke_compare_filter();
@@ -1302,15 +1329,18 @@ fn main() {
                 ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
                 ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
                 settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
+                size(1400.0, 800.0);
             }
             89 => {
+                shot("record-compare-wide");
+                size(960.0, 600.0);
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "the line ends and so does the sound");
                 asked.borrow_mut().clear();
                 w(|ui| {
                     ui.invoke_record_choose(ui.get_record_key(), true);
                     ui.invoke_record_choose(ui.get_record_key(), false);
                 });
-                ok(asked.borrow().as_slice() == [format!("choose {OPENED} true"), format!("choose {OPENED} false")], "one of the two texts is chosen");
+                ok(asked.borrow().as_slice() == [format!("choose {OPENED} New"), format!("choose {OPENED} Old")], "one of the two texts is chosen");
                 settings_window::record_page(Some(record_view(12)));
                 ok(w(|ui| !ui.get_comparing()) == Some(true), "the choice made, the text is back");
             }
