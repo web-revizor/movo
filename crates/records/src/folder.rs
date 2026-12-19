@@ -35,6 +35,10 @@ pub struct Meta {
     pub keep_audio: bool,
     /// names the user gave speakers of this record, by `view::speaker_key`
     pub names: std::collections::BTreeMap<String, String>,
+    /// who of the user's people (`people::Book`) speaks, by `view::speaker_key`; their names are in `names` too
+    pub people: std::collections::BTreeMap<String, u32>,
+    /// the categories given to it by hand; none: those of its people
+    pub categories: Option<Vec<u32>>,
     /// an imported record: the audio file it was made from (its audio is decoded from there again when needed)
     pub file: Option<String>,
     /// how many voices the other side has, as the user said (an imported file: everyone in it); 0: found by the pass
@@ -229,6 +233,8 @@ impl Meta {
             capture_loss: [None, None],
             keep_audio: false,
             names: Default::default(),
+            people: Default::default(),
+            categories: None,
             file: None,
             voices: 0,
             fallback: None,
@@ -272,6 +278,12 @@ impl Meta {
         // only when given: meta.json of a record nobody named stays as before
         if let Some(t) = &self.title {
             v["title"] = t.as_str().into();
+        }
+        if !self.people.is_empty() {
+            v["people"] = serde_json::json!(self.people);
+        }
+        if let Some(c) = &self.categories {
+            v["categories"] = c.clone().into();
         }
         if self.discard_audio {
             v["discard_audio"] = true.into();
@@ -318,6 +330,11 @@ impl Meta {
                 .as_object()
                 .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())
                 .unwrap_or_default(),
+            people: v["people"]
+                .as_object()
+                .map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), u32::try_from(v.as_u64()?).ok()?))).collect())
+                .unwrap_or_default(),
+            categories: v["categories"].as_array().map(|a| a.iter().filter_map(|c| u32::try_from(c.as_u64()?).ok()).collect()),
             file: v["file"].as_str().map(str::to_string),
             voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
             fallback: v["fallback"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
@@ -421,6 +438,7 @@ impl Record {
             m.voices = voices.min(MAX_VOICES);
             if !again {
                 m.names.retain(|k, _| !k.starts_with("speaker:"));
+                m.people.retain(|k, _| !k.starts_with("speaker:"));
             }
         })
     }
@@ -494,7 +512,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), people: [("speaker:1".to_string(), 7)].into(), categories: Some(vec![1, 3]), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);

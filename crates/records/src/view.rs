@@ -155,7 +155,8 @@ pub fn delete_audio(rec: &mut Record) -> Result<(), String> {
     })
 }
 
-/// Deletes every record folder directly under `root` (finished or not), then `root` itself if that left it empty.
+/// Deletes every record folder directly under `root` (finished or not) with the people and the agents' access kept
+/// beside them, then `root` itself if that left it empty.
 /// Other files and folders stay; links are not followed. The number of records deleted.
 pub fn delete_all(root: &Path) -> Result<usize, String> {
     if !root.is_dir() {
@@ -166,6 +167,12 @@ pub fn delete_all(root: &Path) -> Result<usize, String> {
     for rec in crate::folder::list(root) {
         std::fs::remove_dir_all(&rec.dir).map_err(|e| format!("{}: {e}", rec.dir.display()))?;
         n += 1;
+    }
+    for name in [crate::people::FILE, crate::access::FILE] {
+        let p = root.join(name);
+        if p.is_file() {
+            std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
     }
     let _ = std::fs::remove_dir(root); // only when nothing else is left in it
     Ok(n)
@@ -189,6 +196,7 @@ pub fn speaker_name(meta: &Meta, w: Who) -> String {
 pub fn rename(rec: &mut Record, key: &str, name: &str) -> Result<(), String> {
     let name = name.trim();
     rec.update_meta(|m| {
+        m.people.remove(key);
         if name.is_empty() {
             m.names.remove(key);
         } else {
@@ -331,6 +339,8 @@ mod tests {
             capture_loss: [None, None],
             keep_audio: false,
             names: Default::default(),
+            people: Default::default(),
+            categories: None,
             file: None,
             voices: 0,
             fallback: None,
@@ -436,6 +446,8 @@ mod tests {
 
         let root = temp_root("delete-all-empty");
         record(&root);
+        crate::people::Book::default().save(&root).unwrap();
+        crate::access::Access::default().save(&root).unwrap();
         assert_eq!(delete_all(&root), Ok(1));
         assert!(!root.exists(), "an emptied records folder goes too");
         assert_eq!(delete_all(&root), Ok(0), "no folder: nothing to do");

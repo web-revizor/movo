@@ -44,10 +44,12 @@ pub(crate) fn keep(rec: &Record, new: &New) -> Result<(), String> {
 /// The new text becomes the record's; a name given to a speaker goes to the same voice in it.
 pub fn take(rec: &mut Record) -> Result<(), String> {
     let Some(new) = waiting(rec) else { return Ok(()) };
-    let names = names_in(&rec.meta, &crate::view::text(rec).1, &new.lines());
+    let (old, lines) = (crate::view::text(rec).1, new.lines());
+    let (names, people) = (names_in(&rec.meta, &old, &lines), with_voices(&rec.meta.people, &old, &lines));
     write_atomic(&rec.dir.join("record.md"), new.markdown.as_bytes())?;
     rec.update_meta(|m| {
         m.names = names;
+        m.people = people;
         m.take_pass(&new.meta);
     })?;
     drop_new(rec)
@@ -64,15 +66,20 @@ pub fn drop_new(rec: &Record) -> Result<(), String> {
 
 /// The speakers' names as the new text has them.
 pub fn names_in(meta: &Meta, old: &[Line], new: &[Line]) -> BTreeMap<String, String> {
+    with_voices(&meta.names, old, new)
+}
+
+/// What is known of the speakers (by `speaker_key`), each kept with the same voice in the new text.
+fn with_voices<T: Clone>(known: &BTreeMap<String, T>, old: &[Line], new: &[Line]) -> BTreeMap<String, T> {
     let key = crate::view::speaker_key;
     let voices = Matched::of(old, new).voices;
-    let mut out: BTreeMap<String, String> = meta.names.iter().filter(|(k, _)| !k.starts_with("speaker:")).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let mut out: BTreeMap<String, T> = known.iter().filter(|(k, _)| !k.starts_with("speaker:")).map(|(k, v)| (k.clone(), v.clone())).collect();
     for (now, before) in voices {
         if now.starts_with("speaker:")
             && matches!(before, Who::Speaker(_))
-            && let Some(name) = meta.names.get(&key(before))
+            && let Some(v) = known.get(&key(before))
         {
-            out.insert(now, name.clone());
+            out.insert(now, v.clone());
         }
     }
     out
