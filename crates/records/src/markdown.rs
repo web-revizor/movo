@@ -19,6 +19,17 @@ pub struct Line {
     pub text: String,
 }
 
+/// Who is heard in `lines`, each once, as they come.
+pub fn heard(lines: &[Line]) -> Vec<Who> {
+    let mut out = vec![];
+    for l in lines {
+        if !out.contains(&l.who) {
+            out.push(l.who);
+        }
+    }
+    out
+}
+
 /// The speaker's name as the text shows it.
 pub fn who(w: Who) -> String {
     match w {

@@ -84,7 +84,7 @@ export global People {
     callback record-add-category(string);
 }
 
-global Cats {
+export global Cats {
     out property <[color]> colors: [#3f8fe0, #d99a1e, #a26be0, #2fa583, #dd6b6b, #8d9d35];
     public pure function of(id: int) -> color {
         return id <= 0 ? Palette.foreground.with-alpha(0.4) : colors[Math.mod(id - 1, colors.length)];
@@ -322,7 +322,7 @@ component CheckRow inherits Rectangle {
     }
 }
 
-component Note inherits Text {
+export component Note inherits Text {
     font-size: 12px;
     wrap: word-wrap;
     color: Palette.foreground.with-alpha(0.7);
@@ -612,7 +612,7 @@ component PersonItem inherits Rectangle {
     }
 }
 
-component Title inherits Text {
+export component Title inherits Text {
     font-weight: 600;
     font-size: 13px;
 }

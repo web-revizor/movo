@@ -1,5 +1,6 @@
 r"""Puts a new build into the daily copy: quits the running daily copy the way Вийти does (WM_COMMAND to its tray
-window), waits for it to end, copies the exe over, starts it again.
+window), waits for it to end, copies movo.exe and movo-cli.exe over, starts it again. A movo-cli.exe an agent runs now
+is put aside as movo-cli.exe.old (removed by the next run): the agent has the new one after it connects again.
 Then watches the exe for 15 s: an update downloaded earlier is applied at the start and replaces the build (exit 1).
 
 python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>] [--stale-ok]
@@ -7,7 +8,7 @@ python tools/update_daily.py [--exe target/release/movo.exe] [--dest <folder>] [
 Refuses an exe older than any file under crates/, translations/, vendor/ or Cargo.toml / Cargo.lock (build first).
 
 The daily copy is the one installed by Setup.exe (%LocalAppData%\movo\current; --dest names another).
-Touches only the daily copy's exe, and adds what it is missing of the paragraph model (models/tinypar.tpar), the
+Touches only the daily copy's programs, and adds what it is missing of the paragraph model (models/tinypar.tpar), the
 speaker models (models/segmentation.onnx, models/embedding.onnx) and their libraries (sherpa-onnx-c-api.dll,
 onnxruntime.dll, replaced when their size differs); settings and other models stay; stops nothing else. Fails if the copy does not quit in
 10 s (then it is left running and the exe is not replaced).
@@ -64,7 +65,7 @@ PARA_GZ = ROOT / "vendor" / "tinyasr" / "models" / "tinypar.tpar.gz"
 
 def sources_missing(exe_dir: Path) -> list[str]:
     """What add_missing would need and is not there (checked before the daily copy is quit)."""
-    need = [exe_dir / n for n in DLLS] + [DIARIZE / s for s in SPEAKER_MODELS.values()] + [PARA_GZ]
+    need = [exe_dir / n for n in (*DLLS, "movo-cli.exe")] + [DIARIZE / s for s in SPEAKER_MODELS.values()] + [PARA_GZ]
     return [str(p) for p in need if not p.is_file()]
 
 
@@ -91,6 +92,22 @@ def add_missing(exe_dir: Path, dest: Path) -> list[Path]:
     return added
 
 
+def put_cli(exe_dir: Path, dest: Path) -> None:
+    """A running exe cannot be written over, but it can be renamed."""
+    new, old = dest / "movo-cli.exe", dest / "movo-cli.exe.old"
+    try:
+        old.unlink(missing_ok=True)
+        if new.exists():
+            new.replace(old)
+    except PermissionError:
+        sys.exit(f"{new} was not replaced: agents run both it and {old.name}; end them and run this again")
+    shutil.copy2(exe_dir / "movo-cli.exe", new)
+    try:
+        old.unlink(missing_ok=True)
+    except PermissionError:
+        print(f"an agent still runs the earlier movo-cli ({old.name})")
+
+
 SOURCES = ("crates", "translations", "vendor", "Cargo.toml", "Cargo.lock")
 
 
@@ -114,10 +131,11 @@ def main():
     app = args.dest / "movo.exe"
     if missing := sources_missing(args.exe.parent):
         sys.exit("missing, nothing replaced: " + ", ".join(missing))
-    if not args.stale_ok and (newer := newer_sources(args.exe)):
+    older = min(args.exe, args.exe.with_name("movo-cli.exe"), key=lambda f: f.stat().st_mtime)
+    if not args.stale_ok and (newer := newer_sources(older)):
         names = ", ".join(str(f.relative_to(ROOT)) for f in newer[:5]) + (" …" if len(newer) > 5 else "")
-        sys.exit(f"{args.exe.name} is older than the sources ({names}); build it first "
-                 "(pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo); nothing replaced")
+        sys.exit(f"{older.name} is older than the sources ({names}); build it first "
+                 "(pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo -p movo-cli); nothing replaced")
     for hwnd, pid in daily_trays(app):
         u.PostMessageW(hwnd, 0x0111, QUIT_ITEM, 0)
         end = time.monotonic() + 10
@@ -130,6 +148,11 @@ def main():
     shutil.copy2(args.exe, app)
     for p in add_missing(args.exe.parent, args.dest):
         print(f"added {p}")
+    cli_error = None
+    try:
+        put_cli(args.exe.parent, args.dest)
+    except SystemExit as e:
+        cli_error = e  # the program is started again all the same
     subprocess.Popen([str(app)], cwd=str(args.dest), creationflags=0x00000008)  # DETACHED_PROCESS
     time.sleep(3)
     running = daily_trays(app)
@@ -141,6 +164,8 @@ def main():
             sys.exit(f"{app} was replaced right after the start (an update downloaded earlier was applied); "
                      "run this again to put the build back")
         time.sleep(1)
+    if cli_error:
+        raise cli_error
     sys.exit(0 if running else 1)
 
 

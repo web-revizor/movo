@@ -2,7 +2,7 @@
 //! apostrophe not counted.
 
 use crate::folder::{Meta, Record};
-use crate::markdown::{Line, Who};
+use crate::markdown::Line;
 
 pub use texts::fold;
 
@@ -21,15 +21,9 @@ impl Searchable {
     }
 
     pub fn from(meta: &Meta, lines: &[Line]) -> Searchable {
-        let mut heard: Vec<Who> = vec![];
-        for l in lines {
-            if !heard.contains(&l.who) {
-                heard.push(l.who);
-            }
-        }
         let names = std::iter::once(crate::view::name(meta))
             .chain(meta.app.clone())
-            .chain(heard.into_iter().map(|w| crate::view::speaker_name(meta, w)))
+            .chain(crate::markdown::heard(lines).into_iter().map(|w| crate::view::speaker_name(meta, w)))
             .map(|n| fold(&n))
             .collect();
         Searchable { names, lines: lines.iter().map(|l| fold(&l.text)).collect() }
@@ -53,6 +47,7 @@ pub fn hits(meta: &Meta, lines: &[Line], query: &str) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::markdown::Who;
 
     fn meta() -> Meta {
         let mut m = Meta::from_json(r#"{"version":1,"started":"2026-12-06T12:05:00Z","state":"done"}"#).unwrap();

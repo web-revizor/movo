@@ -113,6 +113,10 @@ fn passes(by_category: &BTreeSet<u32>, by_person: &BTreeSet<u32>, categories: &[
 }
 
 impl State {
+    pub(crate) fn contacts(&self) -> &Contacts {
+        &self.book
+    }
+
     pub(crate) fn shows(&self, r: &crate::Row) -> bool {
         passes(&self.by_category, &self.by_person, &r.categories, &r.people)
     }
@@ -167,6 +171,7 @@ pub fn people(book: Contacts) {
         }
         show(o);
         show_rows(o);
+        crate::agents::show(o);
     });
 }
 

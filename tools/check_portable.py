@@ -10,6 +10,8 @@ under %TEMP% (another drive than this repo's), then
    and removes the icon,
 3. the speaker models, their DLLs and licences are in the folder, and movo.exe --record-feed on
    samples/dialog/uk-mixed writes record.md with at least two speakers (the models and DLLs from the folder).
+4. movo-cli.exe answers an MCP client from the folder: its tools are listed, the records are closed until the user opens
+   them.
 
 python -X utf8 tools/check_portable.py [--zip dist/movo-<version>.zip] [--report dev-docs/checks-latest.md]
 
@@ -100,6 +102,16 @@ def steps(zip_path: Path, tmp: Path, started: list):
     facts["zip"] = f"{zip_path.stat().st_size / 2**20:.0f} MB"
     facts["folder"] = f"{sum(f.stat().st_size for f in root.rglob('*') if f.is_file()) / 2**20:.0f} MB"
     facts["exe"] = f"{exe.stat().st_size / 2**20:.1f} MB"
+
+    # 4. what agents run (first: the quickest)
+    asks = [{"method": "initialize", "params": {"protocolVersion": "2025-11-25"}}, {"method": "tools/list"},
+            {"method": "tools/call", "params": {"name": "list_records"}}]
+    sent = "".join(json.dumps({"jsonrpc": "2.0", "id": n, **a}) + "\n" for n, a in enumerate(asks))
+    r = subprocess.run([str(root / "movo-cli.exe"), "mcp"], input=sent, capture_output=True, text=True, encoding="utf-8",
+                       timeout=30, cwd=tmp, env={**os.environ, "MOVO_RECORDS_DIR": str(tmp / "no-records")})
+    got = [json.loads(ln).get("result", {}) for ln in r.stdout.splitlines()]
+    check(r.returncode == 0 and len(got) == 3 and len(got[1].get("tools", [])) == 5 and got[2].get("isError") is True,
+          f"movo-cli.exe mcp lists its tools and opens no record by itself (exit {r.returncode})")
 
     # 1. recognition from the folder
     have_sample = EXPECTED.exists() and (ROOT / SAMPLE[0]).exists()

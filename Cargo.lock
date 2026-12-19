@@ -2824,6 +2824,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "movo-cli"
+version = "1.4.0"
+dependencies = [
+ "records",
+ "serde_json",
+ "texts",
+ "winresource",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

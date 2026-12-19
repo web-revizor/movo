@@ -1,9 +1,10 @@
 """Builds the portable folder (and a zip of it) of the dictation: copy it to another Windows PC and run
-movo.exe (icon in the tray; the first start opens the settings window listening for the button).
+movo.exe (icon in the tray; the first start opens the settings window listening for the button). movo-cli.exe beside it
+gives the records the user opened to agents (crates/cli).
 
 python -X utf8 tools/make_portable.py [--out dist]
 
-Takes: movo.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
+Takes: movo.exe and movo-cli.exe built without target-cpu=native (CARGO_TARGET_DIR=target-portable, so it runs on any x86-64
 CPU; cargo runs every time and is a no-op when nothing changed; the home folder, cargo registry and checkout paths
 in it are mapped to neutral names, the C runtime is linked in, and the build stops if the user name is
 still inside or it needs a DLL of the Visual C++ Redistributable), the model the settings name (default
@@ -12,7 +13,7 @@ not there), the speaker models beside them (models/segmentation.onnx: pyannote s
 models/embedding.onnx: 3D-Speaker CAM++ VoxCeleb, Apache-2.0; from models/diarize, which
 tools/fetch_diarize_models.py --emb 3dspeaker-campp-vox fills), sherpa-onnx-c-api.dll and onnxruntime.dll beside the exe
 (the sherpa-onnx crate's build puts them next to it), the licenses of tinyasr, earshot, the models, ONNX Runtime and
-every Rust crate the exe links (their license files from the cargo registry, THIRD-PARTY.txt lists each crate with its
+every Rust crate they link (their license files from the cargo registry, THIRD-PARTY.txt lists each crate with its
 license). No settings file: the first start makes one next to the exe.
 
 Run it through tools/build-low.ps1 so the build stays gentle on a PC in use. Writes
@@ -33,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 APP_CRATE = ROOT / "crates" / "app"
 TARGET = ROOT / "target-portable"
+# built and shipped together
+PROGRAMS = ["movo", "movo-cli"]
 DEFAULT_MODEL = "models/en-ru-uk.tzf"
 PARAGRAPH_MODEL = "tinypar.tpar"
 DIARIZE = ROOT / "models" / "diarize"
@@ -66,7 +69,12 @@ def private_paths() -> list[str]:
     return [str(Path.home()), str(cargo_home), str(ROOT)]
 
 
+def packages() -> list[str]:
+    return [a for n in PROGRAMS for a in ("-p", n)]
+
+
 def build_exe() -> Path:
+    """Builds the programs, gives movo.exe; the rest of `PROGRAMS` are beside it."""
     # the source paths rustc writes into the exe (panic places, file!()) name the cargo registry under the user's
     # home and this checkout: mapped to neutral names; the last matching mapping wins, so the most specific goes last
     home, cargo_home, root = private_paths()
@@ -79,10 +87,12 @@ def build_exe() -> Path:
     # C code in crates (aws-lc under velopack's https client) writes __FILE__ too: MSVC trims these prefixes off it
     trim = " ".join(f"/d1trimfile:{p}\\" for p in (cargo_home, root))
     env["CFLAGS"] = env["CXXFLAGS"] = trim
-    run([cargo(), "build", "--release", "--locked", "-p", "movo"], env=env, cwd=ROOT)
+    run([cargo(), "build", "--release", "--locked", *packages()], env=env, cwd=ROOT)
     exe = TARGET / "release" / "movo.exe"
-    check_no_private_paths(exe)
-    for f in (exe, *(exe.parent / d for d in DLLS)):
+    programs = [exe.with_name(f"{n}.exe") for n in PROGRAMS]
+    for f in programs:
+        check_no_private_paths(f)
+    for f in (*programs, *(exe.parent / d for d in DLLS)):
         check_no_redistributable(f)
     return exe
 
@@ -144,10 +154,10 @@ def paragraph_model(model: Path) -> Path:
 
 
 def shipped_crates() -> list[dict]:
-    """Packages behind the exe: normal dependencies of movo with the features this build enables, for Windows
+    """Packages behind the programs: their normal dependencies with the features this build enables, for Windows
     x64 (cargo tree; proc-macro crates included, build and dev dependencies not), nothing of this workspace.
     cargo metadata alone would list the features of the whole workspace at once."""
-    tree = run([cargo(), "tree", "-p", "movo", "-e", "normal", "--target", "x86_64-pc-windows-msvc",
+    tree = run([cargo(), "tree", *packages(), "-e", "normal", "--target", "x86_64-pc-windows-msvc",
                 "--prefix", "none", "--format", "{p}", "--locked"], cwd=ROOT, capture_output=True, text=True,
                encoding="utf-8").stdout
     used = {tuple(ln.split()[:2]) for ln in tree.splitlines() if ln.strip()}  # ("name", "v1.2.3")
@@ -184,7 +194,7 @@ def copy_licenses(lic: Path):
     if not apache:
         sys.exit("no Apache-2.0 license text among the crates (sherpa-onnx's is expected)")
     shutil.copy(apache, lic / "Apache-2.0.txt")
-    head = ("Rust crates linked into movo.exe and their licenses; the license texts are in crates\\.\n"
+    head = ("Rust crates linked into movo.exe and movo-cli.exe and their licenses; the license texts are in crates\\.\n"
             "In this folder: tinyasr (GPL-3.0), earshot (MIT), ONNX Runtime (onnxruntime.dll, MIT) and the speaker\n"
             "models: models\\segmentation.onnx is pyannote segmentation-3.0 (MIT), models\\embedding.onnx is 3D-Speaker\n"
             "CAM++ VoxCeleb (Apache-2.0: Apache-2.0.txt; its model card: 3D-Speaker-CAMPP-VoxCeleb-model-card.md).\n"
@@ -208,7 +218,8 @@ def main():
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    shutil.copy2(exe, out / exe.name)
+    for n in PROGRAMS:
+        shutil.copy2(exe.with_name(f"{n}.exe"), out / f"{n}.exe")
     (out / "models").mkdir()
     shutil.copy2(model, out / "models" / Path(DEFAULT_MODEL).name)
     shutil.copy2(paragraph_model(model), out / "models" / PARAGRAPH_MODEL)

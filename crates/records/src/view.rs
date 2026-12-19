@@ -233,9 +233,57 @@ pub const MAX_TITLE: usize = 120;
 
 /// Gives the record its own name (blank: back to its program's) and saves it. Line breaks become spaces.
 pub fn retitle(rec: &mut Record, title: &str) -> Result<(), String> {
-    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE).collect();
-    let title = Some(title.trim().to_string()).filter(|t| !t.is_empty());
-    rec.update_meta(|m| m.title = title)
+    let title = one_line(title);
+    rec.update_meta(|m| {
+        m.title = title;
+        m.title_was = None;
+    })
+}
+
+/// `s` in one line, at most `MAX_TITLE` long; none when blank.
+fn one_line(s: &str) -> Option<String> {
+    let s: String = s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_TITLE).collect();
+    Some(s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// A name an agent gives the record. `false`: the user named it and `replace` is not asked for, nothing changed.
+/// What it was before is kept (`title_back`).
+pub fn retitle_by_agent(rec: &mut Record, title: &str, replace: bool) -> Result<bool, String> {
+    let title = Some(one_line(title).ok_or("the title is blank")?);
+    let mut done = false;
+    rec.update_meta(|m| {
+        done = replace || m.title.is_none() || m.title_was.is_some();
+        if done {
+            let before = m.title.take().unwrap_or_default();
+            m.title_was.get_or_insert(before);
+            m.title = title;
+        }
+    })?;
+    Ok(done)
+}
+
+/// The name the record had before an agent's.
+pub fn title_back(rec: &mut Record) -> Result<(), String> {
+    rec.update_meta(|m| {
+        if let Some(t) = m.title_was.take() {
+            m.title = Some(t).filter(|t| !t.is_empty());
+        }
+    })
+}
+
+/// A name an agent gives a speaker: a name only, not one of the user's people. `false`: the speaker has one and
+/// `replace` is not asked for, nothing changed.
+pub fn rename_by_agent(rec: &mut Record, key: &str, name: &str, replace: bool) -> Result<bool, String> {
+    let name = one_line(name).ok_or("the name is blank")?;
+    let mut done = false;
+    rec.update_meta(|m| {
+        done = replace || !m.names.contains_key(key);
+        if done {
+            m.people.remove(key);
+            m.names.insert(key.to_string(), name);
+        }
+    })?;
+    Ok(done)
 }
 
 /// The record's text with its speakers' names, as Markdown or plain text (Копіювати, Зберегти як…).
@@ -257,6 +305,36 @@ pub fn export(rec: &Record, path: &Path, plain: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_s_names_spare_the_user_s_and_the_old_title_comes_back() {
+        let root = std::env::temp_dir().join(format!("movo-agent-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut r = crate::create(&root, std::time::SystemTime::now()).unwrap();
+        let odd = "План «Q1» \"C:\\нова\" <b a='1'>";
+        assert!(retitle_by_agent(&mut r, " \n ", true).is_err());
+        assert_eq!(retitle_by_agent(&mut r, odd, false), Ok(true));
+        assert_eq!(retitle_by_agent(&mut r, "Друга\nспроба", false), Ok(true), "its own name it may change");
+        assert_eq!((r.meta.title.as_deref(), r.meta.title_was.as_deref()), (Some("Друга спроба"), Some("")));
+        title_back(&mut r).unwrap();
+        assert_eq!((r.meta.title.clone(), r.meta.title_was.clone()), (None, None));
+        retitle(&mut r, odd).unwrap();
+        assert_eq!(retitle_by_agent(&mut r, "Інша", false), Ok(false));
+        assert_eq!(r.meta.title.as_deref(), Some(odd));
+        assert_eq!(retitle_by_agent(&mut r, "Інша", true), Ok(true));
+        title_back(&mut r).unwrap();
+        assert_eq!(r.meta.title.as_deref(), Some(odd), "read back from the file byte for byte");
+        retitle_by_agent(&mut r, "Інша", true).unwrap();
+        retitle(&mut r, "Моя").unwrap();
+        title_back(&mut r).unwrap();
+        assert_eq!(r.meta.title.as_deref(), Some("Моя"), "the user's name after the agent's is the user's");
+        assert_eq!(rename_by_agent(&mut r, "speaker:1", odd, false), Ok(true));
+        assert_eq!(rename_by_agent(&mut r, "speaker:1", "Ні", false), Ok(false));
+        r.update_meta(|m| m.people = [("speaker:1".to_string(), 7)].into()).unwrap();
+        assert_eq!(rename_by_agent(&mut r, "speaker:1", "Так", true), Ok(true));
+        assert_eq!((r.meta.names["speaker:1"].as_str(), r.meta.people.len()), ("Так", 0));
+        let _ = std::fs::remove_dir_all(&root);
+    }
     use crate::markdown::{to_markdown, to_text};
     use crate::folder::State;
 
@@ -344,7 +422,7 @@ mod tests {
             file: None,
             voices: 0,
             fallback: None,
-            title: None,
+            title: None, title_was: None,
             processed: None,
             pass_s: None,
             model: None,

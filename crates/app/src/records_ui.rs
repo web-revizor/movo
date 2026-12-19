@@ -225,6 +225,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> Rec
     RecordView {
         key: key(r),
         title: name(r),
+        title_by_agent: r.meta.title_was.is_some(),
         meta: if r.meta.state == State::Recording || r.meta.duration_s <= 0.0 { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
         note: match r.meta.state {
             State::Recording => tr("Триває запис; поки що показано чернетку.").into(),

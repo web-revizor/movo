@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::folder::{Record, write_atomic};
-use crate::markdown::{Line, Who};
+use crate::markdown::Who;
 use crate::people::Book;
 
 pub(crate) const FILE: &str = "access.json";
@@ -70,23 +70,23 @@ impl Access {
         Some(Access { on: v["on"].as_bool()?, categories: map(&v["categories"])?, people: map(&v["people"])?, limits: map(&v["limits"])? })
     }
 
-    /// What agents may do with a record whose text is `lines`.
-    pub fn level(&self, book: &Book, rec: &Record, lines: &[Line]) -> Level {
+    /// What agents may do with a record in whose text `heard` speak.
+    pub fn level(&self, book: &Book, rec: &Record, heard: &[Who]) -> Level {
         if !self.on || rec.unfinished() {
             return Level::Closed;
         }
         let of = |m: &BTreeMap<u32, Level>, id: &u32| m.get(id).copied().unwrap_or_default();
         let categories = book.categories_of(&rec.meta);
         let by_category = categories.iter().map(|c| of(&self.categories, c)).max().unwrap_or_default();
-        let by_person = only_person(book, rec, lines).map(|p| of(&self.people, &p)).unwrap_or_default();
+        let by_person = only_person(book, rec, heard).map(|p| of(&self.people, &p)).unwrap_or_default();
         let limit = categories.iter().filter_map(|c| self.limits.get(c)).min().copied().unwrap_or(Level::Change);
         by_category.max(by_person).min(limit)
     }
 }
 
 /// The one person heard besides the user; none when somebody else is heard, or a voice nobody is named for.
-fn only_person(book: &Book, rec: &Record, lines: &[Line]) -> Option<u32> {
-    let mut others = lines.iter().filter(|l| l.who != Who::Me).map(|l| rec.meta.people.get(&crate::view::speaker_key(l.who)).copied());
+fn only_person(book: &Book, rec: &Record, heard: &[Who]) -> Option<u32> {
+    let mut others = heard.iter().filter(|w| **w != Who::Me).map(|w| rec.meta.people.get(&crate::view::speaker_key(*w)).copied());
     let first = others.next()??;
     (others.all(|p| p == Some(first)) && book.person(first).is_some()).then_some(first)
 }
@@ -97,10 +97,6 @@ mod tests {
     use crate::folder::{Meta, State};
 
     const LEVELS: [Level; 3] = [Level::Closed, Level::Read, Level::Change];
-
-    fn line(who: Who) -> Line {
-        Line { start: 0.0, end: None, who, text: "так".into() }
-    }
 
     /// People 3 (category 1) and 4 (category 2).
     fn book() -> Book {
@@ -122,7 +118,7 @@ mod tests {
     fn every_rule_with_every_other() {
         let b = book();
         let r = record(&[("speaker:1", 3)]);
-        let talk = [line(Who::Me), line(Who::Speaker(1))];
+        let talk = [Who::Me, Who::Speaker(1)];
         for on in [false, true] {
             for category in LEVELS {
                 for person in LEVELS {
@@ -140,7 +136,7 @@ mod tests {
     fn a_person_opens_only_talks_with_nobody_else() {
         let b = book();
         let a = Access { on: true, people: [(3, Level::Change), (9, Level::Change)].into(), ..Default::default() };
-        let at = |people: &[(&str, u32)], lines: &[Who]| a.level(&b, &record(people), &lines.iter().map(|w| line(*w)).collect::<Vec<_>>());
+        let at = |people: &[(&str, u32)], heard: &[Who]| a.level(&b, &record(people), heard);
         let (me, one, two, them) = (Who::Me, Who::Speaker(1), Who::Speaker(2), Who::Them);
         assert_eq!(at(&[("speaker:1", 3)], &[me, one]), Level::Change);
         assert_eq!(at(&[("speaker:1", 3)], &[one]), Level::Change, "the user said nothing");
@@ -157,7 +153,7 @@ mod tests {
     fn of_several_categories_the_widest_opens_and_the_strictest_limits() {
         let b = book();
         let mut r = record(&[("speaker:1", 3), ("speaker:2", 4)]);
-        let talk = [line(Who::Speaker(1)), line(Who::Speaker(2))];
+        let talk = [Who::Speaker(1), Who::Speaker(2)];
         let mut a = Access { on: true, categories: [(1, Level::Change)].into(), ..Default::default() };
         assert_eq!(a.level(&b, &r, &talk), Level::Change);
         a.limits.insert(2, Level::Read);

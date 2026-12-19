@@ -12,10 +12,12 @@ use window_place::Place;
 slint::include_modules!();
 
 mod compare;
+mod agents;
 mod people;
 mod track;
 pub mod whatsnew;
 
+pub use agents::{AgentsAction, AgentsView, Allowed, agents, agents_copied};
 pub use people::{Contact, Contacts, PeopleAction, people};
 
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
@@ -192,6 +194,8 @@ pub struct CompareView {
 pub struct RecordView {
     pub key: String,
     pub title: String,
+    /// the title is an agent's
+    pub title_by_agent: bool,
     /// «Сьогодні, 11:00 · 32 хв»
     pub meta: String,
     /// a line above the text (the draft is shown, recognition failed); empty: none
@@ -334,6 +338,10 @@ pub struct Hooks {
     pub record_retitle: Box<dyn Fn(String, String)>,
     /// people and categories changed, or given to a record: answer later, outside the call
     pub people: Box<dyn Fn(PeopleAction)>,
+    /// what agents may open changed: answer later, outside the call
+    pub agents: Box<dyn Fn(AgentsAction)>,
+    /// the record's name before an agent's: answer later, outside the call, with `records` and `record_page`
+    pub record_title_back: Box<dyn Fn(String)>,
     /// what is typed in the search over the list, once typing pauses ("": no search): answer with `records_found`,
     /// and with `record_page` marking what it finds in the open record
     pub record_search: Box<dyn Fn(String)>,
@@ -406,6 +414,7 @@ struct Open {
     rows: Vec<Row>,
     found: Option<std::collections::HashSet<String>>,
     people: people::State,
+    agents: AgentsView,
 }
 
 thread_local! {
@@ -626,6 +635,10 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         with(|o| (o.hooks.record_search)(q.trim().to_string()));
     });
     people::connect(&ui);
+    agents::connect(&ui);
+    ui.on_record_title_back(|key| {
+        with(|o| (o.hooks.record_title_back)(key.into()));
+    });
     ui.on_playback_toggle(|| ask_playback(PlaybackAction::Toggle));
     ui.on_playback_seek(|s| ask_playback(PlaybackAction::Seek(s)));
     ui.on_playback_skip(|s| ask_playback(PlaybackAction::Skip(s)));
@@ -664,7 +677,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     }
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     when_made(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, speakers, lines, rows: vec![], found: None, people: Default::default() }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, speakers, lines, rows: vec![], found: None, people: Default::default(), agents: Default::default() }));
     people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
@@ -796,6 +809,7 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
         o.rows = rows.to_vec();
         show_rows(o);
         people::show_records_of(o);
+        agents::show(o);
         o.ui.set_record_phase(match phase {
             RecordPhase::Idle => 0,
             RecordPhase::Recording => 1,
@@ -931,6 +945,7 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_playback_error("".into());
             }
             o.ui.set_record_title(v.title.as_str().into());
+            o.ui.set_record_title_by_agent(v.title_by_agent);
             o.ui.set_record_meta(v.meta.as_str().into());
             o.ui.set_record_note(v.note.as_str().into());
             o.ui.set_record_busy(v.busy);

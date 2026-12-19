@@ -89,6 +89,7 @@ Open the tray menu, **Settings**.
 |---|---|
 | Recordings | recorded conversations and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
 | People | the people from your recordings, their categories and the conversations with them |
+| Agents | which recordings AI agents may read or name: by category, or your conversations with one person; off until you turn it on. Connects Claude Code and other agents that support MCP |
 | Button | the dictation button; whether Esc cancels a recording |
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
 | Microphone | the device; open only while recording |

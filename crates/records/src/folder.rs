@@ -47,6 +47,8 @@ pub struct Meta {
     pub fallback: Option<String>,
     /// the name the user gave the record; none: its program's (`view::name`)
     pub title: Option<String>,
+    /// the name is an agent's: what it was before ("": none of its own), to give it back
+    pub title_was: Option<String>,
     /// its last pass: when it ended (UTC, as `started`), how long it took, the model (a catalog id) and the languages
     /// (ISO 639-1) that wrote the text; none in a record whose pass was before these were kept
     pub processed: Option<String>,
@@ -239,6 +241,7 @@ impl Meta {
             voices: 0,
             fallback: None,
             title: None,
+            title_was: None,
             processed: None,
             pass_s: None,
             model: None,
@@ -278,6 +281,9 @@ impl Meta {
         // only when given: meta.json of a record nobody named stays as before
         if let Some(t) = &self.title {
             v["title"] = t.as_str().into();
+        }
+        if let Some(t) = &self.title_was {
+            v["title_was"] = t.as_str().into();
         }
         if !self.people.is_empty() {
             v["people"] = serde_json::json!(self.people);
@@ -339,6 +345,7 @@ impl Meta {
             voices: v["voices"].as_u64().unwrap_or(0).min(u64::from(MAX_VOICES)) as u32,
             fallback: v["fallback"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
             title: v["title"].as_str().filter(|s| !s.trim().is_empty()).map(str::to_string),
+            title_was: v["title_was"].as_str().map(str::to_string),
             processed: v["processed"].as_str().filter(|s| local(s).is_some()).map(str::to_string),
             pass_s: v["pass_s"].as_f64().filter(|s| s.is_finite() && *s >= 0.0),
             model: v["model"].as_str().filter(|s| !s.is_empty()).map(str::to_string),
@@ -363,6 +370,7 @@ impl Record {
     /// Writes the meta held here as it is: only for a record nobody else writes yet (made or opened just now).
     pub fn save_meta(&self) -> Result<(), String> {
         let _one = META.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _both = crate::shared::Lock::take()?;
         write_atomic(&self.dir.join("meta.json"), self.meta.to_json().as_bytes())
     }
 
@@ -370,6 +378,7 @@ impl Record {
     /// copy becomes the result. Each step changes only its own fields, so the others' changes stay.
     pub fn update_meta(&mut self, change: impl FnOnce(&mut Meta)) -> Result<(), String> {
         let _one = META.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _both = crate::shared::Lock::take()?;
         let path = self.dir.join("meta.json");
         let mut meta = std::fs::read_to_string(&path).ok().and_then(|t| Meta::from_json(&t)).unwrap_or_else(|| self.meta.clone());
         change(&mut meta);
@@ -512,7 +521,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), people: [("speaker:1".to_string(), 7)].into(), categories: Some(vec![1, 3]), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), people: [("speaker:1".to_string(), 7)].into(), categories: Some(vec![1, 3]), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), title_was: None, processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);

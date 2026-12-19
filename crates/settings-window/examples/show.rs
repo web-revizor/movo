@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use settings_window::{Contact, Contacts, Form, Hooks, People, PeopleAction};
+use settings_window::{Agents, AgentsAction, AgentsView, Allowed, Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -142,6 +142,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (playback, choose, people) = (asked.clone(), asked.clone(), asked.clone());
+    let (agents, back) = (asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -164,6 +165,8 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
+        agents: Box::new(move |a| agents.borrow_mut().push(format!("agents {a:?}"))),
+        record_title_back: Box::new(move |k| back.borrow_mut().push(format!("title back {k}"))),
         people: Box::new(move |a| people.borrow_mut().push(format!("people {a:?}"))),
         record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
@@ -194,6 +197,8 @@ fn quiet_hooks() -> Hooks {
         record_rename: Box::new(|_, _, _| {}),
         record_retitle: Box::new(|_, _| {}),
         people: Box::new(|_| {}),
+        agents: Box::new(|_| {}),
+        record_title_back: Box::new(|_| {}),
         record_search: Box::new(|_| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
@@ -268,8 +273,20 @@ fn show_models(percent: Option<f32>) {
 
 const OPENED: &str = "2026-12-05_16-30-00";
 
+/// Agents with something open, by each kind of rule.
+fn agents_on() -> AgentsView {
+    AgentsView {
+        on: true,
+        categories: vec![(1, Allowed::Name), (2, Allowed::Read)],
+        people: vec![(5, Allowed::Read)],
+        limits: vec![(3, Allowed::Nothing), (2, Allowed::Read)],
+        open: vec![(OPENED.into(), Allowed::Name), ("2026-12-05_10-00-00".into(), Allowed::Read)],
+        can_connect: true,
+    }
+}
+
 /// The sections checked at both sizes, and the widest each grows (Записи take the whole window).
-const SECTIONS: [(i32, f32); 9] = [(0, 4000.0), (8, 1180.0), (1, 840.0), (2, 840.0), (3, 840.0), (4, 840.0), (5, 840.0), (7, 1180.0), (6, 840.0)];
+const SECTIONS: [(i32, f32); 10] = [(0, 4000.0), (8, 1180.0), (9, 1180.0), (1, 840.0), (2, 840.0), (3, 840.0), (4, 840.0), (5, 840.0), (7, 1180.0), (6, 840.0)];
 
 /// The window's size in logical pixels, as the user would drag it.
 /// Where the first changed line of `compare_view` is in a window 960 × 600.
@@ -387,6 +404,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
         compare: None,
         categories: vec![1],
         own_categories: false,
+        title_by_agent: false,
     }
 }
 
@@ -1082,7 +1100,7 @@ fn main() {
                 size(960.0, 600.0);
             }
             // every section in the smallest window, then at 1920 × 1080: nothing cut, the text no wider than reads well
-            54..=72 => {
+            54..=74 => {
                 let n = (i - 54) as usize;
                 if n > 0 {
                     let (page, cap) = SECTIONS[(n - 1) % SECTIONS.len()];
@@ -1106,19 +1124,20 @@ fn main() {
                 if n < 2 * SECTIONS.len() {
                     if n == SECTIONS.len() {
                         size(1920.0, 1080.0);
+                        settings_window::agents(agents_on());
                     }
                     w(|ui| ui.set_page(SECTIONS[n % SECTIONS.len()].0));
                 }
             }
             // the new parts at full size: the search, the details, the pass card, the name being changed
-            73 => {
+            75 => {
                 w(|ui| ui.set_page(0));
                 show_queue(42);
                 settings_window::records_found(Some(vec![OPENED.into()]));
                 settings_window::record_page(Some(found_view(16, "зв'яз")));
                 w(|ui| ui.set_details_open(true));
             }
-            74 => {
+            76 => {
                 shot("size-wide-records-search");
                 ok(w(|ui| ui.get_details_open() && ui.get_record_hits().row_count() == 4) == Some(true), "the search and the details at 1920 × 1080");
                 w(|ui| {
@@ -1126,7 +1145,7 @@ fn main() {
                     ui.set_record_editing("title".into());
                 });
             }
-            75 => {
+            77 => {
                 shot("size-wide-record-title");
                 keys(&[&key(Key::Escape)]);
                 settings_window::pass_card(None);
@@ -1134,13 +1153,13 @@ fn main() {
                 // full screen, as the title bar's button does
                 w(|ui| ui.window().set_maximized(true));
             }
-            76 => {
+            78 => {
                 shot("size-maximized");
                 ok(w(|ui| ui.window().is_maximized()) == Some(true), "the window goes full screen");
                 ok(w(|ui| ui.get_side() && ui.get_page_width() > 1200.0) == Some(true), "full screen: the records take the window, what is known of one beside its text");
                 w(|ui| ui.window().set_maximized(false));
             }
-            77 => {
+            79 => {
                 ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
                 size(960.0, 600.0);
                 use settings_window::{RecordPhase, Row, RowState};
@@ -1154,7 +1173,7 @@ fn main() {
                 }], RecordPhase::Idle);
                 settings_window::record_page(Some(sample));
             }
-            78 => {
+            80 => {
                 ok(w(|ui| ui.get_playback_parts().row_count()) == Some(16), "each line has its part of the timeline");
                 shot("record-playback");
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "the saved record has a player");
@@ -1200,7 +1219,7 @@ fn main() {
                     playing: true, speed: 2, error: String::new(),
                 });
             }
-            79 => {
+            81 => {
                 // the pointer is still over the timeline after the drag
                 shot("record-playing");
                 ok(w(|ui| ui.get_playback_playing() && ui.get_playback_position() == 46.5) == Some(true), "the player follows its sample position");
@@ -1216,24 +1235,24 @@ fn main() {
                     ui.window().dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(750.0, 300.0), delta_x: 0.0, delta_y: 400.0 });
                 });
             }
-            80 => {
+            82 => {
                 ok(w(|ui| ui.get_playback_back_shown()) == Some(true), "a text scrolled away offers the way back");
                 settings_window::record_playback(settings_window::PlaybackView {
                     key: OPENED.into(), position: 103.0, time: "00:01:43".into(),
                     playing: true, speed: 1, error: String::new(),
                 });
             }
-            81 => {
+            83 => {
                 shot("record-playing-away");
                 ok(w(|ui| ui.get_record_scroll() > -5.0) == Some(true), "the text stays where the user scrolled it");
                 // the button «До поточної репліки», in the middle above the player
                 click(697.0, 470.0);
             }
-            82 => {
+            84 => {
                 // over a line's part of the timeline: who and what
                 w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(765.0, 520.0) }));
             }
-            83 => {
+            85 => {
                 ok(w(|ui| !ui.get_playback_away() && ui.get_record_scroll() < -200.0) == Some(true), "the button brings the line heard back");
                 shot("record-playing-back");
                 asked.borrow_mut().clear();
@@ -1253,11 +1272,11 @@ fn main() {
                 imported.playback_duration = 0.0;
                 settings_window::record_page(Some(imported));
             }
-            84 => {
+            86 => {
                 ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
                 settings_window::record_page(Some(compare_view()));
             }
-            85 => {
+            87 => {
                 shot("record-compare");
                 ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
                 asked.borrow_mut().clear();
@@ -1273,13 +1292,13 @@ fn main() {
                 });
                 asked.borrow_mut().clear();
             }
-            86 => {
+            88 => {
                 shot("record-compare-all");
                 ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
                 ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
                 settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
             }
-            87 => {
+            89 => {
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "the line ends and so does the sound");
                 asked.borrow_mut().clear();
                 w(|ui| {
@@ -1290,7 +1309,7 @@ fn main() {
                 settings_window::record_page(Some(record_view(12)));
                 ok(w(|ui| !ui.get_comparing()) == Some(true), "the choice made, the text is back");
             }
-            88 => {
+            90 => {
                 shot("record-compare-after");
                 settings_window::records_found(None);
                 show_records();
@@ -1298,7 +1317,7 @@ fn main() {
                 w(|ui| ui.invoke_open_drop("categories".into()));
             }
             // several categories and several people at once, the list under the fields stays open
-            89 => {
+            91 => {
                 shot("records-filter");
                 let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
                 let _ = people(&|p| p.invoke_filter_category(1));
@@ -1310,7 +1329,7 @@ fn main() {
                 let _ = people(&|p| p.invoke_filter_category(0));
                 w(|ui| ui.invoke_open_drop("people".into()));
             }
-            90 => {
+            92 => {
                 let query = texts::tr("Дім").to_lowercase();
                 keys(&query.chars().map(|c| c.to_string()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
                 ok(w(|ui| ui.global::<People>().get_filter_people().iter().map(|p| p.id).collect::<Vec<_>>()) == Some(vec![5, 7]), "people are found by their category");
@@ -1320,7 +1339,7 @@ fn main() {
                 });
                 ok(listed() == ["2026-12-05_10-00-00", "2026-12-04_09-00-00"], "the records with any of two people, of the categories chosen");
             }
-            91 => {
+            93 => {
                 shot("records-filter-people");
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| ui.get_drop().is_empty() && ui.get_record_open()) == Some(true), "Esc closes the list, the record stays");
@@ -1332,7 +1351,7 @@ fn main() {
                 asked.borrow_mut().clear();
                 w(|ui| ui.invoke_open_drop("record".into()));
             }
-            92 => {
+            94 => {
                 shot("record-categories");
                 w(|ui| ui.global::<People>().invoke_record_put(2));
                 keys(&["К", "\"", "\\", &key(Key::Return)]);
@@ -1343,7 +1362,7 @@ fn main() {
                 keys(&[&key(Key::Escape)]);
                 w(|ui| ui.set_page(8));
             }
-            93 => {
+            95 => {
                 shot("people");
                 let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
                 let _ = people(&|p| p.invoke_look(texts::tr("Робота").into()));
@@ -1358,7 +1377,7 @@ fn main() {
                 let _ = people(&|p| p.invoke_rename(7, "Сергій \"C:\\»".into()));
                 ok(changes(&asked) == [people_ask(PeopleAction::Put(7, 3, false)), people_ask(PeopleAction::Rename(7, "Сергій \"C:\\»".into()))], "only a name that changed is asked for");
             }
-            94 => {
+            96 => {
                 shot("people-person");
                 asked.borrow_mut().clear();
                 w(|ui| ui.global::<People>().set_confirm_person(7));
@@ -1370,16 +1389,64 @@ fn main() {
                 settings_window::people(more);
                 ok(w(|ui| ui.global::<People>().get_open() == 8 && ui.global::<People>().get_editing() == "person") == Some(true), "they open with the name ready to type");
             }
-            95 => {
+            97 => {
                 shot("people-new");
                 keys(&["І", "р", "а", &key(Key::Return)]);
                 ok(changes(&asked).last() == Some(&people_ask(PeopleAction::Rename(8, "Іра".into()))), "the typed name is theirs");
                 settings_window::people(contacts());
                 ok(w(|ui| ui.global::<People>().get_open()) == Some(0), "a person gone is open no more");
+                asked.borrow_mut().clear();
+                settings_window::agents(AgentsView { can_connect: true, ..Default::default() });
+                w(|ui| ui.set_page(9));
+            }
+            98 => {
+                shot("agents-off");
+                ok(w(|ui| !ui.global::<Agents>().get_on() && ui.global::<Agents>().get_records().row_count() == 0) == Some(true), "agents have no access at first");
+                w(|ui| {
+                    let g = ui.global::<Agents>();
+                    g.invoke_switch(true);
+                    g.invoke_category(1, 2);
+                    g.invoke_person(5, 1);
+                    g.invoke_limit(2, 2);
+                    g.invoke_limit(2, 0);
+                    g.invoke_copy(1);
+                    g.invoke_copy(2);
+                });
+                let want = [
+                    AgentsAction::On(true),
+                    AgentsAction::Category(1, Allowed::Name),
+                    AgentsAction::Person(5, Allowed::Read),
+                    AgentsAction::Limit(2, Some(Allowed::Nothing)),
+                    AgentsAction::Limit(2, None),
+                    AgentsAction::CopyCommand,
+                    AgentsAction::CopySettings,
+                ];
+                ok(*asked.borrow() == want.map(|a| format!("agents {a:?}")), "each choice asks for its rule");
+                settings_window::agents(agents_on());
+                settings_window::agents_copied(1);
+            }
+            99 => {
+                shot("agents");
+                let g = w(|ui| {
+                    let g = ui.global::<Agents>();
+                    (g.get_on(), g.get_records().row_count(), g.get_total(), g.get_limits().iter().map(|l| l.level).collect::<Vec<_>>())
+                });
+                ok(g == Some((true, 2, 5, vec![0, 1, 2])), "what is open and the limits show");
+                let mut v = record_view(12);
+                (v.title, v.title_by_agent) = ("Реліз 1.4: інсталятор".into(), true);
+                settings_window::record_page(Some(v));
+                w(|ui| ui.set_page(0));
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_record_title_back(OPENED.into()));
+                ok(*asked.borrow() == [format!("title back {OPENED}")], "the title before the agent's can be asked for");
+                size(960.0, 600.0);
+            }
+            100 => {
+                shot("record-title-by-agent");
                 settings_window::close();
             }
-            96..=102 => whatsnew.step(i - 96, &ok),
-            103 => {
+            101..=107 => whatsnew.step(i - 101, &ok),
+            108 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1713,6 +1780,7 @@ mod tour {
             compare: None,
             categories: vec![],
             own_categories: false,
+            title_by_agent: false,
             details: vec![],
         }
     }

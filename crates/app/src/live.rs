@@ -19,6 +19,7 @@ use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
 use crate::records_ui;
+use crate::agents_ui;
 use crate::people_ui;
 use crate::models_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
@@ -31,7 +32,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
+use settings_window::{AgentsAction, Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
 
 enum Event {
     Input(Input, f64),
@@ -87,6 +88,12 @@ enum Event {
     RecordRetitle(String, String),
     /// people and categories changed or given to a record
     People(PeopleAction),
+    /// what agents may open changed
+    Agents(AgentsAction),
+    /// a record's name before an agent's
+    RecordTitleBack(String),
+    /// another program (movo-cli) changed a record
+    RecordsChanged,
     /// typed in the search over the records ("": no search)
     RecordSearch(String),
     /// (search id, keys of the records it found)
@@ -210,6 +217,8 @@ struct Live {
     recording: bool,
     records: Records,
     player: Player,
+    /// who speaks in each record, for the agents' rules
+    heard: std::cell::RefCell<agents_ui::Heard>,
     search: Search,
     /// what the records list is searched for now ("": nothing)
     query: String,
@@ -490,6 +499,8 @@ fn control(
             let _ = t.send(Event::RecordFound(id, keys));
         }
     });
+    let changed_tx = tx.clone();
+    records::on_changed(move || changed_tx.send(Event::RecordsChanged).is_ok());
     let phase = records.view();
     // the version a downloaded update brings, offered in the menu
     let offer: Arc<Mutex<Option<String>>> = Arc::default();
@@ -531,7 +542,7 @@ fn control(
     let rules = Rules::of(&s);
     let first = s.trigger.is_empty();
     let mut c = Controller::new(
-        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, player: Player::default(), search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
+        Live { s, feed, mic, opened, device_name, rec, listener, tray, pill, cancel: Arc::new(AtomicBool::new(false)), recording: false, records, player: Player::default(), heard: Default::default(), search, query: String::new(), paste_log: dir.join(crate::paste_log::FILE), window_place: dir.join(WINDOW_PLACE) },
         rules,
     );
     if let Err(e) = c.parts.mic.sync(false) {
@@ -588,7 +599,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
-    let (retitle, search, people) = (tx.clone(), tx.clone(), tx.clone());
+    let (retitle, search, people, agents) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
+    let title_back = ask(Event::RecordTitleBack, &tx);
     let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
@@ -647,6 +659,10 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             people: Box::new(move |action| {
                 let _ = people.send(Event::People(action));
             }),
+            agents: Box::new(move |action| {
+                let _ = agents.send(Event::Agents(action));
+            }),
+            record_title_back: title_back,
             record_search: Box::new(move |query| {
                 let _ = search.send(Event::RecordSearch(query));
             }),
@@ -701,6 +717,7 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     let now = passes_now(c);
     let book = book(c.parts.records.root());
     let rows = records_ui::rows(&list, records::today(), &now, &book);
+    let agents = agents_ui::view(c.parts.records.root(), &list, &book, &mut c.parts.heard.borrow_mut());
     let card = records_ui::card(&list, &now);
     let shown = card.clone();
     let phase = match c.parts.records.phase() {
@@ -716,6 +733,7 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
         }
         settings_window::people(people_ui::contacts(&book));
         settings_window::records(&rows, phase);
+        settings_window::agents(agents);
         settings_window::pass_card(shown);
         if let Some(key) = settings_window::shown_record() {
             // a deleted record's page goes back to the list
@@ -771,6 +789,30 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Err(e) = people_ui::change(&root, action) {
                 c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
             }
+            refresh_records(c);
+        }
+        Event::Agents(action @ (AgentsAction::CopyCommand | AgentsAction::CopySettings)) => {
+            let Some(text) = agents_ui::to_copy(&action) else { return };
+            match input::paste::put(&[input::paste::text_item(&text)], false) {
+                Ok(_) => pill::on_ui(move || settings_window::agents_copied(if action == AgentsAction::CopyCommand { 1 } else { 2 })),
+                Err(e) => c.parts.tray.notice(tr("Не вдалося скопіювати"), &e),
+            }
+        }
+        Event::Agents(action) => {
+            if let Err(e) = agents_ui::change(&root, &action) {
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordTitleBack(key) => {
+            if let Some(mut r) = records_ui::find(&root, &key)
+                && let Err(e) = records::title_back(&mut r)
+            {
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordsChanged => {
             refresh_records(c);
         }
         Event::RecordRetitle(key, name) => {
@@ -1084,7 +1126,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::RecordTitleBack(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

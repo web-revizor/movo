@@ -5,9 +5,10 @@ import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, MenuEntry, Toggle, Choice, Range } from "controls.slint";
 import { Card, Line, TitleEdit } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
+import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
-export { RecordLine, TrackPart, CompareRow, People }
+export { RecordLine, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -863,6 +864,9 @@ export component SettingsWindow inherits Window {
     in-out property <bool> records-settings;
     in property <string> record-title;
     in property <string> record-meta;
+    // its name is an agent's: the one before it can be taken back
+    in property <bool> record-title-by-agent;
+    callback record-title-back(string);
     in property <string> record-note;
     in property <float> playback-duration;
     in property <string> playback-length;
@@ -1218,10 +1222,10 @@ export component SettingsWindow inherits Window {
     out property <bool> fits: body.min-width <= root.width;
     // the widest the pages grow: the records take the whole window, a list beside a text (Люди, Моделі) more than a page
     // of settings
-    property <length> page-cap: root.page == 0 && !root.records-settings ? 4000px : root.page == 7 || root.page == 8 ? 1180px : 840px;
+    property <length> page-cap: root.page == 0 && !root.records-settings ? 4000px : root.page == 7 || root.page == 8 ? 1180px : root.page == 9 && root.width >= 1440px ? 1180px : 840px;
     animate page-cap { duration: 160ms; easing: ease-out; }
     out property <length> page-width: column.width;
-    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8) || root.changed || root.saved || root.update-offered;
+    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8 || root.page == 9) || root.changed || root.saved || root.update-offered;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => { keys.focus(); }
@@ -1275,6 +1279,12 @@ export component SettingsWindow inherits Window {
                     icon: "M 9 5 m -3.5 3 a 3.5 3.5 0 1 0 7 0 a 3.5 3.5 0 1 0 -7 0 M 2.5 20 a 6.5 6.5 0 0 1 13 0 M 16 4.8 a 3.5 3.5 0 0 1 0 6.4 M 18 14 a 6.5 6.5 0 0 1 3.5 6";
                     selected: root.page == 8;
                     clicked => { root.page = 8; }
+                }
+                NavItem {
+                    text: @tr("Агенти");
+                    icon: "M 4 5 h 16 a 1 1 0 0 1 1 1 v 12 a 1 1 0 0 1 -1 1 h -16 a 1 1 0 0 1 -1 -1 v -12 a 1 1 0 0 1 1 -1 z M 7 9.5 l 3 2.5 l -3 2.5 M 12.5 15 h 4.5";
+                    selected: root.page == 9;
+                    clicked => { root.page = 9; }
                 }
                 Rectangle {
                     height: 9px;
@@ -1560,6 +1570,32 @@ export component SettingsWindow inherits Window {
                                                             color: Palette.foreground.with-alpha(0.85);
                                                             opacity: root.record-done ? 1 : 0;
                                                             animate opacity { duration: 250ms; }
+                                                        }
+                                                    }
+                                                    Rectangle {
+                                                        property <bool> shown: root.record-title-by-agent && root.record-editing != "title";
+                                                        height: self.shown ? by-agent.preferred-height + 4px : 0;
+                                                        opacity: self.shown ? 1 : 0;
+                                                        visible: self.opacity > 0.01;
+                                                        clip: true;
+                                                        animate height, opacity { duration: 200ms; easing: ease-out; }
+                                                        by-agent := HorizontalLayout {
+                                                            x: 0;
+                                                            y: 4px;
+                                                            width: self.preferred-width;
+                                                            height: self.preferred-height;
+                                                            spacing: 8px;
+                                                            Text {
+                                                                text: @tr("Назву дав агент");
+                                                                font-size: 12px;
+                                                                vertical-alignment: center;
+                                                                color: Palette.foreground.with-alpha(0.65);
+                                                            }
+                                                            Btn {
+                                                                small: true;
+                                                                text: @tr("Повернути");
+                                                                clicked => { root.record-title-back(root.record-key); }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -1967,6 +2003,21 @@ export component SettingsWindow inherits Window {
                             fill: true;
                             PeoplePage {
                                 vertical-stretch: 1;
+                                open-record(key) => {
+                                    root.page = 0;
+                                    root.records-settings = false;
+                                    root.record-show(key);
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 9;
+                            fill: true;
+                            AgentsPage {
+                                vertical-stretch: 1;
+                                wide: root.width >= 1440px;
                                 open-record(key) => {
                                     root.page = 0;
                                     root.records-settings = false;

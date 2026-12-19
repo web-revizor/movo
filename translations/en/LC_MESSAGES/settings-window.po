@@ -640,3 +640,96 @@ msgstr "Categories"
 
 msgid "Спробуйте інші слова або змініть фільтри."
 msgstr "Try other words or change the filters."
+
+msgid "Агенти"
+msgstr "Agents"
+
+msgid "Немає"
+msgstr "None"
+
+msgid "Читати"
+msgstr "Read"
+
+msgid "Читати й називати"
+msgstr "Read and name"
+
+msgid "Доступ для агентів"
+msgstr "Access for agents"
+
+msgid "Агенти бачать текст лише тих записів, які ви відкриєте нижче. Аудіо недоступне, видалити нічого не можна."
+msgstr "Agents see the text of only those recordings you open below. They cannot get the audio or delete anything."
+
+msgid "Відкрити категорії"
+msgstr "Open categories"
+
+msgid "«Називати» — давати назви записам та імена мовцям."
+msgstr "“Name” means giving titles to recordings and names to speakers."
+
+msgid "Категорій немає. Додайте їх у розділі «Люди»."
+msgstr "There are no categories. Add them in the People section."
+
+msgid "Відкрити розмови з однією людиною"
+msgstr "Open conversations with one person"
+
+msgid "Лише ті, де, крім вас, говорить тільки ця людина."
+msgstr "Only those where nobody but you and this person speaks."
+
+msgid "Людей ще немає. Натисніть на мовця в записі й скажіть, хто це."
+msgstr "There are no people yet. Click a speaker in a recording and say who it is."
+
+msgid "Обмежити категорії"
+msgstr "Limit categories"
+
+msgid "Сильніше за дозволи вище."
+msgstr "Stronger than the permissions above."
+
+msgid "Без обмежень"
+msgstr "No limit"
+
+msgid "Лише читати"
+msgstr "Read only"
+
+msgid "Закрито"
+msgstr "Closed"
+
+msgid "Підключити агента"
+msgstr "Connect an agent"
+
+msgid "Вставте команду в термінал."
+msgstr "Paste the command into a terminal."
+
+msgid "Копіювати команду"
+msgstr "Copy the command"
+
+msgid "Інший агент"
+msgstr "Another agent"
+
+msgid "Вставте у файл налаштувань MCP цього агента."
+msgstr "Paste into that agent's MCP settings file."
+
+msgid "Копіювати налаштування"
+msgstr "Copy the settings"
+
+msgid "Зверніть увагу"
+msgstr "Please note"
+
+msgid "Якщо агент працює в хмарі, прочитаний текст потрапить на його сервер."
+msgstr "If the agent works in the cloud, the text it reads goes to its server."
+
+msgid "Агент, якому ви дозволили відкривати файли на цьому комп'ютері, може прочитати записи й без цих дозволів."
+msgstr "An agent you allowed to open files on this PC can read the recordings even without these permissions."
+
+msgid "Зараз відкрито записів: {} з {}"
+msgstr "Recordings open now: {} of {}"
+
+msgid "Відкрийте категорію або розмови з людиною."
+msgstr "Open a category or the conversations with a person."
+
+msgid "Доступ вимкнено."
+msgstr "Access is off."
+
+msgid "Назву дав агент"
+msgstr "Titled by an agent"
+
+msgid "Повернути"
+msgstr "Undo"

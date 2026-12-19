@@ -1,0 +1,308 @@
+// The section «Агенти»: which records agents may open. The values and the answers go through the global `Agents`, filled
+// by crates/settings-window/src/agents.rs.
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Btn, Toggle } from "controls.slint";
+import { Card } from "parts.slint";
+import { Cats, Note, Title } from "people.slint";
+
+// a category or a person with what is allowed (0, 1, 2: the place in the row's choices)
+export struct AgentRule {
+    id: int,
+    name: string,
+    level: int,
+}
+
+export struct AgentRecord {
+    key: string,
+    title: string,
+    when: string,
+    level: int,
+}
+
+export global Agents {
+    in-out property <bool> on;
+    in property <[AgentRule]> categories;
+    in property <[AgentRule]> people;
+    in property <[AgentRule]> limits;
+    // what the rules open now, of how many records
+    in property <[AgentRecord]> records;
+    in property <int> total;
+    // movo-cli is beside the program: there is something to connect
+    in property <bool> can-connect;
+    // the text just copied: 1 the command, 2 the settings (0 none)
+    in-out property <int> copied;
+    callback switch(bool);
+    callback category(int, int);
+    callback person(int, int);
+    callback limit(int, int);
+    callback copy(int);
+}
+
+// a name on the left, three choices on the right
+component RuleRow inherits HorizontalLayout {
+    in property <AgentRule> rule;
+    in property <bool> marked;
+    in property <[string]> choices;
+    in property <bool> enabled;
+    callback chosen(int);
+    spacing: 8px;
+    height: 34px;
+    if root.marked: VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Cats.of(root.rule.id);
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.rule.name;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            for c[i] in root.choices: Btn {
+                small: true;
+                joined: i == 0 ? 1 : i == root.choices.length - 1 ? 2 : 3;
+                primary: root.rule.level == i;
+                enabled: root.enabled;
+                text: c;
+                clicked => {
+                    if root.rule.level != i {
+                        root.chosen(i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component RuleCard inherits Card {
+    in property <string> title;
+    in property <string> note;
+    in property <string> none;
+    in property <[AgentRule]> rules;
+    in property <bool> marked;
+    in property <[string]> choices;
+    callback chosen(int, int);
+    opacity: Agents.on ? 1 : 0.45;
+    animate opacity { duration: 150ms; }
+    VerticalLayout {
+        padding: 14px;
+        padding-bottom: 10px;
+        spacing: 2px;
+        Title { text: root.title; }
+        Note { text: root.note; }
+        for r in root.rules: RuleRow {
+            rule: r;
+            marked: root.marked;
+            choices: root.choices;
+            enabled: Agents.on;
+            chosen(level) => { root.chosen(r.id, level); }
+        }
+        if root.rules.length == 0: Note {
+            height: 26px;
+            vertical-alignment: center;
+            text: root.none;
+        }
+    }
+}
+
+component Rules inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+    property <[string]> levels: [@tr("Немає"), @tr("Читати"), @tr("Читати й називати")];
+    Card {
+        HorizontalLayout {
+            padding: 14px;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                Text { text: @tr("Доступ для агентів"); }
+                Note { text: @tr("Агенти бачать текст лише тих записів, які ви відкриєте нижче. Аудіо недоступне, видалити нічого не можна."); }
+            }
+            VerticalLayout {
+                alignment: center;
+                Toggle {
+                    checked <=> Agents.on;
+                    toggled => { Agents.switch(self.checked); }
+                }
+            }
+        }
+    }
+    RuleCard {
+        title: @tr("Відкрити категорії");
+        note: @tr("«Називати» — давати назви записам та імена мовцям.");
+        none: @tr("Категорій немає. Додайте їх у розділі «Люди».");
+        rules: Agents.categories;
+        marked: true;
+        choices: root.levels;
+        chosen(id, level) => { Agents.category(id, level); }
+    }
+    RuleCard {
+        title: @tr("Відкрити розмови з однією людиною");
+        note: @tr("Лише ті, де, крім вас, говорить тільки ця людина.");
+        none: @tr("Людей ще немає. Натисніть на мовця в записі й скажіть, хто це.");
+        rules: Agents.people;
+        choices: root.levels;
+        chosen(id, level) => { Agents.person(id, level); }
+    }
+    RuleCard {
+        title: @tr("Обмежити категорії");
+        note: @tr("Сильніше за дозволи вище.");
+        none: @tr("Категорій немає. Додайте їх у розділі «Люди».");
+        rules: Agents.limits;
+        marked: true;
+        choices: [@tr("Без обмежень"), @tr("Лише читати"), @tr("Закрито")];
+        chosen(id, level) => { Agents.limit(id, level); }
+    }
+}
+
+component CopyRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    in property <string> button;
+    in property <int> what;
+    spacing: 10px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text {
+            text: root.title;
+            wrap: word-wrap;
+        }
+        Note { text: root.note; }
+    }
+    VerticalLayout {
+        alignment: center;
+        Btn {
+            small: true;
+            text: Agents.copied == root.what ? @tr("Скопійовано") : root.button;
+            clicked => { Agents.copy(root.what); }
+        }
+    }
+}
+
+component Opened inherits VerticalLayout {
+    callback open-record(string);
+    spacing: 10px;
+    alignment: start;
+    if Agents.can-connect: Card {
+        VerticalLayout {
+            padding: 14px;
+            padding-bottom: 10px;
+            spacing: 4px;
+            Title { text: @tr("Підключити агента"); }
+            CopyRow {
+                title: "Claude Code";
+                note: @tr("Вставте команду в термінал.");
+                button: @tr("Копіювати команду");
+                what: 1;
+            }
+            CopyRow {
+                title: @tr("Інший агент");
+                note: @tr("Вставте у файл налаштувань MCP цього агента.");
+                button: @tr("Копіювати налаштування");
+                what: 2;
+            }
+        }
+    }
+    Card {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            Title { text: @tr("Зверніть увагу"); }
+            Note { text: @tr("Якщо агент працює в хмарі, прочитаний текст потрапить на його сервер."); }
+            Note { text: @tr("Агент, якому ви дозволили відкривати файли на цьому комп'ютері, може прочитати записи й без цих дозволів."); }
+        }
+    }
+    Card {
+        VerticalLayout {
+            padding: 14px;
+            padding-bottom: 10px;
+            spacing: 4px;
+            Title { text: @tr("Зараз відкрито записів: {} з {}", Agents.records.length, Agents.total); }
+            if Agents.records.length == 0: Note {
+                height: 26px;
+                vertical-alignment: center;
+                text: Agents.on ? @tr("Відкрийте категорію або розмови з людиною.") : @tr("Доступ вимкнено.");
+            }
+            for r in Agents.records: HorizontalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: r.title;
+                        overflow: elide;
+                    }
+                    Note {
+                        text: r.when + " · " + (r.level == 2 ? @tr("Читати й називати") : @tr("Читати"));
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Btn {
+                        small: true;
+                        text: @tr("Відкрити");
+                        clicked => { root.open-record(r.key); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component AgentsPage inherits VerticalLayout {
+    // room for what is open beside the rules
+    in property <bool> wide;
+    callback open-record(string);
+    spacing: 10px;
+    HorizontalLayout {
+        padding-left: 4px;
+        height: 26px;
+        Text {
+            text: @tr("Агенти");
+            font-size: 17px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 10px;
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding-right: 12px;
+                spacing: 10px;
+                Rules { }
+                if !root.wide: Opened {
+                    open-record(key) => { root.open-record(key); }
+                }
+            }
+        }
+        if root.wide: ScrollView {
+            width: 472px;
+            VerticalLayout {
+                alignment: start;
+                padding-right: 12px;
+                Opened {
+                    open-record(key) => { root.open-record(key); }
+                }
+            }
+        }
+    }
+}
