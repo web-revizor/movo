@@ -109,6 +109,12 @@ def put_cli(exe_dir: Path, dest: Path) -> None:
 
 
 SOURCES = ("crates", "translations", "vendor", "Cargo.toml", "Cargo.lock")
+# what an exe is not built from: cargo leaves it as it is when only these change
+NOT_IN = {
+    "movo.exe": ("crates/cli/",),
+    "movo-cli.exe": (*(f"crates/{c}/" for c in ("app", "catalog", "input", "pill", "settings-window", "window-place")),
+                     "translations/en/LC_MESSAGES/settings-window.po"),
+}
 
 
 def newer_sources(exe: Path) -> list[Path]:
@@ -119,7 +125,8 @@ def newer_sources(exe: Path) -> list[Path]:
         p = ROOT / top
         files = [p] if p.is_file() else (f for f in p.rglob("*") if f.is_file() and "target" not in f.parts)
         found += [f for f in files if f.stat().st_mtime > built]
-    return found
+    other = NOT_IN[exe.name]
+    return [f for f in found if not f.relative_to(ROOT).as_posix().startswith(other)]
 
 
 def main():
@@ -131,11 +138,11 @@ def main():
     app = args.dest / "movo.exe"
     if missing := sources_missing(args.exe.parent):
         sys.exit("missing, nothing replaced: " + ", ".join(missing))
-    older = min(args.exe, args.exe.with_name("movo-cli.exe"), key=lambda f: f.stat().st_mtime)
-    if not args.stale_ok and (newer := newer_sources(older)):
-        names = ", ".join(str(f.relative_to(ROOT)) for f in newer[:5]) + (" …" if len(newer) > 5 else "")
-        sys.exit(f"{older.name} is older than the sources ({names}); build it first "
-                 "(pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo -p movo-cli); nothing replaced")
+    for exe in (args.exe, args.exe.with_name("movo-cli.exe")):
+        if not args.stale_ok and (newer := newer_sources(exe)):
+            names = ", ".join(str(f.relative_to(ROOT)) for f in newer[:5]) + (" …" if len(newer) > 5 else "")
+            sys.exit(f"{exe.name} is older than the sources ({names}); build it first "
+                     "(pwsh -NoProfile -File tools/build-low.ps1 cargo build --release -p movo -p movo-cli); nothing replaced")
     for hwnd, pid in daily_trays(app):
         u.PostMessageW(hwnd, 0x0111, QUIT_ITEM, 0)
         end = time.monotonic() + 10
