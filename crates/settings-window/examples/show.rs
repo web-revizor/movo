@@ -142,7 +142,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (playback, choose, people) = (asked.clone(), asked.clone(), asked.clone());
-    let (agents, back) = (asked.clone(), asked.clone());
+    let (agents, back, seen, chosen) = (asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -166,6 +166,8 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
         agents: Box::new(move |a| agents.borrow_mut().push(format!("agents {a:?}"))),
+        record_note_seen: Box::new(move |k| seen.borrow_mut().push(format!("note seen {k}"))),
+        records_model: Box::new(move |id| chosen.borrow_mut().push(format!("records model {id}"))),
         record_title_back: Box::new(move |k| back.borrow_mut().push(format!("title back {k}"))),
         people: Box::new(move |a| people.borrow_mut().push(format!("people {a:?}"))),
         record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
@@ -199,6 +201,8 @@ fn quiet_hooks() -> Hooks {
         people: Box::new(|_| {}),
         agents: Box::new(|_| {}),
         record_title_back: Box::new(|_| {}),
+        record_note_seen: Box::new(|_| {}),
+        records_model: Box::new(|_| {}),
         record_search: Box::new(|_| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
@@ -388,6 +392,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
         title: "Teams".into(),
         meta: format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&32])),
         note: String::new(),
+        note_news: false,
         busy: false,
         stoppable: false,
         // its audio is kept (the row says so)
@@ -1443,10 +1448,24 @@ fn main() {
             }
             100 => {
                 shot("record-title-by-agent");
+                let mut v = record_view(12);
+                (v.note, v.note_news) = ("Оброблено ще раз: текст не змінився. Модель: TinyASR.".into(), true);
+                settings_window::record_page(Some(v));
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.invoke_record_note_seen(OPENED.into());
+                    ui.set_page(7);
+                    ui.invoke_records_model_chosen("parakeet-uk".into());
+                });
+                ok(*asked.borrow() == [format!("note seen {OPENED}"), "records model parakeet-uk".into()], "Гаразд and the model for the recordings reach the program at once");
+                w(|ui| ui.set_page(0));
+            }
+            101 => {
+                shot("record-same-text");
                 settings_window::close();
             }
-            101..=107 => whatsnew.step(i - 101, &ok),
-            108 => {
+            102..=108 => whatsnew.step(i - 102, &ok),
+            109 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1766,6 +1785,7 @@ mod tour {
             title: "Telegram".into(),
             meta: format!("{} · {}", trf("Сьогодні, {}", &[&"14:05"]), trf("{} хв", &[&12])),
             note: String::new(),
+            note_news: false,
             busy: false,
             stoppable: false,
             retry: false,

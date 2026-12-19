@@ -678,3 +678,9 @@ msgstr "There is already a category with this name"
 
 msgid "Не вдалося зберегти зміни"
 msgstr "Could not save the changes"
+
+msgid "Оброблено ще раз: текст не змінився. Модель: {}."
+msgstr "Processed again: the text did not change. Model: {}."
+
+msgid "Оброблено ще раз: текст не змінився."
+msgstr "Processed again: the text did not change."

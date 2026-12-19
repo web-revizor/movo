@@ -64,6 +64,11 @@ pub fn drop_new(rec: &Record) -> Result<(), String> {
     }
 }
 
+/// The user has seen that another pass wrote the same text.
+pub fn same_seen(rec: &mut Record) -> Result<(), String> {
+    rec.update_meta(|m| m.same = false)
+}
+
 /// The speakers' names as the new text has them.
 pub fn names_in(meta: &Meta, old: &[Line], new: &[Line]) -> BTreeMap<String, String> {
     with_voices(&meta.names, old, new)

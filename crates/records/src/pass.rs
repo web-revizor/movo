@@ -301,6 +301,7 @@ fn process(rec: &mut Record, r: &dyn Recognize, s: Option<&dyn Speakers>, o: &Pa
         if !waits {
             m.take_pass(&pass);
         }
+        m.same = m.again && !waits;
         m.again = false;
         m.audio = audio;
         m.discard_audio = audio && !o.keep_audio;
@@ -636,6 +637,7 @@ mod tests {
         assert_eq!(run(&mut rec, &Fake, Some(&Fixed(vec![])), &other()), Ok(Ended::Done));
         assert_eq!(std::fs::read(rec.dir.join("record.md")).unwrap(), old);
         assert_eq!((read().meta.state, &read().meta.model, &read().meta.names, read().meta.how), (State::Done, &was.model, &was.names, was.how));
+        assert!(!read().meta.same);
         let new = waiting(&read()).unwrap();
         assert_eq!(new.markdown.as_bytes(), first);
         assert_eq!((new.meta.model.as_deref(), new.meta.how.map(|h| h.drop_echo)), (Some("parakeet-uk"), Some(false)));
@@ -657,6 +659,9 @@ mod tests {
         run(&mut rec, &Fake, Some(&Fixed(vec![])), &opts(true)).unwrap();
         assert!(!is_waiting(&read()));
         assert_eq!(read().meta.model.as_deref(), Some("tinyasr"));
+        assert!(read().meta.same, "and the user hears of it");
+        crate::compare::same_seen(&mut rec).unwrap();
+        assert!(!read().meta.same);
         let _ = std::fs::remove_dir_all(&root);
     }
 

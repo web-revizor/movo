@@ -213,6 +213,18 @@ fn how(r: &Record, new: &records::Meta, voices_before: usize, voices_now: usize)
     out.join(" · ")
 }
 
+/// What is to be said above a finished text: another pass changed nothing, the chosen model was not there.
+fn done_note(r: &Record) -> String {
+    let name = |id: &str| catalog::find(id).map_or_else(|| id.to_string(), |m| m.name.clone());
+    let same = r.meta.same.then(|| match &r.meta.model {
+        Some(m) => trf("Оброблено ще раз: текст не змінився. Модель: {}.", &[&name(m)]),
+        None => tr("Оброблено ще раз: текст не змінився.").into(),
+    });
+    // the user learns who wrote the text and what to do
+    let fallback = r.meta.fallback.as_ref().map(|id| trf("Модель «{}» недоступна, тому текст розпізнала вбудована. Її можна завантажити в розділі «Моделі».", &[&name(id)]));
+    [same, fallback].into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 /// The record's page; the lines that `query` finds are marked.
 pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> RecordView {
     let (_, lines, draft) = records::text(r);
@@ -237,15 +249,9 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> Rec
             State::Failed => tr("Запис не вдалося обробити.").into(),
             State::Stopped if lines.is_empty() => tr("Обробку зупинено.").into(),
             State::Stopped => tr("Обробку зупинено; показано чернетку.").into(),
-            State::Done => match &r.meta.fallback {
-                // the chosen model was not downloaded or broken: the user learns who wrote the text and what to do
-                Some(id) => {
-                    let name = catalog::find(id).map_or(id.as_str(), |m| m.name.as_str());
-                    trf("Модель «{}» недоступна, тому текст розпізнала вбудована. Її можна завантажити в розділі «Моделі».", &[&name])
-                }
-                None => String::new(),
-            },
+            State::Done => done_note(r),
         },
+        note_news: r.meta.state == State::Done && r.meta.same,
         busy: r.unfinished(),
         stoppable: r.meta.state == State::Processing,
         retry: r.can_retry(),
@@ -461,6 +467,14 @@ mod tests {
         fell_back.update_meta(|m| m.fallback = Some("parakeet-uk".into())).unwrap();
         let p = page(&fell_back, records::today(), "");
         assert!(p.note.contains("Parakeet UK") && p.note.contains("вбудована"), "{}", p.note);
+        assert!(!p.note_news, "stays with the text");
+        let mut same = record(&d, State::Done, None);
+        same.update_meta(|m| (m.same, m.model) = (true, Some("parakeet-uk".into()))).unwrap();
+        let p = page(&same, records::today(), "");
+        assert!(p.note_news && p.note.contains("не змінився") && p.note.contains("Parakeet UK"), "{}", p.note);
+        records::same_seen(&mut same).unwrap();
+        let p = page(&same, records::today(), "");
+        assert!(!p.note_news && p.note.is_empty(), "{}", p.note);
         let row = &rows(&[stopped], records::today(), &PassesNow::default())[0];
         assert_eq!((row.state, row.retry), (RowState::Stopped, true));
         let _ = std::fs::remove_dir_all(&d);

@@ -868,6 +868,9 @@ export component SettingsWindow inherits Window {
     in property <bool> record-title-by-agent;
     callback record-title-back(string);
     in property <string> record-note;
+    // the note is news to be taken away with «Гаразд»
+    in property <bool> record-note-news;
+    callback record-note-seen(string);
     in property <float> playback-duration;
     in property <string> playback-length;
     in property <float> playback-position;
@@ -1061,6 +1064,8 @@ export component SettingsWindow inherits Window {
     in property <[ModelRow]> models;
     in-out property <string> model-open;
     in-out property <string> records-model;
+    // kept at once, without «Зберегти»
+    callback records-model-chosen(string);
     in property <string> models-total;
     // the question before deleting the open model
     in-out property <bool> confirm-model-delete;
@@ -1777,10 +1782,20 @@ export component SettingsWindow inherits Window {
                                                         Text {
                                                             min-height: 18px;
                                                             wrap: word-wrap;
+                                                            horizontal-stretch: 1;
                                                             text: root.record-note;
                                                             font-size: 12px;
                                                             vertical-alignment: center;
                                                             color: Palette.foreground.with-alpha(0.75);
+                                                        }
+                                                        if root.record-note-news: VerticalLayout {
+                                                            padding-left: 10px;
+                                                            alignment: center;
+                                                            Btn {
+                                                                small: true;
+                                                                text: @tr("Гаразд");
+                                                                clicked => { root.record-note-seen(root.record-key); }
+                                                            }
                                                         }
                                                     }
                                                     if root.record-note != "": Line { }
@@ -2749,7 +2764,7 @@ export component SettingsWindow inherits Window {
                                                             text: @tr("Використовувати для записів");
                                                             clicked => {
                                                                 root.records-model = m.id;
-                                                                root.changed = true;
+                                                                root.records-model-chosen(m.id);
                                                             }
                                                         }
                                                         if (m.state == 3 || m.state == 4 || (m.state == 1 && m.percent > 0)) && !root.confirm-model-delete: Btn {

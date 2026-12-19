@@ -426,7 +426,7 @@ mod tests {
             processed: None,
             pass_s: None,
             model: None,
-            langs: vec![], how: None, again: false,
+            langs: vec![], how: None, again: false, same: false,
         }
     }
 

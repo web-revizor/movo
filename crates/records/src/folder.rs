@@ -59,6 +59,8 @@ pub struct Meta {
     pub how: Option<How>,
     /// processed again while it has its text: the new one waits beside it (`compare`)
     pub again: bool,
+    /// its last pass was another one and wrote the same text; the user has not seen that yet
+    pub same: bool,
 }
 
 /// The settings of a pass that change its text, besides the model and the languages.
@@ -248,6 +250,7 @@ impl Meta {
             langs: vec![],
             how: None,
             again: false,
+            same: false,
         }
     }
 
@@ -315,6 +318,9 @@ impl Meta {
         if self.again {
             v["again"] = true.into();
         }
+        if self.same {
+            v["same"] = true.into();
+        }
         serde_json::to_string_pretty(&v).unwrap_or_default() + "\n"
     }
 
@@ -355,6 +361,7 @@ impl Meta {
                 beam: v["how"]["beam"].as_u64().and_then(|b| u32::try_from(b).ok()),
             }),
             again: v["again"].as_bool().unwrap_or(false),
+            same: v["same"].as_bool().unwrap_or(false),
             langs: v["langs"].as_array().map(|a| a.iter().filter_map(|l| l.as_str()).map(str::to_string).collect()).unwrap_or_default(),
         })
     }
@@ -441,6 +448,7 @@ impl Record {
         self.update_meta(|m| {
             m.state = State::Processing;
             m.again = again;
+            m.same = false;
             m.discard_audio = false;
             // an imported file is still where it was: no copy of its audio is kept
             m.keep_audio = m.file.is_none();
@@ -521,7 +529,7 @@ mod tests {
     fn meta_round_trips() {
         let r = temp("meta");
         let mut a = create(&r, UNIX_EPOCH + Duration::from_secs(T)).unwrap();
-        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), people: [("speaker:1".to_string(), 7)].into(), categories: Some(vec![1, 3]), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), title_was: None, processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true };
+        a.meta = Meta { version: 1, started: a.meta.started.clone(), app: Some("Telegram".into()), source: "process".into(), duration_s: 61.5, state: State::Done, speakers: 3, audio: true, discard_audio: false, capture_loss: [Some(21.5), None], keep_audio: false, names: [("speaker:1".to_string(), "Олена".to_string())].into(), people: [("speaker:1".to_string(), 7)].into(), categories: Some(vec![1, 3]), file: None, voices: 2, fallback: Some("parakeet-uk".into()), title: Some("План «Q1» з \"Олена\" — п'ятниця ’ʼ C:\\temp".into()), title_was: None, processed: Some("2026-12-06T12:40:10Z".into()), pass_s: Some(95.5), model: Some("parakeet-uk".into()), langs: vec!["uk".into(), "en".into()], how: Some(How { drop_echo: false, gain: true, beam: Some(6) }), again: true, same: true };
         a.save_meta().unwrap();
         let back = list(&r);
         assert_eq!(back, vec![a.clone()]);

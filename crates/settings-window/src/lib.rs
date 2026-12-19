@@ -200,6 +200,8 @@ pub struct RecordView {
     pub meta: String,
     /// a line above the text (the draft is shown, recognition failed); empty: none
     pub note: String,
+    /// the note is news, gone after «Гаразд»
+    pub note_news: bool,
     /// still recording or processing: it cannot be deleted
     pub busy: bool,
     /// processing now: it can be stopped
@@ -342,6 +344,10 @@ pub struct Hooks {
     pub agents: Box<dyn Fn(AgentsAction)>,
     /// the record's name before an agent's: answer later, outside the call, with `records` and `record_page`
     pub record_title_back: Box<dyn Fn(String)>,
+    /// «Гаразд» on the record's news: answer later, outside the call, with `record_page`
+    pub record_note_seen: Box<dyn Fn(String)>,
+    /// the model chosen for the records, kept at once
+    pub records_model: Box<dyn Fn(String)>,
     /// what is typed in the search over the list, once typing pauses ("": no search): answer with `records_found`,
     /// and with `record_page` marking what it finds in the open record
     pub record_search: Box<dyn Fn(String)>,
@@ -636,6 +642,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     });
     people::connect(&ui);
     agents::connect(&ui);
+    ui.on_record_note_seen(|key| {
+        with(|o| (o.hooks.record_note_seen)(key.into()));
+    });
+    ui.on_records_model_chosen(|id| {
+        with(|o| (o.hooks.records_model)(id.into()));
+    });
     ui.on_record_title_back(|key| {
         with(|o| (o.hooks.record_title_back)(key.into()));
     });
@@ -948,6 +960,7 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_title_by_agent(v.title_by_agent);
             o.ui.set_record_meta(v.meta.as_str().into());
             o.ui.set_record_note(v.note.as_str().into());
+            o.ui.set_record_note_news(v.note_news);
             o.ui.set_record_busy(v.busy);
             o.ui.set_record_stoppable(v.stoppable);
             o.ui.set_record_can_retry(v.retry);

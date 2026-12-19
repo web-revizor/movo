@@ -92,6 +92,10 @@ enum Event {
     Agents(AgentsAction),
     /// a record's name before an agent's
     RecordTitleBack(String),
+    /// the user has seen that a record processed again has the same text
+    RecordSameSeen(String),
+    /// the model chosen for the records
+    RecordsModel(String),
     /// another program (movo-cli) changed a record
     RecordsChanged,
     /// typed in the search over the records ("": no search)
@@ -601,6 +605,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let (retitle, search, people, agents) = (tx.clone(), tx.clone(), tx.clone(), tx.clone());
     let title_back = ask(Event::RecordTitleBack, &tx);
+    let (same_seen, records_model) = (ask(Event::RecordSameSeen, &tx), ask(Event::RecordsModel, &tx));
     let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
@@ -663,6 +668,8 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
                 let _ = agents.send(Event::Agents(action));
             }),
             record_title_back: title_back,
+            record_note_seen: same_seen,
+            records_model,
             record_search: Box::new(move |query| {
                 let _ = search.send(Event::RecordSearch(query));
             }),
@@ -800,6 +807,14 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         }
         Event::Agents(action) => {
             if let Err(e) = agents_ui::change(&root, &action) {
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::RecordSameSeen(key) => {
+            if let Some(mut r) = records_ui::find(&root, &key)
+                && let Err(e) = records::same_seen(&mut r)
+            {
                 c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
             }
             refresh_records(c);
@@ -1126,7 +1141,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::RecordTitleBack(_) | Event::RecordsChanged) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_) | Event::Agents(_) | Event::RecordTitleBack(_) | Event::RecordSameSeen(_) | Event::RecordsChanged) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {
@@ -1338,6 +1353,11 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                 };
                 pill::on_ui(move || settings_window::learned(button));
+            }
+            Event::RecordsModel(id) => {
+                save_one(path, |s| s.records_model.clone_from(&id));
+                c.parts.s.records_model = id;
+                c.parts.records.settings_changed(&c.parts.s);
             }
             Event::Save(f, lists) => {
                 let mut new = c.parts.s.clone();
