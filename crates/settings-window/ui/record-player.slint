@@ -1,18 +1,59 @@
 import { Palette } from "std-widgets.slint";
-import { Choice, IconBtn, Icons } from "controls.slint";
+import { Btn, IconBtn, Icons } from "controls.slint";
 
+// one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
+// key of its RecordSpeaker
+export struct RecordLine {
+    time: string,
+    start: float,
+    end: float,
+    who: string,
+    color: int,
+    text: string,
+    speaker: string,
+    // the search finds it
+    hit: bool,
+}
+
+// someone speaking from `start` to `end`, seconds
+export struct TrackPart {
+    start: float,
+    end: float,
+    color: int,
+}
+
+export global Voices {
+    out property <[color]> speakers: [#d9822b, #2a9d78, #a45fd0, #d1495b, #2f8fc0, #8f9d2a];
+    public pure function of(i: int) -> color {
+        if (i == 0) {
+            return Palette.accent-background;
+        }
+        if (i < 0) {
+            return Palette.foreground.with-alpha(0.7);
+        }
+        return speakers[Math.mod(i - 1, speakers.length)];
+    }
+}
+
+// who speaks when, with the place heard now: a click, a drag or the arrow keys move it
 component Timeline inherits Rectangle {
     in property <float> duration;
     in property <float> position;
-    in property <[float]> waveform;
+    in property <[TrackPart]> parts;
+    in property <[RecordLine]> lines;
     callback seek(float);
     callback toggle();
     callback skip(int);
+    pure callback line-at(float) -> int;
     property <float> hover-time: Math.clamp(pointer.mouse-x / max(1px, self.width), 0, 1) * root.duration;
     property <float> shown: pointer.pressed ? root.hover-time : root.position;
-    property <float> fraction: root.shown / max(0.001, root.duration);
+    property <float> fraction: Math.clamp(root.shown / max(0.001, root.duration), 0, 1);
+    // the focus came with a click: its frame waits for a key
+    property <bool> by-pointer;
     property <bool> preview: pointer.has-hover || pointer.pressed;
-    height: 44px;
+    property <int> hover-line: root.preview ? root.line-at(root.hover-time) : -1;
+    property <bool> hover-speech: root.hover-line >= 0 && root.hover-time < root.lines[root.hover-line].end;
+    height: 30px;
     horizontal-stretch: 1;
     accessible-role: slider;
     accessible-label: @tr("Позиція відтворення");
@@ -28,77 +69,60 @@ component Timeline inherits Rectangle {
     accessible-action-increment => { root.skip(5); }
     accessible-action-decrement => { root.skip(-5); }
 
-    function two(n: int) -> string {
+    pure function two(n: int) -> string {
         return n < 10 ? "0" + n : "" + n;
     }
-    function timestamp(seconds: float) -> string {
+    pure function timestamp(seconds: float) -> string {
         let whole = Math.floor(seconds);
         let minutes = Math.floor(whole / 60);
-        let hours = Math.floor(minutes / 60);
-        let rest = root.two(Math.mod(minutes, 60)) + ":" + root.two(Math.mod(whole, 60));
-        return hours > 0 ? root.two(hours) + ":" + rest : rest;
+        return root.two(Math.floor(minutes / 60)) + ":" + root.two(Math.mod(minutes, 60)) + ":" + root.two(Math.mod(whole, 60));
     }
     Rectangle {
-        y: (parent.height - 2px) / 2;
         height: 2px;
         border-radius: 1px;
-        background: Palette.foreground.with-alpha(0.12);
+        background: Palette.foreground.with-alpha(0.2);
     }
-    if root.waveform.length == 0: Rectangle {
-        y: (parent.height - 2px) / 2;
-        height: 2px;
+    Rectangle {
+        x: 0px;
         width: parent.width * root.fraction;
-        background: Palette.accent-background;
+        height: 2px;
         border-radius: 1px;
+        background: Palette.foreground.with-alpha(0.6);
     }
-    for amplitude[i] in root.waveform: Rectangle {
-        property <length> cell: parent.width / root.waveform.length;
-        x: cell * i;
-        width: max(1px, cell - 1.2px);
-        height: 2px + amplitude * 32px;
-        y: (parent.height - self.height) / 2;
-        border-radius: 1px;
-        background: (i + 0.5) / root.waveform.length <= root.fraction
-            ? Palette.accent-background : Palette.foreground.with-alpha(0.28);
-    }
-    Rectangle {
-        x: Math.clamp(parent.width * root.fraction - 1px, 0px, parent.width - 2px);
-        width: 2px;
-        height: 36px;
-        y: 4px;
-        background: Palette.accent-background;
-        border-radius: 1px;
+    for part in root.parts: Rectangle {
+        x: parent.width * (part.start / root.duration);
+        width: max(2px, parent.width * ((part.end - part.start) / root.duration) - 1px);
+        height: 12px;
+        border-radius: 3px;
+        clip: true;
+        // opaque, so the rail does not show through
+        background: Palette.background.mix(Voices.of(part.color), 0.6);
         Rectangle {
-            y: -2px;
-            x: -2px;
-            width: 6px;
-            height: 6px;
-            border-radius: 3px;
-            background: Palette.accent-background;
-        }
-    }
-    if root.preview: Rectangle {
-        x: Math.clamp(pointer.mouse-x - self.width / 2, 0px, max(0px, parent.width - self.width));
-        y: 0px;
-        width: preview-label.preferred-width + 12px;
-        height: 21px;
-        border-radius: 4px;
-        background: Palette.accent-background;
-        preview-label := Text {
-            text: root.timestamp(root.hover-time);
-            color: Palette.accent-foreground;
-            font-size: 12px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            x: 0px;
+            width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
+            background: Voices.of(part.color);
         }
     }
     Rectangle {
+        x: Math.clamp(parent.width * root.fraction - 1.5px, 0px, max(0px, parent.width - 3px));
+        width: 3px;
+        height: 24px;
+        border-radius: 1.5px;
+        background: Palette.foreground;
+    }
+    Rectangle {
         border-radius: 4px;
-        border-width: keys.has-focus ? 1px : 0px;
-        border-color: Palette.accent-background;
+        border-width: keys.has-focus && !root.by-pointer ? 1px : 0px;
+        border-color: Palette.foreground.with-alpha(0.6);
     }
     keys := FocusScope {
+        changed has-focus => {
+            if !self.has-focus {
+                root.by-pointer = false;
+            }
+        }
         key-pressed(event) => {
+            root.by-pointer = false;
             if event.text == " " || event.text == "\n" {
                 root.toggle();
                 return accept;
@@ -127,6 +151,7 @@ component Timeline inherits Rectangle {
         pointer-event(event) => {
             if event.button == PointerEventButton.left {
                 if event.kind == PointerEventKind.down {
+                    root.by-pointer = true;
                     keys.focus();
                 } else if event.kind == PointerEventKind.up {
                     root.seek(root.hover-time);
@@ -134,9 +159,59 @@ component Timeline inherits Rectangle {
             }
         }
     }
+    // what is said under the pointer
+    Rectangle {
+        x: Math.clamp(pointer.mouse-x - self.width / 2, 0px, max(0px, parent.width - self.width));
+        y: -self.height - 2px;
+        width: root.hover-speech ? min(260px, parent.width) : stamp.preferred-width + 18px;
+        height: tip.preferred-height;
+        border-radius: 6px;
+        border-width: 1px;
+        border-color: Palette.border;
+        background: Palette.background;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #0004;
+        opacity: root.preview ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 120ms; }
+        tip := VerticalLayout {
+            padding-left: 9px;
+            padding-right: 9px;
+            padding-top: 5px;
+            padding-bottom: 5px;
+            spacing: 2px;
+            HorizontalLayout {
+                spacing: 8px;
+                stamp := Text {
+                    text: root.timestamp(root.hover-time);
+                    font-size: 12px;
+                    color: Palette.foreground;
+                }
+                if root.hover-speech: Text {
+                    horizontal-stretch: 1;
+                    text: root.lines[root.hover-line].who;
+                    font-size: 12px;
+                    font-weight: 600;
+                    overflow: elide;
+                    color: Voices.of(root.lines[root.hover-line].color);
+                }
+            }
+            if root.hover-speech: Text {
+                text: root.lines[root.hover-line].text;
+                font-size: 12px;
+                overflow: elide;
+                color: Palette.foreground.with-alpha(0.85);
+            }
+        }
+    }
 }
 
-export component RecordPlayer inherits VerticalLayout {
+component Centred inherits VerticalLayout {
+    alignment: center;
+    @children
+}
+
+export component RecordPlayer inherits Rectangle {
     in property <float> duration;
     in property <string> length;
     in property <float> position;
@@ -144,80 +219,124 @@ export component RecordPlayer inherits VerticalLayout {
     in property <bool> playing;
     in property <int> rate;
     in property <string> error;
-    in property <[float]> waveform;
-    in-out property <bool> follow;
+    in property <[TrackPart]> parts;
+    in property <[RecordLine]> lines;
     callback toggle();
     callback seek(float);
     callback skip(int);
+    // to the previous (-1) or the next (1) line
+    callback step(int);
     callback speed(int);
+    pure callback line-at(float) -> int;
     vertical-stretch: 0;
-    padding-left: 14px;
-    padding-right: 14px;
-    padding-top: 8px;
-    padding-bottom: 10px;
-    spacing: 4px;
-    Timeline {
-        duration: root.duration;
-        position: root.position;
-        waveform: root.waveform;
-        seek(at) => { root.seek(at); }
-        toggle => { root.toggle(); }
-        skip(by) => { root.skip(by); }
-    }
-    HorizontalLayout {
-        height: 36px;
-        spacing: 8px;
-        VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: Icons.skip-back;
-                tip: @tr("Назад на 10 секунд");
-                clicked => { root.skip(-10); }
-            }
-        }
-        IconBtn {
-            width: 36px;
-            height: 36px;
-            primary: true;
-            round: true;
-            icon: root.playing ? Icons.pause : Icons.play;
-            tip: root.playing ? @tr("Пауза") : @tr("Відтворити");
-            clicked => { root.toggle(); }
-        }
-        VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: Icons.skip-forward;
-                tip: @tr("Уперед на 10 секунд");
-                clicked => { root.skip(10); }
-            }
-        }
-        Text {
-            text: root.time + " / " + root.length;
+    background: Palette.foreground.with-alpha(0.03);
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        if root.error != "": Text {
+            text: root.error;
             font-size: 12px;
-            color: Palette.foreground.with-alpha(0.84);
-            vertical-alignment: center;
+            wrap: word-wrap;
+            color: Palette.foreground;
         }
-        Rectangle { horizontal-stretch: 1; }
-        VerticalLayout {
-            alignment: center;
-            Choice {
-                min-width: 70px;
-                max-width: 70px;
-                model: ["1×", @tr("1,5×"), "2×"];
-                current-index: root.rate;
-                selected => { root.speed(self.current-index); }
+        Timeline {
+            duration: root.duration;
+            position: root.position;
+            parts: root.parts;
+            lines: root.lines;
+            seek(at) => { root.seek(at); }
+            toggle => { root.toggle(); }
+            skip(by) => { root.skip(by); }
+            line-at(at) => { root.line-at(at) }
+        }
+        Rectangle {
+            height: 40px;
+            Text {
+                x: 0px;
+                text: root.time + " / " + root.length;
+                font-size: 12px;
+                color: Palette.foreground.with-alpha(0.84);
+                vertical-alignment: center;
             }
-        }
-        VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: Icons.follow;
-                active: root.follow;
-                tip: root.follow ? @tr("Вимкнути прокручування за реплікою") : @tr("Прокручувати за реплікою");
-                clicked => { root.follow = !root.follow; }
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: self.preferred-width;
+                spacing: 6px;
+                if root.parts.length > 0: Centred {
+                    IconBtn {
+                        width: 32px;
+                        height: 32px;
+                        flat: true;
+                        tip-above: true;
+                        icon: Icons.line-back;
+                        tip: @tr("Попередня репліка");
+                        clicked => { root.step(-1); }
+                    }
+                }
+                Centred {
+                    IconBtn {
+                        width: 32px;
+                        height: 32px;
+                        flat: true;
+                        tip-above: true;
+                        icon: Icons.skip-back;
+                        tip: @tr("Назад на 10 секунд");
+                        clicked => { root.skip(-10); }
+                    }
+                }
+                Centred {
+                    IconBtn {
+                        width: 40px;
+                        height: 40px;
+                        primary: true;
+                        round: true;
+                        tip-above: true;
+                        icon: root.playing ? Icons.pause : Icons.play;
+                        tip: root.playing ? @tr("Пауза") : @tr("Відтворити");
+                        clicked => { root.toggle(); }
+                    }
+                }
+                Centred {
+                    IconBtn {
+                        width: 32px;
+                        height: 32px;
+                        flat: true;
+                        tip-above: true;
+                        icon: Icons.skip-forward;
+                        tip: @tr("Уперед на 10 секунд");
+                        clicked => { root.skip(10); }
+                    }
+                }
+                if root.parts.length > 0: Centred {
+                    IconBtn {
+                        width: 32px;
+                        height: 32px;
+                        flat: true;
+                        tip-above: true;
+                        icon: Icons.line-forward;
+                        tip: @tr("Наступна репліка");
+                        clicked => { root.step(1); }
+                    }
+                }
+            }
+            // a click takes the next speed
+            Btn {
+                property <[string]> speeds: ["1×", @tr("1,5×"), "2×"];
+                x: parent.width - self.width;
+                width: 48px;
+                height: 32px;
+                flat: true;
+                text: self.speeds[root.rate];
+                accessible-role: button;
+                accessible-label: @tr("Швидкість {}", self.text);
+                accessible-action-default => { self.clicked(); }
+                clicked => { root.speed(Math.mod(root.rate + 1, self.speeds.length)); }
             }
         }
     }
-    if root.error != "": Text { text: root.error; wrap: word-wrap; }
 }

@@ -1,6 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use audio::playback::Playback;
 use records::Record;
@@ -16,15 +14,6 @@ pub struct Player {
     audio: Option<Playback>,
     error: bool,
     ended: bool,
-    waveform: Option<Arc<AtomicBool>>,
-}
-
-impl Drop for Player {
-    fn drop(&mut self) {
-        if let Some(cancel) = &self.waveform {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
 }
 
 impl Player {
@@ -68,31 +57,6 @@ impl Player {
         }
     }
 
-    pub fn prepare_waveform(&mut self, record: &Record) {
-        self.new_record(&crate::records_ui::key(record));
-        if let Some(cancel) = &self.waveform {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        let paths = sources(record);
-        let duration = record.meta.duration_s;
-        let key = self.key.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.waveform = Some(cancel.clone());
-        let _ = std::thread::Builder::new().name("record-waveform".into()).spawn(move || {
-            // SAFETY: the pseudo-handle refers to this worker; decoding must yield to audio capture.
-            unsafe {
-                use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
-                let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-            }
-            let waveform = audio::playback::waveform(&paths, duration, &cancel);
-            pill::on_ui(move || {
-                if !cancel.load(Ordering::Relaxed) {
-                    settings_window::record_waveform(&key, waveform);
-                }
-            });
-        });
-    }
-
     pub fn action(&mut self, r: &Record, action: PlaybackAction) {
         self.new_record(&crate::records_ui::key(r));
         self.duration = r.meta.duration_s;
@@ -125,7 +89,7 @@ impl Player {
                 self.rate = index.min(2);
                 was_playing
             }
-            PlaybackAction::Prepare | PlaybackAction::Leave => return,
+            PlaybackAction::Leave => return,
         };
         self.ended = false;
         self.audio = None;

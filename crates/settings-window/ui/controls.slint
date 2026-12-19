@@ -32,6 +32,8 @@ export component Btn inherits Rectangle {
     in property <bool> small;
     // the arrow beside a button: narrow, no label
     in property <bool> narrow;
+    // no fill or border until hovered
+    in property <bool> flat;
     // corners on one side only, for a button joined to another: 0 both, 1 left, 2 right, 3 none (in the middle)
     in property <int> joined;
     callback clicked();
@@ -46,10 +48,11 @@ export component Btn inherits Rectangle {
     border-bottom-left-radius: joined == 2 || joined == 3 ? 0 : corner-radius;
     border-top-right-radius: joined == 1 || joined == 3 ? 0 : corner-radius;
     border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : corner-radius;
-    background: !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.transparentize(0.5))
+    background: flat ? Palette.foreground.with-alpha(!enabled ? 0 : ta.pressed ? 0.14 : ta.has-hover ? 0.1 : 0)
+        : !enabled ? (primary ? Palette.foreground.with-alpha(0.2) : Palette.control-background.transparentize(0.5))
         : primary ? (ta.pressed ? Palette.accent-background.darker(0.2) : ta.has-hover ? Palette.accent-background.darker(0.1) : Palette.accent-background)
         : ta.pressed ? Palette.control-background.mix(Palette.foreground, 0.9) : ta.has-hover ? Palette.control-background.mix(Palette.foreground, 0.95) : Palette.control-background;
-    border-width: primary ? 0 : 1px;
+    border-width: primary || flat ? 0 : 1px;
     border-color: Palette.border;
     animate background { duration: Look.fade; }
     label := Text {
@@ -223,7 +226,8 @@ export global Icons {
     out property <string> pause: "M 9 5 V 19 M 15 5 V 19";
     out property <string> skip-back: "M 8 4 L 4 8 L 8 12 M 4 8 H 14 A 6 6 0 0 1 14 20 H 10";
     out property <string> skip-forward: "M 16 4 L 20 8 L 16 12 M 20 8 H 10 A 6 6 0 0 0 10 20 H 14";
-    out property <string> follow: "M 5 5 H 19 M 5 9 H 19 M 5 13 H 12 M 5 17 H 12 M 17 13 V 20 M 14 17 L 17 20 L 20 17";
+    out property <string> line-back: "M 6 5 V 19 M 18 6 L 10 12 L 18 18 Z";
+    out property <string> line-forward: "M 18 5 V 19 M 6 6 L 14 12 L 6 18 Z";
 }
 
 // a small square button showing an icon (`icon`: path commands in a 24 × 24 box); `tip` names it in a hint shown
@@ -235,6 +239,9 @@ export component IconBtn inherits Rectangle {
     in property <bool> primary;
     in property <bool> active;
     in property <bool> round;
+    in property <bool> flat;
+    // the hint goes above, for a button at the window's bottom
+    in property <bool> tip-above;
     in property <[string]> items;
     // as on Btn: joined to a button beside it
     in property <int> joined;
@@ -255,6 +262,7 @@ export component IconBtn inherits Rectangle {
         joined: root.joined;
         enabled: root.enabled;
         primary: root.primary;
+        flat: root.flat;
         corner-radius: root.round ? root.width / 2 : Look.radius;
         clicked => {
             root.tip-open = false;
@@ -266,10 +274,11 @@ export component IconBtn inherits Rectangle {
             }
         }
         Path {
-            x: (parent.width - 16px) / 2;
-            y: (parent.height - 16px) / 2;
-            width: 16px;
-            height: 16px;
+            property <length> size: root.width > 30px ? 20px : 16px;
+            x: (parent.width - self.size) / 2;
+            y: (parent.height - self.size) / 2;
+            width: self.size;
+            height: self.size;
             viewbox-width: 24;
             viewbox-height: 24;
             commands: root.icon;
@@ -307,7 +316,7 @@ export component IconBtn inherits Rectangle {
     hint := PopupWindow {
         close-policy: no-auto-close;
         x: root.width - self.width;
-        y: root.height + 4px;
+        y: root.tip-above ? -self.height - 4px : root.height + 4px;
         Rectangle {
             background: Palette.background;
             border-color: Palette.border;

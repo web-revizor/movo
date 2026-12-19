@@ -542,8 +542,14 @@ msgstr "Back 10 seconds"
 msgid "Уперед на 10 секунд"
 msgstr "Forward 10 seconds"
 
-msgid "Вимкнути прокручування за реплікою"
-msgstr "Stop following the transcript"
+msgid "До поточної репліки"
+msgstr "Back to the current line"
 
-msgid "Прокручувати за реплікою"
-msgstr "Follow the transcript"
+msgid "Попередня репліка"
+msgstr "Previous line"
+
+msgid "Наступна репліка"
+msgstr "Next line"
+
+msgid "Швидкість {}"
+msgstr "Speed {}"

@@ -12,46 +12,6 @@ use crate::decode::{self, RATE};
 const BLOCK: usize = 1024;
 const BUFFER: usize = BLOCK * 6;
 const TICKS_PER_SAMPLE: i64 = 10_000_000 / RATE as i64;
-const WAVEFORM_BINS: usize = 120;
-
-pub fn waveform(paths: &[PathBuf], duration: f64, stop: &AtomicBool) -> Vec<f32> {
-    let frames = (duration * f64::from(RATE)).round() as usize;
-    if !duration.is_finite() || frames == 0 || paths.is_empty() || stop.load(Ordering::Relaxed) {
-        return Vec::new();
-    }
-    let bins = frames.min(WAVEFORM_BINS);
-    let mut peaks = vec![0.0f32; bins];
-    let mut decoded = false;
-    for path in paths {
-        let mut index = 0usize;
-        let mut track = vec![0.0f32; bins];
-        let result = decode::decode(path, stop, |samples| {
-            for &sample in samples.iter().take(frames.saturating_sub(index)) {
-                // Map samples on both tracks to the same clock; do not pile an overhang into the final bin.
-                let bin = ((index as u128 * bins as u128) / frames as u128) as usize;
-                if sample.is_finite() {
-                    track[bin] = track[bin].max(sample.abs());
-                }
-                index += 1;
-            }
-            Ok(())
-        });
-        if stop.load(Ordering::Relaxed) {
-            return Vec::new();
-        }
-        if result.is_ok() && index > 0 {
-            decoded = true;
-            for (peak, value) in peaks.iter_mut().zip(track) {
-                *peak = peak.max(value);
-            }
-        }
-    }
-    if !decoded {
-        return Vec::new();
-    }
-    let max_peak = peaks.iter().copied().fold(0.0f32, f32::max).max(1e-6);
-    peaks.into_iter().map(|p| (p / max_peak).sqrt()).collect()
-}
 
 #[derive(Clone, Debug)]
 pub struct Position {
@@ -299,11 +259,6 @@ mod tests {
         wav.write_all(&8192i16.to_le_bytes().repeat(RATE as usize)).unwrap();
         drop(wav);
         let closed = AtomicBool::new(false);
-        let peaks = waveform(std::slice::from_ref(&path), 2.0, &closed);
-        assert_eq!(peaks.len(), WAVEFORM_BINS);
-        assert!(peaks[..60].iter().all(|v| *v <= 0.001), "{peaks:?}");
-        assert!(peaks[60..].iter().all(|v| *v >= 0.999), "{peaks:?}");
-        assert!(waveform(std::slice::from_ref(&path), 2.0, &AtomicBool::new(true)).is_empty());
         let mut track = Track::open(&path, 1.25, &closed).unwrap();
         let mut out = [0.0; 64];
         assert_eq!(track.read(&mut out, &closed).unwrap(), out.len());

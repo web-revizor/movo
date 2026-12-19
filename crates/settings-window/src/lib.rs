@@ -11,6 +11,7 @@ use window_place::Place;
 
 slint::include_modules!();
 
+mod track;
 pub mod whatsnew;
 
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
@@ -229,7 +230,6 @@ pub enum RecordPhase {
 
 #[derive(Clone, Copy, Debug)]
 pub enum PlaybackAction {
-    Prepare,
     Toggle,
     Seek(f32),
     Skip(i32),
@@ -590,6 +590,18 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     let (speakers, lines) = (Rc::new(VecModel::default()), Rc::new(VecModel::default()));
     ui.set_record_speakers(ModelRc::from(speakers.clone()));
     ui.set_record_lines(ModelRc::from(lines.clone()));
+    let l: Rc<VecModel<RecordLine>> = lines.clone();
+    // asked while the window is drawn, so it reads the lines only
+    ui.on_playback_line_at(move |at| track::line_at(l.iter(), at));
+    let l = lines.clone();
+    let w = ui.as_weak();
+    ui.on_playback_step(move |by| {
+        if let Some(ui) = w.upgrade()
+            && let Some(at) = track::step(l.iter(), ui.get_playback_position(), by)
+        {
+            ask_playback(PlaybackAction::Seek(at));
+        }
+    });
     ui.on_cancel(close);
     ui.window().on_close_requested(|| {
         close();
@@ -628,14 +640,6 @@ pub fn record_playback(view: PlaybackView) {
             o.ui.set_playback_playing(view.playing);
             o.ui.set_playback_rate(view.speed);
             o.ui.set_playback_error(view.error.into());
-        }
-    });
-}
-
-pub fn record_waveform(key: &str, waveform: Vec<f32>) {
-    with(|o| {
-        if o.record.as_deref() == Some(key) {
-            o.ui.set_playback_waveform(ModelRc::new(VecModel::from(waveform)));
         }
     });
 }
@@ -837,7 +841,6 @@ pub fn record_page(view: Option<RecordView>) {
     let follow = with(|o| match view {
         Some(v) => {
             let same = o.record.as_deref() == Some(v.key.as_str()) && o.ui.get_record_open();
-            let prepare = v.playback_duration > 0.0 && (!same || o.ui.get_playback_duration() <= 0.0);
             let follow = same && o.ui.get_record_at_bottom();
             if !same {
                 o.ui.set_confirm_delete(false);
@@ -891,7 +894,9 @@ pub fn record_page(view: Option<RecordView>) {
                 speaker: l.speaker.as_str().into(),
                 hit: l.hit,
             });
-            update(&o.lines, lines.collect(), same);
+            let lines: Vec<_> = lines.collect();
+            o.ui.set_playback_parts(ModelRc::new(VecModel::from(track::parts(&lines, v.playback_duration))));
+            update(&o.lines, lines, same);
             // another record or another search: back to its first match; the same one refreshed keeps the match shown
             let hits: Vec<i32> = v.lines.iter().enumerate().filter(|(_, l)| l.hit).map(|(i, _)| i as i32).collect();
             let new_search = !same || o.ui.get_record_found() != v.found.as_str();
@@ -906,17 +911,6 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_key(v.key.as_str().into());
             o.record = Some(v.key);
             o.ui.set_record_open(true);
-            if prepare {
-                o.ui.set_playback_waveform(ModelRc::default());
-                let key = o.record.clone();
-                slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                    with(|o| {
-                        if o.record == key && o.ui.get_playback_visible() && let Some(key) = key {
-                            (o.hooks.record_playback)(key, PlaybackAction::Prepare);
-                        }
-                    });
-                });
-            }
             (follow && !jump, jump)
         }
         None => {

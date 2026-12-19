@@ -3,7 +3,8 @@
 
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
-import { RecordPlayer } from "record-player.slint";
+import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
+export { RecordLine, TrackPart }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -16,20 +17,6 @@ export struct RecordRow {
     state: int,
     retry: bool,
     percent: int,
-}
-
-// one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
-// key of its RecordSpeaker
-export struct RecordLine {
-    time: string,
-    start: float,
-    end: float,
-    who: string,
-    color: int,
-    text: string,
-    speaker: string,
-    // the search finds it
-    hit: bool,
 }
 
 // someone heard in a record; `key` stays when the name changes
@@ -62,19 +49,6 @@ export struct ModelRow {
     problem: string,
     in-use: bool,
     records: bool,
-}
-
-global Voices {
-    out property <[color]> speakers: [#d9822b, #2a9d78, #a45fd0, #d1495b, #2f8fc0, #8f9d2a];
-    public pure function of(i: int) -> color {
-        if (i == 0) {
-            return Palette.accent-background;
-        }
-        if (i < 0) {
-            return Palette.foreground.with-alpha(0.7);
-        }
-        return speakers[Math.mod(i - 1, speakers.length)];
-    }
 }
 
 // a record in the list on the left: its title and state, when and how long; a click shows it on the right
@@ -195,20 +169,24 @@ component Fact inherits HorizontalLayout {
     }
 }
 
-// one line of a record's text: time, who, what; tinted when the search finds it, more when it is the match shown
+// one line of a record's text: time, who, what; tinted when the search finds it, more when it is the match shown;
+// a click plays the record from it
 component TranscriptLine inherits Rectangle {
     in property <RecordLine> line;
     in property <bool> current;
     in property <bool> playable;
+    // heard now; `last`: the one that began last, also in the silence after it
     in property <bool> speaking;
+    in property <bool> last;
     in property <bool> follow;
     callback seek(float);
+    callback toggle();
     // raised to bring the match shown into view: `reach` asks for that
     in property <int> jump;
     callback reach();
     callback follow-line();
-    background: root.speaking ? Palette.accent-background.with-alpha(0.16)
-        : root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1) : transparent;
+    background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1)
+        : root.speaking ? Palette.foreground.with-alpha(0.08) : row-pointer.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
     animate background { duration: 150ms; }
     changed jump => {
         if root.current {
@@ -221,7 +199,7 @@ component TranscriptLine inherits Rectangle {
         }
     }
     changed follow => {
-        if root.speaking && root.follow {
+        if root.last && root.follow {
             root.follow-line();
         }
     }
@@ -230,8 +208,34 @@ component TranscriptLine inherits Rectangle {
         y: 0px;
         width: 3px;
         height: parent.height;
-        background: Palette.accent-background;
+        background: Voices.of(root.line.color);
         border-radius: 1px;
+    }
+    row-focus := FocusScope {
+        enabled: root.playable;
+        key-pressed(e) => {
+            if e.text == "\n" {
+                root.seek(root.line.start);
+                return accept;
+            }
+            if e.text == " " {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+    row-pointer := TouchArea {
+        enabled: root.playable;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-enabled: root.playable;
+        accessible-label: @tr("Відтворити з {}", root.line.time);
+        accessible-action-default => { root.seek(root.line.start); }
+        clicked => {
+            row-focus.focus();
+            root.seek(root.line.start);
+        }
     }
     HorizontalLayout {
         spacing: 12px;
@@ -239,39 +243,13 @@ component TranscriptLine inherits Rectangle {
         padding-right: 14px;
         padding-top: 5px;
         padding-bottom: 5px;
-        Rectangle {
+        Text {
             width: 62px;
-            min-height: stamp.preferred-height;
-            stamp := Text {
-                y: 0px;
-                text: root.line.time;
-                font-size: 12px;
-                color: !root.playable ? Palette.foreground.with-alpha(0.5)
-                    : stamp-pointer.has-hover || stamp-focus.has-focus || root.speaking ? Palette.accent-background : Palette.foreground.with-alpha(0.78);
-                height: self.preferred-height;
-            }
-            stamp-focus := FocusScope {
-                enabled: root.playable;
-                key-pressed(e) => {
-                    if e.text == " " || e.text == "\n" {
-                        root.seek(root.line.start);
-                        return accept;
-                    }
-                    reject
-                }
-            }
-            stamp-pointer := TouchArea {
-                enabled: root.playable;
-                mouse-cursor: pointer;
-                accessible-role: button;
-                accessible-enabled: root.playable;
-                accessible-label: @tr("Відтворити з {}", root.line.time);
-                accessible-action-default => { root.seek(root.line.start); }
-                clicked => {
-                    stamp-focus.focus();
-                    root.seek(root.line.start);
-                }
-            }
+            text: root.line.time;
+            font-size: 12px;
+            color: !root.playable ? Palette.foreground.with-alpha(0.5)
+                : row-pointer.has-hover || row-focus.has-focus || root.speaking ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+            vertical-alignment: top;
         }
         Text {
             width: 104px;
@@ -875,12 +853,54 @@ export component SettingsWindow inherits Window {
     in property <bool> playback-playing;
     in property <int> playback-rate;
     in property <string> playback-error;
-    in property <[float]> playback-waveform;
+    in property <[TrackPart]> playback-parts;
     out property <bool> playback-visible: root.page == 0 && root.record-open && !root.records-settings && root.playback-duration > 0;
-    property <bool> playback-follow: true;
+    // the line of the text at a moment (see track.rs), and the one at the place heard now
+    pure callback playback-line-at(float) -> int;
+    property <int> playback-line: root.playback-begun ? root.playback-line-at(root.playback-position) : -1;
+    property <bool> playback-begun: root.playback-visible && (root.playback-playing || root.playback-position > 0);
+    // the user scrolled the text away: it no longer follows the sound
+    in-out property <bool> playback-away;
+    out property <bool> playback-back-shown: root.playback-away && root.playback-line >= 0;
+    // the text gliding to the line heard
+    property <bool> gliding;
+    property <duration> glide-start;
+    property <length> glide-from;
+    property <length> glide-to;
+    // where the glide itself put the text: any other place is the user's
+    property <length> glide-at;
+    property <float> glide-part: root.gliding ? Math.clamp((animation-tick() - root.glide-start) / 300ms, 0, 1) : 1;
+    changed glide-part => {
+        if root.gliding {
+            let left = 1 - root.glide-part;
+            root.glide-at = root.glide-to + (root.glide-from - root.glide-to) * left * left * left;
+            root.record-scroll = root.glide-at;
+            if root.glide-part >= 1 {
+                root.gliding = false;
+            }
+        }
+    }
+    function glide(to: length) {
+        root.glide-from = root.record-scroll;
+        root.glide-at = root.record-scroll;
+        root.glide-to = to;
+        root.glide-start = animation-tick();
+        root.gliding = root.glide-from != to;
+    }
+    changed record-scroll => {
+        if root.playback-begun && Math.abs((root.record-scroll - root.glide-at) / 1px) > 1 {
+            root.gliding = false;
+            root.playback-away = true;
+        }
+    }
+    changed record-key => {
+        root.gliding = false;
+        root.playback-away = false;
+    }
     callback playback-toggle();
     callback playback-seek(float);
     callback playback-skip(int);
+    callback playback-step(int);
     callback playback-from-line(float);
     callback playback-speed-selected(int);
     callback playback-leave(string);
@@ -1648,25 +1668,6 @@ export component SettingsWindow inherits Window {
                                                 }
                                             }
                                             if root.record-note != "": Line { }
-                                            if root.playback-visible: VerticalLayout {
-                                                vertical-stretch: 0;
-                                                RecordPlayer {
-                                                    duration: root.playback-duration;
-                                                    length: root.playback-length;
-                                                    position: root.playback-position;
-                                                    time: root.playback-time;
-                                                    playing: root.playback-playing;
-                                                    rate: root.playback-rate;
-                                                    error: root.playback-error;
-                                                    waveform: root.playback-waveform;
-                                                    follow <=> root.playback-follow;
-                                                    toggle => { root.playback-toggle(); }
-                                                    seek(at) => { root.playback-seek(at); }
-                                                    skip(by) => { root.playback-skip(by); }
-                                                    speed(index) => { root.playback-speed-selected(index); }
-                                                }
-                                                Line { }
-                                            }
                                             // the search's matches in this record and the way through them, while a search runs
                                             Rectangle {
                                                 height: root.record-found != "" ? hits-bar.preferred-height : 0;
@@ -1706,33 +1707,89 @@ export component SettingsWindow inherits Window {
                                                     Line { }
                                                 }
                                             }
-                                            lines := ScrollView {
+                                            Rectangle {
                                                 vertical-stretch: 1;
-                                                content-y <=> root.record-scroll;
-                                                VerticalLayout {
-                                                    alignment: start;
-                                                    padding-top: 6px;
-                                                    padding-bottom: 6px;
-                                                    for l[i] in root.record-lines: TranscriptLine {
-                                                        line: l;
-                                                        current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
-                                                        playable: root.playback-visible && l.start >= 0;
-                                                        speaking: self.playable && (root.playback-playing || root.playback-position > 0)
-                                                            && root.playback-position >= l.start && root.playback-position < l.end;
-                                                        follow: root.playback-follow && root.playback-playing;
-                                                        seek(s) => { root.playback-from-line(s); }
-                                                        jump: root.record-jump;
-                                                        // the match in the middle of the view, as far as the text lets it
-                                                        reach => {
-                                                            root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
-                                                        }
-                                                        follow-line => {
-                                                            let from = -root.record-scroll;
-                                                            if self.y < from || self.y + self.height > from + lines.visible-height {
-                                                                root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, 30px - self.y));
+                                                lines := ScrollView {
+                                                    content-y <=> root.record-scroll;
+                                                    VerticalLayout {
+                                                        alignment: start;
+                                                        padding-top: 6px;
+                                                        padding-bottom: 6px;
+                                                        for l[i] in root.record-lines: TranscriptLine {
+                                                            line: l;
+                                                            current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                            playable: root.playback-visible && l.start >= 0;
+                                                            last: self.playable && i == root.playback-line;
+                                                            speaking: self.last && root.playback-position < l.end;
+                                                            follow: root.playback-begun && !root.playback-away;
+                                                            toggle => { root.playback-toggle(); }
+                                                            seek(s) => {
+                                                                root.playback-away = false;
+                                                                root.playback-from-line(s);
+                                                            }
+                                                            jump: root.record-jump;
+                                                            // the match in the middle of the view, as far as the text lets it
+                                                            reach => {
+                                                                root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                            }
+                                                            follow-line => {
+                                                                let from = -root.record-scroll;
+                                                                if self.y < from + 10px || self.y + self.height > from + lines.visible-height - 40px {
+                                                                    root.glide(max(min(0px, lines.visible-height - lines.content-height), min(0px, lines.visible-height / 3 - self.y)));
+                                                                }
                                                             }
                                                         }
                                                     }
+                                                }
+                                                back := Rectangle {
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
+                                                    width: back-btn.preferred-width;
+                                                    height: back-btn.height;
+                                                    border-radius: self.height / 2;
+                                                    background: Palette.background;
+                                                    drop-shadow-blur: 8px;
+                                                    drop-shadow-color: #0005;
+                                                    opacity: root.playback-back-shown ? 1 : 0;
+                                                    visible: self.opacity > 0.01;
+                                                    animate opacity, y { duration: 180ms; easing: ease-out; }
+                                                    back-btn := Btn {
+                                                        width: parent.width;
+                                                        corner-radius: self.height / 2;
+                                                        text: @tr("До поточної репліки");
+                                                        enabled: root.playback-back-shown;
+                                                        clicked => { root.playback-away = false; }
+                                                    }
+                                                }
+                                            }
+                                            if root.playback-visible: VerticalLayout {
+                                                vertical-stretch: 0;
+                                                Line { }
+                                                RecordPlayer {
+                                                    duration: root.playback-duration;
+                                                    length: root.playback-length;
+                                                    position: root.playback-position;
+                                                    time: root.playback-time;
+                                                    playing: root.playback-playing;
+                                                    rate: root.playback-rate;
+                                                    error: root.playback-error;
+                                                    parts: root.playback-parts;
+                                                    lines: root.record-lines;
+                                                    line-at(at) => { root.playback-line-at(at) }
+                                                    toggle => { root.playback-toggle(); }
+                                                    seek(at) => {
+                                                        root.playback-away = false;
+                                                        root.playback-seek(at);
+                                                    }
+                                                    skip(by) => {
+                                                        root.playback-away = false;
+                                                        root.playback-skip(by);
+                                                    }
+                                                    step(by) => {
+                                                        root.playback-away = false;
+                                                        root.playback-step(by);
+                                                    }
+                                                    speed(index) => { root.playback-speed-selected(index); }
                                                 }
                                             }
                                         }

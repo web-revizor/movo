@@ -400,6 +400,17 @@ fn keys(texts: &[&str]) {
     });
 }
 
+/// A click at a place of the window.
+fn click(x: f32, y: f32) {
+    use slint::platform::{PointerEventButton, WindowEvent};
+    let (position, button) = (slint::LogicalPosition::new(x, y), PointerEventButton::Left);
+    settings_window::with_window(|ui| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+    });
+}
+
 /// `text` pressed with `modifier` held.
 fn chord(modifier: Key, text: &str) {
     use slint::platform::WindowEvent;
@@ -1059,8 +1070,9 @@ fn main() {
                 size(960.0, 600.0);
                 use settings_window::{RecordPhase, Row, RowState};
                 let mut sample = record_view(16);
-                sample.playback_duration = 1920.0;
-                sample.playback_length = "00:32:00".into();
+                sample.meta = format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&2]));
+                sample.playback_duration = 120.0;
+                sample.playback_length = "00:02:00".into();
                 settings_window::records(&[Row {
                     key: sample.key.clone(), title: sample.title.clone(), when: sample.meta.clone(),
                     meta: String::new(), state: RowState::Done, retry: true, percent: None,
@@ -1068,10 +1080,7 @@ fn main() {
                 settings_window::record_page(Some(sample));
             }
             76 => {
-                let samples: Vec<f32> = (0..120).map(|i| if i % 17 < 3 { 0.04 } else { 0.12 + ((i * 43) % 84) as f32 / 100.0 }).collect();
-                settings_window::record_waveform(OPENED, samples);
-                settings_window::record_waveform("a-different-record", vec![0.0; 2]);
-                ok(w(|ui| ui.get_playback_waveform().row_count()) == Some(120), "waveform belongs to the open record only");
+                ok(w(|ui| ui.get_playback_parts().row_count()) == Some(16), "each line has its part of the timeline");
                 shot("record-playback");
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "the saved record has a player");
                 asked.borrow_mut().clear();
@@ -1089,15 +1098,15 @@ fn main() {
                     format!("playback {OPENED} FromLine(46.0)"),
                     format!("playback {OPENED} Speed(2)"),
                 ], "the player acts on the open record");
-                // At 960 × 600 the waveform spans the right-hand record card.
+                // At 960 × 600 the timeline spans the right-hand record card, 464 to 930 px.
                 // Drag across it through the window, rather than invoking its callbacks directly.
                 asked.borrow_mut().clear();
                 w(|ui| {
                     use slint::LogicalPosition;
                     use slint::platform::{PointerEventButton, WindowEvent};
                     let window = ui.window();
-                    let start = LogicalPosition::new(490.0, 190.0);
-                    let end = LogicalPosition::new(750.0, 190.0);
+                    let start = LogicalPosition::new(490.0, 464.0);
+                    let end = LogicalPosition::new(750.0, 464.0);
                     let button = PointerEventButton::Left;
                     window.dispatch_event(WindowEvent::PointerMoved { position: start });
                     window.dispatch_event(WindowEvent::PointerPressed { position: start, button });
@@ -1108,8 +1117,8 @@ fn main() {
                 let captured = asked.borrow();
                 let seek = captured.first().and_then(|a| a.strip_prefix(&format!("playback {OPENED} Seek(")))
                     .and_then(|s| s.strip_suffix(')')).and_then(|s| s.parse::<f32>().ok());
-                ok(seek.is_some_and(|s| (1080.0..=1260.0).contains(&s)), "dragging the waveform seeks to the final pointer");
-                ok(captured.get(1) == Some(&format!("playback {OPENED} Skip(-5)")), "the waveform takes keyboard focus on drag");
+                ok(seek.is_some_and(|s| (73.0..=74.5).contains(&s)), "dragging the timeline seeks to the final pointer");
+                ok(captured.get(1) == Some(&format!("playback {OPENED} Skip(-5)")), "the timeline takes keyboard focus on drag");
                 drop(captured);
                 settings_window::record_playback(settings_window::PlaybackView {
                     key: OPENED.into(), position: 46.5, time: "00:00:46".into(),
@@ -1117,8 +1126,48 @@ fn main() {
                 });
             }
             77 => {
+                // the pointer is still over the timeline after the drag
                 shot("record-playing");
                 ok(w(|ui| ui.get_playback_playing() && ui.get_playback_position() == 46.5) == Some(true), "the player follows its sample position");
+                ok(w(|ui| ui.get_record_scroll() < -50.0 && !ui.get_playback_away()) == Some(true), "the text glides to the line heard");
+                asked.borrow_mut().clear();
+                w(|ui| {
+                    ui.invoke_playback_step(1);
+                    ui.invoke_playback_step(-1);
+                });
+                ok(asked.borrow().as_slice() == [format!("playback {OPENED} Seek(53.0)"), format!("playback {OPENED} Seek(39.0)")], "the line buttons go to the lines beside");
+                w(|ui| {
+                    use slint::platform::WindowEvent;
+                    ui.window().dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(750.0, 300.0), delta_x: 0.0, delta_y: 400.0 });
+                });
+            }
+            78 => {
+                ok(w(|ui| ui.get_playback_back_shown()) == Some(true), "a text scrolled away offers the way back");
+                settings_window::record_playback(settings_window::PlaybackView {
+                    key: OPENED.into(), position: 103.0, time: "00:01:43".into(),
+                    playing: true, speed: 1, error: String::new(),
+                });
+            }
+            79 => {
+                shot("record-playing-away");
+                ok(w(|ui| ui.get_record_scroll() > -5.0) == Some(true), "the text stays where the user scrolled it");
+                // the button «До поточної репліки», in the middle above the player
+                click(697.0, 414.0);
+            }
+            80 => {
+                // over a line's part of the timeline: who and what
+                w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(765.0, 464.0) }));
+            }
+            81 => {
+                ok(w(|ui| !ui.get_playback_away() && ui.get_record_scroll() < -200.0) == Some(true), "the button brings the line heard back");
+                shot("record-playing-back");
+                asked.borrow_mut().clear();
+                // any place of a line plays from it
+                click(860.0, 300.0);
+                ok(asked.borrow().iter().any(|a| a.contains("FromLine(")), "a click on a line plays from it");
+                asked.borrow_mut().clear();
+                keys(&[" "]);
+                ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "and Space then pauses");
                 let mut imported = record_view(16);
                 imported.audio = false;
                 imported.imported = true;
@@ -1129,12 +1178,12 @@ fn main() {
                 imported.playback_duration = 0.0;
                 settings_window::record_page(Some(imported));
             }
-            78 => {
+            82 => {
                 ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
                 settings_window::close();
             }
-            81..=87 => whatsnew.step(i - 81, &ok),
-            88 => {
+            85..=91 => whatsnew.step(i - 85, &ok),
+            92 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
