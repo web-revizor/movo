@@ -642,3 +642,39 @@ msgstr "Could not save the choice"
 
 msgid "Реплік без змін у словах: {}"
 msgstr "Lines with the same words: {}"
+
+msgid "файл пошкоджено"
+msgstr "the file is damaged"
+
+msgid "Робота"
+msgstr "Work"
+
+msgid "Дім"
+msgstr "Home"
+
+msgid "Усі категорії"
+msgstr "All categories"
+
+msgid "Без категорії"
+msgstr "No category"
+
+msgid "Категорії: {}"
+msgstr "Categories: {}"
+
+msgid "Усі люди"
+msgstr "Everyone"
+
+msgid "Люди: {}"
+msgstr "People: {}"
+
+msgid "Нова людина"
+msgstr "New person"
+
+msgid "Людина з таким ім'ям уже є"
+msgstr "There is already a person with this name"
+
+msgid "Категорія з такою назвою вже є"
+msgstr "There is already a category with this name"
+
+msgid "Не вдалося зберегти зміни"
+msgstr "Could not save the changes"

@@ -9,7 +9,8 @@ mod po;
 fn main() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../translations");
     let en = root.join("en/LC_MESSAGES/texts.po");
-    println!("cargo:rerun-if-changed={}", en.display());
+    // relative: worktrees that share a build cache each watch their own file
+    println!("cargo:rerun-if-changed=../../translations/en/LC_MESSAGES/texts.po");
     let text = std::fs::read_to_string(&en).unwrap_or_else(|e| panic!("{}: {e}", en.display()));
     let mut pairs = po::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", en.display()));
     pairs.retain(|(id, s)| !id.is_empty() && !s.is_empty());

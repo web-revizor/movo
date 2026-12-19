@@ -1,0 +1,110 @@
+// Parts shared by the window's sections.
+
+import { Palette, LineEdit } from "std-widgets.slint";
+import { IconBtn, Icons } from "controls.slint";
+
+// A name with a pencil; a click opens a field in its place. `small`: in a row of a list
+export component TitleEdit inherits Rectangle {
+    in property <string> title;
+    in property <bool> editing;
+    in property <bool> small;
+    callback start();
+    // the tick, Enter or the field left: keep the typed name; Esc: drop it
+    callback commit();
+    callback cancel();
+    callback typed(string);
+    height: small ? 28px : 32px;
+    HorizontalLayout {
+        spacing: 4px;
+        opacity: root.editing ? 0 : 1;
+        visible: self.opacity > 0;
+        animate opacity { duration: 120ms; }
+        name := Text {
+            text: root.title;
+            font-size: root.small ? 14px : 17px;
+            font-weight: root.small ? 400 : 600;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.start(); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconBtn {
+                icon: Icons.pencil;
+                tip: @tr("Перейменувати");
+                clicked => { root.start(); }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.editing: HorizontalLayout {
+        spacing: 2px;
+        field := LineEdit {
+            horizontal-stretch: 1;
+            font-size: root.small ? 14px : 15px;
+            init => {
+                self.text = root.title;
+                root.typed(self.text);
+                self.focus();
+                self.select-all();
+            }
+            edited(t) => { root.typed(t); }
+            accepted => { root.commit(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.cancel();
+                    return accept;
+                }
+                reject
+            }
+            changed has-focus => {
+                if !self.has-focus {
+                    root.commit();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 4px;
+                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
+                animate background { duration: 120ms; }
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
+                    stroke: Palette.accent-background;
+                    stroke-width: 2.2px;
+                    fill: transparent;
+                }
+                tick := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.commit(); }
+                }
+            }
+        }
+    }
+}
+
+export component Card inherits Rectangle {
+    background: Palette.control-background;
+    border-color: Palette.border;
+    border-width: 1px;
+    border-radius: 8px;
+    VerticalLayout {
+        @children
+    }
+}
+
+export component Line inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}

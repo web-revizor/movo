@@ -50,6 +50,14 @@ fn from_langid(id: u16) -> Lang {
     if id & 0x3ff == 0x22 { Lang::Uk } else { Lang::En }
 }
 
+/// `s` as a search compares it: lower case, and ’ ʼ ‘ as '.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if matches!(c, '\u{2019}' | '\u{02BC}' | '\u{2018}') { '\'' } else { c })
+        .collect()
+}
+
 /// What the Slint windows' bundled translations call the language ("" is the Ukrainian they are written in).
 pub fn slint_code(lang: Lang) -> &'static str {
     match lang {
@@ -171,6 +179,13 @@ mod tests {
         }
         assert!(used.len() > 20, "the scan found the texts ({})", used.len());
         check("texts", used);
+    }
+
+    #[test]
+    fn the_compiled_table_is_the_file_s() {
+        for (id, s) in po_file("texts") {
+            assert_eq!(english(&id), Some(s.as_str()), "{id}");
+        }
     }
 
     #[test]

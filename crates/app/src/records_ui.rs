@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use records::{Record, State, Who};
+use records::{Book, Record, State, Who};
 use settings_window::{CompareLine, CompareView, Mark, PassCard, RecordView, Row, RowState, Speaker, TextLine};
 use texts::{tr, trf};
 
@@ -33,7 +33,7 @@ pub struct PassesNow {
     pub waiting: Vec<PathBuf>,
 }
 
-pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row> {
+pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow, book: &Book) -> Vec<Row> {
     list.iter()
         .map(|r| {
             let running = now.running.as_ref().filter(|(d, _)| *d == r.dir);
@@ -53,6 +53,8 @@ pub fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row
                 },
                 retry: r.can_retry() && running.is_none() && !now.waiting.contains(&r.dir),
                 percent: running.map(|(_, s)| s.percent),
+                people: book.people_of(&r.meta).iter().map(|p| p.id).collect(),
+                categories: book.categories_of(&r.meta),
             }
         })
         .collect()
@@ -212,7 +214,7 @@ fn how(r: &Record, new: &records::Meta, voices_before: usize, voices_now: usize)
 }
 
 /// The record's page; the lines that `query` finds are marked.
-pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
+pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> RecordView {
     let (_, lines, draft) = records::text(r);
     let hits = records::hits(&r.meta, &lines, query);
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
@@ -253,9 +255,20 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
         voices: r.meta.voices,
         details: details(r, heard.len()),
         compare: compare(r, &lines),
+        categories: book.categories_of(&r.meta),
+        own_categories: r.meta.categories.is_some(),
         speakers: heard
             .into_iter()
-            .map(|w| Speaker { key: records::speaker_key(w), name: records::speaker_name(&r.meta, w), color: color(w) })
+            .map(|w| {
+                let key = records::speaker_key(w);
+                Speaker {
+                    name: records::speaker_name(&r.meta, w),
+                    color: color(w),
+                    person: r.meta.people.get(&key).copied().filter(|p| book.person(*p).is_some()),
+                    named: r.meta.names.contains_key(&key),
+                    key,
+                }
+            })
             .collect(),
         found: query.trim().to_string(),
         lines: lines
@@ -325,6 +338,37 @@ pub fn format_of(path: &Path, asked: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn rows(list: &[Record], today: (i32, u32, u32), now: &PassesNow) -> Vec<Row> {
+        super::rows(list, today, now, &Book::default())
+    }
+
+    fn page(r: &Record, today: (i32, u32, u32), query: &str) -> RecordView {
+        super::page(r, today, query, &Book::default())
+    }
+
+    #[test]
+    fn people_and_categories_show_in_the_row_and_on_the_page() {
+        let d = root("people");
+        let mut r = record(&d, State::Done, None);
+        let lines = [1, 2].map(|n| records::Line { start: n as f64, end: None, who: Who::Speaker(n), text: "a".into() });
+        std::fs::write(r.dir.join("record.md"), records::to_markdown("T", &lines)).unwrap();
+        let mut book = Book::default();
+        let (known, gone) = (book.add_person("Олена").unwrap(), book.add_person("Петро").unwrap());
+        book.put(known, 2, true);
+        records::assign(&mut r, "speaker:1", book.person(known)).unwrap();
+        records::assign(&mut r, "speaker:2", book.person(gone)).unwrap();
+        book.remove_person(gone);
+        let row = &super::rows(&[r.clone()], records::today(), &PassesNow::default(), &book)[0];
+        assert_eq!((row.people.clone(), row.categories.clone()), (vec![known], vec![2]));
+        let p = super::page(&r, records::today(), "", &book);
+        assert_eq!(p.speakers.iter().map(|s| (s.name.as_str(), s.person, s.named)).collect::<Vec<_>>(), [("Олена", Some(known), true), ("Петро", None, true)]);
+        assert_eq!((p.categories, p.own_categories), (vec![2], false));
+        records::set_categories(&mut r, Some(vec![])).unwrap();
+        let p = super::page(&r, records::today(), "", &book);
+        assert_eq!((p.categories, p.own_categories), (vec![], true));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     fn root(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("movo-records-ui-{name}-{}", std::process::id()));

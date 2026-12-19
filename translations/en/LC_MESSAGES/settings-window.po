@@ -134,9 +134,6 @@ msgstr "Recordings"
 msgid "Записів ще немає. Натисніть «Записати розмову», щоб почати."
 msgstr "No recordings yet. Click “Record a conversation” to start."
 
-msgid "Зберегти {}"
-msgstr "Save {}"
-
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
 
@@ -181,9 +178,6 @@ msgstr "Otherwise they stay on the computer after Movo is uninstalled"
 
 msgid "Зупинити запис"
 msgstr "Stop recording"
-
-msgid "Копіювати"
-msgstr "Copy"
 
 msgid "Мовець 1, Мовець 2… у кожній розмові окремо"
 msgstr "Speaker 1, Speaker 2… in each conversation separately"
@@ -497,9 +491,6 @@ msgstr "Search recordings"
 msgid "Нічого не знайдено"
 msgstr "Nothing found"
 
-msgid "Спробуйте інші слова або очистьте пошук."
-msgstr "Try other words or clear the search."
-
 msgid "У тексті цього запису збігів немає"
 msgstr "No matches in this recording's text"
 
@@ -511,9 +502,6 @@ msgstr "Previous match"
 
 msgid "Наступний збіг"
 msgstr "Next match"
-
-msgid "Імпортувати розмову"
-msgstr "Import a conversation"
 
 msgid "Пауза"
 msgstr "Pause"
@@ -571,3 +559,84 @@ msgstr "Stop playback"
 
 msgid "Послухати репліку {}"
 msgstr "Listen to the line at {}"
+
+msgid "Люди"
+msgstr "People"
+
+msgid "Нова людина"
+msgstr "New person"
+
+msgid "Ім'я або категорія"
+msgstr "Name or category"
+
+msgid "Додати «{}»"
+msgstr "Add “{}”"
+
+msgid "Тут будуть люди з ваших розмов."
+msgstr "People from your conversations will be here."
+
+msgid "Натисніть на мовця в записі й скажіть, хто це, або додайте людину тут."
+msgstr "Click a speaker in a recording and say who it is, or add a person here."
+
+msgid "Виберіть людину ліворуч."
+msgstr "Choose a person on the left."
+
+msgid "Ім'я в записах лишиться."
+msgstr "Recordings keep the name."
+
+msgid "Категорії людини"
+msgstr "This person's categories"
+
+msgid "Нова категорія"
+msgstr "New category"
+
+msgid "Записи: {}"
+msgstr "Recordings: {}"
+
+msgid "Натисніть на мовця в записі й виберіть цю людину."
+msgstr "Click a speaker in a recording and choose this person."
+
+msgid "Усі категорії"
+msgstr "All categories"
+
+msgid "Без категорії"
+msgstr "No category"
+
+msgid "Усі люди"
+msgstr "Everyone"
+
+msgid "Натисніть на мовця в записі, щоб сказати, хто це."
+msgstr "Click a speaker in a recording to say who it is."
+
+msgid "Нікого не знайдено"
+msgstr "Nobody found"
+
+msgid "Узяти категорії людей"
+msgstr "Use the people's categories"
+
+msgid "Прибрати ім'я"
+msgstr "Remove the name"
+
+msgid "Впишіть ім'я того, хто говорить. Потім його можна буде вибрати і в інших записах."
+msgstr "Type who is speaking. You can then choose them in other recordings too."
+
+msgid "Додати категорію"
+msgstr "Add a category"
+
+msgid "Змінити"
+msgstr "Change"
+
+msgid "Відкрити файл"
+msgstr "Open a file"
+
+msgid "Копіювати текст"
+msgstr "Copy the text"
+
+msgid "Хто говорить"
+msgstr "Who speaks"
+
+msgid "Категорії"
+msgstr "Categories"
+
+msgid "Спробуйте інші слова або змініть фільтри."
+msgstr "Try other words or change the filters."

@@ -14,6 +14,7 @@ mod live;
 mod models_ui;
 mod offers;
 mod paste_log;
+mod people_ui;
 mod procs;
 mod recognizer;
 mod record_mode;

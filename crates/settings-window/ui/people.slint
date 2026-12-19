@@ -1,0 +1,914 @@
+// People and their categories: the marks in the lists, the lists that open over the window (filters, who speaks, a
+// record's categories) and the section «Люди». The values and the answers go through the global `People`, filled by
+// crates/settings-window/src/people.rs.
+
+import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
+import { Btn, IconBtn, Icons } from "controls.slint";
+import { Card, Line, TitleEdit } from "parts.slint";
+
+// a category; `on`: ticked where it can be
+export struct Tag {
+    id: int,
+    name: string,
+    on: bool,
+}
+
+// a person with their categories; in the list of who speaks `kind` 1 adds the name typed, 2 takes the name away
+export struct PersonRow {
+    kind: int,
+    id: int,
+    name: string,
+    on: bool,
+    tags: [Tag],
+}
+
+export struct PersonRecord {
+    key: string,
+    title: string,
+    when: string,
+}
+
+export global People {
+    in property <[Tag]> categories;
+    // the section: the people the search there finds, how many there are in all, the one open (0 none)
+    in property <[PersonRow]> list;
+    in property <int> total;
+    in-out property <int> open;
+    in property <PersonRow> person;
+    in property <[PersonRecord]> person-records;
+    // the name typed in the search is nobody's yet
+    in property <string> list-new;
+    callback look(string);
+    callback show(int);
+    // a blank name: a new person to be named at once
+    callback add(string);
+    callback rename(int, string);
+    callback remove(int);
+    callback put(int, int, bool);
+    callback add-category(int, string);
+    callback rename-category(int, string);
+    callback remove-category(int);
+    // the name being changed: "person", "category:<id>" ("" none), and what is typed
+    in-out property <string> editing;
+    in-out property <string> edit-text;
+    // the question before deleting: the person's or the category's id (0 none)
+    in-out property <int> confirm-person;
+    in-out property <int> confirm-category;
+
+    // the filters over the records: several categories (id 0: records with none) and several people
+    in property <[Tag]> filter-categories;
+    in property <bool> filter-none;
+    in property <[PersonRow]> filter-people;
+    in property <int> categories-chosen;
+    in property <int> people-chosen;
+    in property <string> categories-text;
+    in property <string> people-text;
+    callback filter-look(string);
+    callback filter-category(int);
+    callback filter-person(int);
+    callback clear-categories();
+    callback clear-people();
+
+    // who speaks: the people the typed name or category finds; `picks[pick-at]` is taken by Enter (-1: none)
+    in property <[PersonRow]> picks;
+    in-out property <int> pick-at: -1;
+    callback pick-look(string, string);
+    callback pick(string, int);
+
+    // the open record's categories, and whether they were given to it by hand
+    in property <[Tag]> record-categories;
+    in property <[Tag]> record-checks;
+    in property <bool> record-own;
+    callback record-put(int);
+    callback record-as-people();
+    callback record-add-category(string);
+}
+
+global Cats {
+    out property <[color]> colors: [#3f8fe0, #d99a1e, #a26be0, #2fa583, #dd6b6b, #8d9d35];
+    public pure function of(id: int) -> color {
+        return id <= 0 ? Palette.foreground.with-alpha(0.4) : colors[Math.mod(id - 1, colors.length)];
+    }
+}
+
+export component TagMark inherits HorizontalLayout {
+    in property <Tag> tag;
+    spacing: 5px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: Cats.of(root.tag.id);
+        }
+    }
+    Text {
+        text: root.tag.name;
+        font-size: 12px;
+        vertical-alignment: center;
+        color: Palette.foreground.with-alpha(0.8);
+    }
+}
+
+// categories in one line; what has no room is cut
+export component TagLine inherits Rectangle {
+    in property <[Tag]> tags;
+    min-width: 0px;
+    height: 16px;
+    clip: true;
+    HorizontalLayout {
+        x: 0;
+        width: self.preferred-width;
+        spacing: 10px;
+        for t in root.tags: TagMark { tag: t; }
+    }
+}
+
+// a button that opens a list over the window: it tells where the list goes while it is open
+export component DropBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    in property <bool> active;
+    callback clicked();
+    callback placed(length, length);
+    property <length> at-x: self.absolute-position.x;
+    property <length> at-y: self.absolute-position.y;
+    function place() {
+        if root.open {
+            root.placed(root.at-x, root.at-y + root.height + 4px);
+        }
+    }
+    changed open => { root.place(); }
+    changed at-x => { root.place(); }
+    changed at-y => { root.place(); }
+    height: 26px;
+    min-width: 60px;
+    preferred-width: label.preferred-width + 34px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: root.active || root.open ? Palette.accent-background : Palette.border;
+    background: ta.has-hover || root.open ? Palette.control-background.mix(Palette.foreground, 0.93) : Palette.control-background;
+    animate background, border-color { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        x: 9px;
+        y: (parent.height - self.height) / 2 - 1px;
+        width: parent.width - 30px;
+        text: root.text;
+        font-size: 12px;
+        overflow: elide;
+    }
+    Path {
+        x: parent.width - 18px;
+        y: (parent.height - 10px) / 2;
+        width: 10px;
+        height: 10px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        commands: "M 2 4 L 6 8 L 10 4";
+        stroke: Palette.foreground.with-alpha(0.8);
+        stroke-width: 1.4px;
+        fill: transparent;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 7px;
+        border-width: fs.has-focus ? 2px : 0;
+        border-color: Palette.foreground;
+    }
+}
+
+// a list over the window at `at-x`, `at-y`, kept inside it; a click outside closes it
+component Popover inherits Rectangle {
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <length> panel-width: 250px;
+    // the most a scrolling part may take
+    out property <length> room: max(120px, root.height - root.at-y - 130px);
+    callback close();
+    TouchArea {
+        clicked => { root.close(); }
+        // the pages under it stay where they are
+        scroll-event(e) => { accept }
+    }
+    panel := Rectangle {
+        property <length> drop: -6px;
+        x: max(8px, min(root.at-x, root.width - self.width - 8px));
+        y: root.at-y + self.drop;
+        width: root.panel-width;
+        height: inside.preferred-height;
+        opacity: 0;
+        init => {
+            self.opacity = 1;
+            self.drop = 0px;
+        }
+        animate opacity, drop { duration: 140ms; easing: ease-out; }
+        animate height { duration: 120ms; easing: ease-out; }
+        background: Palette.background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 8px;
+        drop-shadow-blur: 12px;
+        drop-shadow-color: #0006;
+        clip: true;
+        TouchArea { }
+        inside := VerticalLayout {
+            y: 0;
+            height: self.preferred-height;
+            padding: 6px;
+            spacing: 4px;
+            @children
+        }
+    }
+}
+
+// a line of an open list: a tick that can be put or taken, the name, then its categories
+component CheckRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> marked;
+    in property <color> mark;
+    in property <[Tag]> tags;
+    callback toggled();
+    height: 30px;
+    border-radius: 4px;
+    background: ta.has-hover || fs.has-focus ? Palette.foreground.with-alpha(0.07) : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(); }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 4px;
+                border-width: root.on ? 0 : 1px;
+                border-color: Palette.foreground.with-alpha(0.5);
+                background: root.on ? Palette.accent-background : transparent;
+                animate background { duration: 120ms; }
+                Path {
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 4 12.5 l 5 5 l 11 -12";
+                    stroke: Palette.accent-foreground;
+                    stroke-width: 2px;
+                    fill: transparent;
+                    opacity: root.on ? 1 : 0;
+                    animate opacity { duration: 120ms; }
+                }
+            }
+        }
+        if root.marked: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: root.mark;
+            }
+        }
+        Text {
+            horizontal-stretch: root.tags.length > 0 ? 0 : 1;
+            text: root.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.tags.length > 0: VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            TagLine { tags: root.tags; }
+        }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component Note inherits Text {
+    font-size: 12px;
+    wrap: word-wrap;
+    color: Palette.foreground.with-alpha(0.7);
+}
+
+// a field that gives its text on Enter and is then empty again
+component NewField inherits LineEdit {
+    callback given(string);
+    callback escaped();
+    accepted(t) => {
+        self.text = "";
+        root.given(t);
+    }
+    key-pressed(e) => {
+        if e.text == Key.Escape {
+            if self.text != "" {
+                self.text = "";
+            } else {
+                root.escaped();
+            }
+            return accept;
+        }
+        reject
+    }
+}
+
+// the categories the records are filtered by, several at once
+export component CategoryFilter inherits Popover {
+    panel-width: 230px;
+    ScrollView {
+        height: min(rows.preferred-height, root.room);
+        rows := VerticalLayout {
+            alignment: start;
+            CheckRow {
+                text: @tr("Усі категорії");
+                on: People.categories-chosen == 0;
+                toggled => { People.clear-categories(); }
+            }
+            for t in People.filter-categories: CheckRow {
+                text: t.name;
+                on: t.on;
+                marked: true;
+                mark: Cats.of(t.id);
+                toggled => { People.filter-category(t.id); }
+            }
+            CheckRow {
+                text: @tr("Без категорії");
+                on: People.filter-none;
+                toggled => { People.filter-category(0); }
+            }
+        }
+    }
+}
+
+// the people the records are filtered by, several at once; looked for by name or category
+export component PeopleFilter inherits Popover {
+    panel-width: 290px;
+    field := LineEdit {
+        placeholder-text: @tr("Ім'я або категорія");
+        init => { self.focus(); }
+        edited(t) => { People.filter-look(t); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+    }
+    ScrollView {
+        height: min(rows.preferred-height, root.room);
+        rows := VerticalLayout {
+            alignment: start;
+            if field.text == "": CheckRow {
+                text: @tr("Усі люди");
+                on: People.people-chosen == 0;
+                toggled => { People.clear-people(); }
+            }
+            for p in People.filter-people: CheckRow {
+                text: p.name;
+                on: p.on;
+                tags: p.tags;
+                toggled => { People.filter-person(p.id); }
+            }
+            if People.filter-people.length == 0: HorizontalLayout {
+                padding: 8px;
+                Note {
+                    text: People.total == 0 ? @tr("Натисніть на мовця в записі, щоб сказати, хто це.") : @tr("Нікого не знайдено");
+                }
+            }
+        }
+    }
+}
+
+// the open record's categories
+export component RecordCategories inherits Popover {
+    panel-width: 230px;
+    ScrollView {
+        height: min(rows.preferred-height, root.room - 70px);
+        rows := VerticalLayout {
+            alignment: start;
+            for t in People.record-checks: CheckRow {
+                text: t.name;
+                on: t.on;
+                marked: true;
+                mark: Cats.of(t.id);
+                toggled => { People.record-put(t.id); }
+            }
+        }
+    }
+    if People.record-own: Btn {
+        small: true;
+        flat: true;
+        text: @tr("Узяти категорії людей");
+        clicked => { People.record-as-people(); }
+    }
+    NewField {
+        placeholder-text: @tr("Нова категорія");
+        given(t) => { People.record-add-category(t); }
+        escaped => { root.close(); }
+    }
+}
+
+// who a speaker is: the people found by a name or a category, the typed name as a new person, no name
+export component PersonPicker inherits Popover {
+    // the speaker, as the record keeps them
+    in property <string> speaker;
+    callback picked(int);
+    panel-width: 290px;
+    property <length> row-height: 32px;
+    function move(by: int) {
+        if People.picks.length > 0 {
+            People.pick-at = Math.clamp(People.pick-at + by, 0, People.picks.length - 1);
+            scroll.content-y = Math.clamp(scroll.content-y, scroll.height - (People.pick-at + 1) * root.row-height, -People.pick-at * root.row-height);
+        }
+    }
+    LineEdit {
+        placeholder-text: @tr("Ім'я або категорія");
+        init => { self.focus(); }
+        edited(t) => { People.pick-look(root.speaker, t); }
+        accepted => {
+            if People.pick-at >= 0 && People.pick-at < People.picks.length {
+                root.picked(People.pick-at);
+            } else {
+                root.close();
+            }
+        }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.move(1);
+                return accept;
+            }
+            if e.text == Key.UpArrow {
+                root.move(-1);
+                return accept;
+            }
+            reject
+        }
+    }
+    scroll := ScrollView {
+        height: min(People.picks.length * root.row-height, root.room);
+        VerticalLayout {
+            alignment: start;
+            for p[i] in People.picks: Rectangle {
+                height: root.row-height;
+                border-radius: 4px;
+                background: i == People.pick-at || ta.has-hover ? Palette.foreground.with-alpha(0.08) : transparent;
+                Rectangle {
+                    x: 0;
+                    width: 3px;
+                    height: p.on ? 14px : 0;
+                    border-radius: 1.5px;
+                    background: Palette.accent-background;
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 8px;
+                    spacing: 10px;
+                    Text {
+                        horizontal-stretch: p.kind == 0 && p.tags.length > 0 ? 0 : 1;
+                        text: p.kind == 1 ? @tr("Додати «{}»", p.name) : p.kind == 2 ? @tr("Прибрати ім'я") : p.name;
+                        color: p.kind == 1 ? Palette.accent-background : Palette.foreground;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
+                    if p.tags.length > 0: VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        TagLine { tags: p.tags; }
+                    }
+                }
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.picked(i); }
+                }
+            }
+        }
+    }
+    if People.picks.length == 0: HorizontalLayout {
+        padding: 6px;
+        Note { text: @tr("Впишіть ім'я того, хто говорить. Потім його можна буде вибрати і в інших записах."); }
+    }
+}
+
+// a category that a click puts the person in or takes them out of
+component TagToggle inherits Rectangle {
+    in property <Tag> tag;
+    callback toggled();
+    height: 26px;
+    width: name.preferred-width + 36px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: root.tag.on ? Cats.of(root.tag.id) : Palette.border;
+    background: Cats.of(root.tag.id).with-alpha(root.tag.on ? 0.22 : ta.has-hover ? 0.1 : 0);
+    animate background, border-color { duration: 120ms; }
+    accessible-role: checkbox;
+    accessible-label: root.tag.name;
+    accessible-checkable: true;
+    accessible-checked: root.tag.on;
+    accessible-action-default => { root.toggled(); }
+    Rectangle {
+        x: 11px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: Cats.of(root.tag.id);
+    }
+    name := Text {
+        x: 25px;
+        y: (parent.height - self.height) / 2 - 1px;
+        text: root.tag.name;
+        font-size: 12px;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " || e.text == "\n" {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+    Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 16px;
+        border-width: fs.has-focus ? 2px : 0;
+        border-color: Palette.foreground;
+    }
+}
+
+component PersonItem inherits Rectangle {
+    in property <PersonRow> person;
+    in property <bool> selected;
+    callback clicked();
+    min-height: 40px;
+    border-radius: 6px;
+    background: root.selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    animate background { duration: 120ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        spacing: 3px;
+        alignment: center;
+        Text {
+            text: root.person.name;
+            font-weight: root.selected ? 600 : 400;
+            overflow: elide;
+        }
+        if root.person.tags.length > 0: TagLine { tags: root.person.tags; }
+    }
+}
+
+component Title inherits Text {
+    font-weight: 600;
+    font-size: 13px;
+}
+
+// the section «Люди»: the people on the left, the open one and all the categories on the right
+export component PeoplePage inherits VerticalLayout {
+    callback open-record(string);
+    spacing: 10px;
+    function commit(keep: bool) {
+        let what = People.editing;
+        let text = People.edit-text;
+        People.editing = "";
+        if keep && what == "person" {
+            People.rename(People.open, text);
+        } else if keep && what != "" {
+            People.rename-category(root.category, text);
+        }
+    }
+    // the category whose name is being changed
+    property <int> category;
+    HorizontalLayout {
+        padding-left: 4px;
+        spacing: 8px;
+        Text {
+            text: @tr("Люди");
+            font-size: 17px;
+            font-weight: 600;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Btn {
+            small: true;
+            primary: true;
+            text: @tr("Нова людина");
+            clicked => {
+                root.commit(true);
+                search.text = "";
+                People.look("");
+                People.add("");
+            }
+        }
+    }
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 10px;
+        Card {
+            width: 256px;
+            HorizontalLayout {
+                padding: 6px;
+                padding-bottom: 2px;
+                search := LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: @tr("Ім'я або категорія");
+                    edited(t) => { People.look(t); }
+                    key-pressed(e) => {
+                        if e.text == Key.Escape && self.text != "" {
+                            self.text = "";
+                            People.look("");
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 4px;
+                    spacing: 2px;
+                    for p in People.list: PersonItem {
+                        person: p;
+                        selected: People.open == p.id;
+                        clicked => {
+                            root.commit(true);
+                            People.show(p.id);
+                        }
+                    }
+                    if People.list-new != "": HorizontalLayout {
+                        padding: 4px;
+                        Btn {
+                            small: true;
+                            text: @tr("Додати «{}»", People.list-new);
+                            clicked => {
+                                search.text = "";
+                                People.add(People.list-new);
+                            }
+                        }
+                        Rectangle { }
+                    }
+                    if People.list.length == 0 && People.list-new == "": HorizontalLayout {
+                        padding: 10px;
+                        Note { text: @tr("Тут будуть люди з ваших розмов."); }
+                    }
+                }
+            }
+        }
+        ScrollView {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                if People.open == 0: Card {
+                    HorizontalLayout {
+                        padding: 16px;
+                        Text {
+                            text: People.total == 0 ? @tr("Натисніть на мовця в записі й скажіть, хто це, або додайте людину тут.") : @tr("Виберіть людину ліворуч.");
+                            wrap: word-wrap;
+                            color: Palette.foreground.with-alpha(0.7);
+                        }
+                    }
+                }
+                if People.open != 0: HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 8px;
+                    TitleEdit {
+                        horizontal-stretch: 1;
+                        title: People.person.name;
+                        editing: People.editing == "person";
+                        start => {
+                            root.commit(true);
+                            People.editing = "person";
+                        }
+                        typed(t) => { People.edit-text = t; }
+                        commit => {
+                            if People.editing == "person" {
+                                root.commit(true);
+                            }
+                        }
+                        cancel => { root.commit(false); }
+                    }
+                    if People.confirm-person != People.open: VerticalLayout {
+                        alignment: center;
+                        IconBtn {
+                            icon: Icons.trash;
+                            tip: @tr("Видалити");
+                            clicked => {
+                                root.commit(true);
+                                People.confirm-person = People.open;
+                            }
+                        }
+                    }
+                    if People.confirm-person == People.open: VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Note {
+                                text: @tr("Ім'я в записах лишиться.");
+                                wrap: no-wrap;
+                                vertical-alignment: center;
+                            }
+                            Btn {
+                                small: true;
+                                text: @tr("Так, видалити");
+                                clicked => { People.remove(People.open); }
+                            }
+                            Btn {
+                                small: true;
+                                text: @tr("Ні");
+                                clicked => { People.confirm-person = 0; }
+                            }
+                        }
+                    }
+                }
+                if People.open != 0: Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 8px;
+                        Title { text: @tr("Категорії людини"); }
+                        FlexboxLayout {
+                            spacing: 6px;
+                            cross-axis-alignment: center;
+                            alignment: start;
+                            for t in People.person.tags: TagToggle {
+                                tag: t;
+                                toggled => { People.put(People.open, t.id, !t.on); }
+                            }
+                            NewField {
+                                width: 180px;
+                                placeholder-text: @tr("Нова категорія");
+                                given(t) => { People.add-category(People.open, t); }
+                            }
+                        }
+                    }
+                }
+                if People.open != 0: Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        padding-bottom: 8px;
+                        spacing: 4px;
+                        Title { text: @tr("Записи: {}", People.person-records.length); }
+                        if People.person-records.length == 0: Note {
+                            height: 26px;
+                            text: @tr("Натисніть на мовця в записі й виберіть цю людину.");
+                        }
+                        for r in People.person-records: HorizontalLayout {
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: r.title;
+                                    overflow: elide;
+                                }
+                                Note {
+                                    text: r.when;
+                                    wrap: no-wrap;
+                                    overflow: elide;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Btn {
+                                    small: true;
+                                    text: @tr("Відкрити");
+                                    clicked => { root.open-record(r.key); }
+                                }
+                            }
+                        }
+                    }
+                }
+                Card {
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 4px;
+                        Title { text: @tr("Усі категорії"); }
+                        for c in People.categories: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 8px;
+                                    height: 8px;
+                                    border-radius: 4px;
+                                    background: Cats.of(c.id);
+                                }
+                            }
+                            TitleEdit {
+                                horizontal-stretch: 1;
+                                small: true;
+                                title: c.name;
+                                editing: People.editing == "category:" + c.id;
+                                start => {
+                                    root.commit(true);
+                                    root.category = c.id;
+                                    People.editing = "category:" + c.id;
+                                }
+                                typed(t) => { People.edit-text = t; }
+                                commit => {
+                                    if People.editing == "category:" + c.id {
+                                        root.commit(true);
+                                    }
+                                }
+                                cancel => { root.commit(false); }
+                            }
+                            if People.confirm-category != c.id: VerticalLayout {
+                                alignment: center;
+                                IconBtn {
+                                    icon: Icons.trash;
+                                    tip: @tr("Видалити");
+                                    clicked => {
+                                        root.commit(true);
+                                        People.confirm-category = c.id;
+                                    }
+                                }
+                            }
+                            if People.confirm-category == c.id: VerticalLayout {
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Btn {
+                                        small: true;
+                                        text: @tr("Так, видалити");
+                                        clicked => { People.remove-category(c.id); }
+                                    }
+                                    Btn {
+                                        small: true;
+                                        text: @tr("Ні");
+                                        clicked => { People.confirm-category = 0; }
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-top: 4px;
+                            NewField {
+                                width: 220px;
+                                placeholder-text: @tr("Нова категорія");
+                                given(t) => { People.add-category(0, t); }
+                            }
+                            Rectangle { }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -54,7 +54,7 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 - Any mouse button or key as the trigger, with or without Ctrl / Alt / Shift / Win. The program learns it from two presses.
 - Optional paragraphs for long texts, automatic gain for quiet microphones.
 - The first letter and the end of the text as you choose, or automatic: a capital letter at the start of a sentence, no period when you dictate into the middle of one.
-- Conversation records: your microphone and the other side's sound apart, the text with times and who said what (speakers can be renamed), copy or save as .md / .txt. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately; the new text is shown beside the old one with the changes marked, and you choose which to keep. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
+- Conversation records: your microphone and the other side's sound apart, the text with times and who said what, copy or save as .md / .txt. Say who each speaker is once and choose them again in other conversations; sort people into categories such as work and home, and show only the recordings of the people and categories you choose. Audio and video files (MP3, M4A, WAV, FLAC, WMA, MP4…) can be imported the same way. A record can be processed again with the number of people in it, which splits the voices more accurately; the new text is shown beside the old one with the changes marked, and you choose which to keep. When a program (Telegram, Zoom, Teams, a browser…) starts a call, Movo offers to record it; the recording ends by itself when the call is over. Nothing is recorded without your click, and everything stays on your PC.
 - A more accurate model for Ukrainian conversations, Parakeet UK, can be downloaded in the settings (640 MB). It runs on your PC too.
 - Interface in Ukrainian or English (as Windows, or your choice).
 - Small: about 75 MB of memory while idle, one program.
@@ -72,7 +72,7 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 1. Start `movo.exe`. On the first start the settings window opens and waits for your button: press the mouse button or key you want to dictate with, then press it once more to confirm.
 2. Put the cursor where the text should go. Hold the button, speak, release.
 3. The tray icon is pale pink while waiting and magenta while recording. Left click it to open Movo, right click it for the menu: Open Movo, Record a conversation, Settings, Change button, Quit.
-4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to rename them in that record.
+4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to choose who it is or to type a new name.
 
 ![A call starts: record it?](docs/screenshots/pill/en/offer.png)
 ![Recording a conversation: your side and theirs](docs/screenshots/pill/en/conversation.png)
@@ -88,6 +88,7 @@ Open the tray menu, **Settings**.
 | Section | What you set |
 |---|---|
 | Recordings | recorded conversations and a search in them; offer to record when a program starts a call; tell the speakers apart; keep the audio; file format |
+| People | the people from your recordings, their categories and the conversations with them |
 | Button | the dictation button; whether Esc cancels a recording |
 | Text | dictation language(s), space after the text, paragraphs for long texts, quiet voice |
 | Microphone | the device; open only while recording |

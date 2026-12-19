@@ -19,6 +19,7 @@ use crate::offers::{self, Offers};
 use crate::recording::{PassEnd, Phase, Records};
 use crate::records_search::Search;
 use crate::records_ui;
+use crate::people_ui;
 use crate::models_ui;
 use crate::settings::{PARAGRAPH_MODEL, Settings};
 use crate::updates;
@@ -30,7 +31,7 @@ use input::{LearnEvent, LearnLine};
 use pill::{Pill, PillHandle};
 use texts::{tr, trf};
 use settings_window::whatsnew::WhatsNew;
-use settings_window::{Form, Hooks, PlaybackAction, RecordPhase, Update};
+use settings_window::{Form, Hooks, PeopleAction, PlaybackAction, RecordPhase, Update};
 
 enum Event {
     Input(Input, f64),
@@ -84,6 +85,8 @@ enum Event {
     RecordRename(String, String, String),
     /// (record key, the record's own name)
     RecordRetitle(String, String),
+    /// people and categories changed or given to a record
+    People(PeopleAction),
     /// typed in the search over the records ("": no search)
     RecordSearch(String),
     /// (search id, keys of the records it found)
@@ -585,7 +588,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
     let (open, copy, delete) = (ask(Event::RecordOpen, &tx), ask(Event::RecordCopy, &tx), ask(Event::RecordDelete, &tx));
     let (stop, delete_audio) = (ask(Event::RecordStopPass, &tx), ask(Event::RecordDeleteAudio, &tx));
     let (choose, toggle, rename, save, retry, import) = (tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone(), tx.clone());
-    let (retitle, search) = (tx.clone(), tx.clone());
+    let (retitle, search, people) = (tx.clone(), tx.clone(), tx.clone());
     let playback = tx.clone();
     let (check, notes, apply) = (tx.clone(), tx.clone(), tx.clone());
     let place = Some(c.parts.window_place.clone());
@@ -641,6 +644,9 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
             record_retitle: Box::new(move |key, name| {
                 let _ = retitle.send(Event::RecordRetitle(key, name));
             }),
+            people: Box::new(move |action| {
+                let _ = people.send(Event::People(action));
+            }),
             record_search: Box::new(move |query| {
                 let _ = search.send(Event::RecordSearch(query));
             }),
@@ -676,6 +682,11 @@ fn passes_now(c: &Controller<Live>) -> records_ui::PassesNow {
     records_ui::PassesNow { running, waiting }
 }
 
+/// The user's people; one whose file cannot be read shows nobody (a change then says what is wrong with it).
+fn book(root: &std::path::Path) -> records::Book {
+    records::Book::load(root).unwrap_or_default()
+}
+
 /// The records list (and the open record's page) in the settings window, as they are now, with the card of the
 /// pass; returns the card shown. A search running is asked again: the records may have changed.
 fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
@@ -688,7 +699,8 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
     }
     let list = records::list(c.parts.records.root());
     let now = passes_now(c);
-    let rows = records_ui::rows(&list, records::today(), &now);
+    let book = book(c.parts.records.root());
+    let rows = records_ui::rows(&list, records::today(), &now, &book);
     let card = records_ui::card(&list, &now);
     let shown = card.clone();
     let phase = match c.parts.records.phase() {
@@ -702,11 +714,12 @@ fn refresh_records(c: &Controller<Live>) -> Option<settings_window::PassCard> {
         if !searching {
             settings_window::records_found(None);
         }
+        settings_window::people(people_ui::contacts(&book));
         settings_window::records(&rows, phase);
         settings_window::pass_card(shown);
         if let Some(key) = settings_window::shown_record() {
             // a deleted record's page goes back to the list
-            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today(), &query)));
+            settings_window::record_page(list.iter().find(|r| records_ui::key(r) == key).map(|r| records_ui::page(r, records::today(), &query, &book)));
         }
     });
     card
@@ -718,7 +731,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
     match ev {
         Event::RecordOpen(key) => {
             c.parts.player.new_record(&key);
-            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today(), &c.parts.query));
+            let view = records_ui::find(&root, &key).map(|r| records_ui::page(&r, records::today(), &c.parts.query, &book(&root)));
             pill::on_ui(move || settings_window::record_page(view));
         }
         Event::RecordPlayback(key, PlaybackAction::Leave) => {
@@ -751,6 +764,12 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 && let Err(e) = records::rename(&mut r, &speaker, &name)
             {
                 c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+            }
+            refresh_records(c);
+        }
+        Event::People(action) => {
+            if let Err(e) = people_ui::change(&root, action) {
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
             }
             refresh_records(c);
         }
@@ -833,7 +852,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                 c.parts.player.new_record("");
                 refresh_records(c);
                 // the new record's page, shown as being prepared until its pass ends
-                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today(), &c.parts.query));
+                let view = records::open(&dir, std::time::SystemTime::now()).ok().map(|r| records_ui::page(&r, records::today(), &c.parts.query, &book(&root)));
                 pill::on_ui(move || settings_window::record_page(view));
             }
             Err(e) => {
@@ -1065,7 +1084,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     pill::on_ui(move || settings_window::records_found(Some(keys)));
                 }
             }
-            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..)) => {
+            ev @ (Event::RecordOpen(_) | Event::RecordPlayback(..) | Event::RecordCopy(_) | Event::RecordSave(..) | Event::RecordDelete(_) | Event::RecordDeleteAudio(_) | Event::RecordStopPass(_) | Event::RecordRetry(..) | Event::RecordChoose(..) | Event::RecordImport(_) | Event::RecordRename(..) | Event::RecordRetitle(..) | Event::People(_)) => {
                 record_asked(c, ev, &tx);
             }
             Event::RecordFormat(i) => {

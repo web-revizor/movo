@@ -12,8 +12,11 @@ use window_place::Place;
 slint::include_modules!();
 
 mod compare;
+mod people;
 mod track;
 pub mod whatsnew;
+
+pub use people::{Contact, Contacts, PeopleAction, people};
 
 /// What the window shows and gives back. Indices point into the lists; `position`: 0 top left, 1 top centre, 2 top
 /// right, 3 bottom left, 4 bottom centre, 5 bottom right; `theme`: 0 as Windows, 1 light, 2 dark.
@@ -111,6 +114,9 @@ pub struct Row {
     pub retry: bool,
     /// how far its pass is, while it runs
     pub percent: Option<u8>,
+    /// ids of its people and its categories (`Contacts`)
+    pub people: Vec<u32>,
+    pub categories: Vec<u32>,
 }
 
 /// The record in its pass, as the card under the sections shows it: its title, how far it is, the time left ("" not
@@ -140,12 +146,15 @@ pub struct TextLine {
 }
 
 /// Someone heard in a record, shown as a chip that renames them; `key` is stable («me», «them», «speaker:1» …),
-/// `name` the one shown now, `color` as in `TextLine`.
+/// `name` the one shown now, `color` as in `TextLine`; `person`: who of the `Contacts` it is, `named`: the name was given
+/// to them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Speaker {
     pub key: String,
     pub name: String,
     pub color: i32,
+    pub person: Option<u32>,
+    pub named: bool,
 }
 
 /// A word or a run of them in two texts compared.
@@ -205,6 +214,9 @@ pub struct RecordView {
     /// the search its lines are marked for ("": none)
     pub found: String,
     pub lines: Vec<TextLine>,
+    /// its categories, and whether they were given to it by hand
+    pub categories: Vec<u32>,
+    pub own_categories: bool,
     /// Відомості: (what, its value), only what is known
     pub details: Vec<(String, String)>,
     /// another pass's text waits for the user to choose one
@@ -320,6 +332,8 @@ pub struct Hooks {
     /// (record key, its new name trimmed; empty: back to its program's): answer later, outside the call, with
     /// `records` and `record_page`; the window shows a non-empty name at once
     pub record_retitle: Box<dyn Fn(String, String)>,
+    /// people and categories changed, or given to a record: answer later, outside the call
+    pub people: Box<dyn Fn(PeopleAction)>,
     /// what is typed in the search over the list, once typing pauses ("": no search): answer with `records_found`,
     /// and with `record_page` marking what it finds in the open record
     pub record_search: Box<dyn Fn(String)>,
@@ -391,6 +405,7 @@ struct Open {
     /// every record, as `records` gave them; the list shows those the search found (`found`), all when none runs
     rows: Vec<Row>,
     found: Option<std::collections::HashSet<String>>,
+    people: people::State,
 }
 
 thread_local! {
@@ -584,21 +599,12 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
         with(|o| {
             let Some(record) = o.record.clone().filter(|_| o.ui.get_record_open()) else { return };
             let name = name.trim().to_string();
-            let Some(i) = o.speakers.iter().position(|s| s.key == speaker) else { return };
-            let mut s = o.speakers.row_data(i).unwrap_or_default();
-            if s.name == name {
+            if o.speakers.iter().all(|s| s.key != speaker || s.name == name.as_str()) {
                 return;
             }
             // the usual name is the program's to give back
             if !name.is_empty() {
-                s.name = name.as_str().into();
-                o.speakers.set_row_data(i, s);
-                for j in 0..o.lines.row_count() {
-                    if let Some(mut l) = o.lines.row_data(j).filter(|l| l.speaker == speaker) {
-                        l.who = name.as_str().into();
-                        o.lines.set_row_data(j, l);
-                    }
-                }
+                name_speaker(o, &speaker, &name);
             }
             (o.hooks.record_rename)(record, speaker.into(), name);
         });
@@ -619,6 +625,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     ui.on_records_search(|q| {
         with(|o| (o.hooks.record_search)(q.trim().to_string()));
     });
+    people::connect(&ui);
     ui.on_playback_toggle(|| ask_playback(PlaybackAction::Toggle));
     ui.on_playback_seek(|s| ask_playback(PlaybackAction::Seek(s)));
     ui.on_playback_skip(|s| ask_playback(PlaybackAction::Skip(s)));
@@ -657,13 +664,28 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     }
     ui.show().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     when_made(&ui);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, speakers, lines, rows: vec![], found: None }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { ui, form, hooks, previewing: false, record: None, compare: None, speakers, lines, rows: vec![], found: None, people: Default::default() }));
+    people(Contacts::default());
     // a new window has no search: one typed in a window closed since no longer holds
     with(|o| (o.hooks.record_search)(String::new()));
     if learn_now && let Some(w) = with(|o| o.ui.as_weak()) && let Some(ui) = w.upgrade() {
         ui.invoke_learn();
     }
     Ok(())
+}
+
+/// A speaker's new name at once on their chip and in the text.
+fn name_speaker(o: &Open, key: &str, name: &str) {
+    for i in 0..o.speakers.row_count() {
+        if let Some(s) = o.speakers.row_data(i).filter(|s| s.key == key) {
+            o.speakers.set_row_data(i, RecordSpeaker { name: name.into(), ..s });
+        }
+    }
+    for i in 0..o.lines.row_count() {
+        if let Some(l) = o.lines.row_data(i).filter(|l| l.speaker == key) {
+            o.lines.set_row_data(i, RecordLine { who: name.into(), ..l });
+        }
+    }
 }
 
 fn ask_playback(action: PlaybackAction) {
@@ -705,6 +727,7 @@ pub fn language_changed(f: Form) {
         o.ui.set_text_starts(strings(&f.text_starts));
         o.ui.set_text_ends(strings(&f.text_ends));
         o.ui.set_shortest_list(strings(&f.shortest_list));
+        people::language_changed(o);
         o.form.langs = f.langs;
         o.form.devices = f.devices;
         o.form.threads_list = f.threads_list;
@@ -772,6 +795,7 @@ pub fn records(rows: &[Row], phase: RecordPhase) {
     with(|o| {
         o.rows = rows.to_vec();
         show_rows(o);
+        people::show_records_of(o);
         o.ui.set_record_phase(match phase {
             RecordPhase::Idle => 0,
             RecordPhase::Recording => 1,
@@ -792,7 +816,7 @@ fn show_rows(o: &Open) {
     let model: Vec<RecordRow> = o
         .rows
         .iter()
-        .filter(|r| o.found.as_ref().is_none_or(|f| f.contains(&r.key)))
+        .filter(|r| o.found.as_ref().is_none_or(|f| f.contains(&r.key)) && o.people.shows(r))
         .map(|r| RecordRow {
             key: r.key.as_str().into(),
             when: r.when.as_str().into(),
@@ -808,6 +832,8 @@ fn show_rows(o: &Open) {
             },
             retry: r.retry,
             percent: r.percent.map_or(-1, i32::from),
+            people: o.people.names(r).into(),
+            tags: o.people.tags(&r.categories),
         })
         .collect();
     o.ui.set_records_hidden((o.rows.len() - model.len()) as i32);
@@ -886,7 +912,7 @@ fn show_compare(o: &Open) {
 /// Opens (or refreshes) a record's page; `None`: back to the list. Refreshing the open record keeps the scroll
 /// position (or keeps following the end of the text when it was there), a name being typed and the delete question.
 pub fn record_page(view: Option<RecordView>) {
-    let follow = with(|o| match view {
+    let jump = with(|o| match view {
         Some(v) => {
             let same = o.record.as_deref() == Some(v.key.as_str()) && o.ui.get_record_open();
             let follow = same && o.ui.get_record_at_bottom();
@@ -942,7 +968,13 @@ pub fn record_page(view: Option<RecordView>) {
                     o.ui.invoke_record_ask_retry();
                 }
             }
-            let speakers = v.speakers.iter().map(|s| RecordSpeaker { key: s.key.as_str().into(), name: s.name.as_str().into(), color: s.color });
+            let speakers = v.speakers.iter().map(|s| RecordSpeaker {
+                key: s.key.as_str().into(),
+                name: s.name.as_str().into(),
+                color: s.color,
+                person: s.person.unwrap_or(0) as i32,
+                named: s.named,
+            });
             update(&o.speakers, speakers.collect(), same);
             let lines = v.lines.iter().map(|l| RecordLine {
                 time: l.time.as_str().into(),
@@ -971,7 +1003,9 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_key(v.key.as_str().into());
             o.record = Some(v.key);
             o.ui.set_record_open(true);
-            (follow && !jump, jump)
+            people::record(o, &v.categories, v.own_categories);
+            o.ui.set_record_growing(follow && !jump);
+            jump
         }
         None => {
             o.ui.set_record_open(false);
@@ -981,14 +1015,13 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_editing("".into());
             o.ui.set_record_done(false);
             o.record = None;
-            (false, false)
+            false
         }
     });
-    let (follow, jump) = follow.unwrap_or_default();
-    if follow || jump {
+    if jump.unwrap_or_default() {
         // once the new lines are laid out
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-            with(|o| if jump { o.ui.invoke_record_show_hit() } else { o.ui.invoke_record_follow() });
+            with(|o| o.ui.invoke_record_show_hit());
         });
     }
 }

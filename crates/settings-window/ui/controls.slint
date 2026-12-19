@@ -27,6 +27,9 @@ component FocusRing inherits Rectangle {
 // a button; `primary`: the accent one; `small`: for rows of a list
 export component Btn inherits Rectangle {
     in property <string> text;
+    // before the text: path commands in a 24 × 24 box
+    in property <string> icon;
+    property <length> lead: icon == "" ? 0px : 21px;
     in property <bool> enabled: true;
     in property <bool> primary;
     in property <bool> small;
@@ -40,7 +43,7 @@ export component Btn inherits Rectangle {
     out property <bool> has-hover: ta.has-hover;
     in property <length> corner-radius: Look.radius;
     height: small ? 26px : Look.height;
-    min-width: narrow ? (small ? 22px : 28px) : max(label.preferred-width + (small ? 16px : 24px), self.height);
+    min-width: narrow ? (small ? 22px : 28px) : max(label.preferred-width + lead + (small ? 16px : 24px), self.height);
     // as wide as its label, not stretched by a layout
     preferred-width: self.min-width;
     horizontal-stretch: 0;
@@ -55,8 +58,21 @@ export component Btn inherits Rectangle {
     border-width: primary || flat ? 0 : 1px;
     border-color: Palette.border;
     animate background { duration: Look.fade; }
+    if root.icon != "": Path {
+        x: label.x - root.lead;
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        stroke: label.color;
+        stroke-width: 1.6px;
+        fill: transparent;
+    }
     label := Text {
-        width: parent.width;
+        x: (parent.width - self.width + root.lead) / 2;
+        width: self.preferred-width;
         text: root.text;
         font-size: root.small ? 12px : 14px;
         color: !root.enabled ? Palette.foreground.with-alpha(0.45) : root.primary ? Palette.accent-foreground : Palette.foreground;
@@ -127,6 +143,62 @@ component Menu inherits PopupWindow {
                         mouse-cursor: pointer;
                         clicked => { root.pick(i); }
                     }
+                }
+            }
+        }
+    }
+}
+
+// a thing that can be done, in a menu; one that cannot be done now is dimmed
+export struct MenuEntry {
+    id: string,
+    text: string,
+    icon: string,
+    enabled: bool,
+}
+
+component ActionMenu inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    callback act(string);
+    height: root.entries.length * 32px + 8px;
+    Rectangle {
+        background: Palette.background;
+        border-color: Palette.border;
+        border-width: 1px;
+        border-radius: 6px;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: #0004;
+        VerticalLayout {
+            padding: 4px;
+            for e in root.entries: Rectangle {
+                height: 32px;
+                border-radius: 4px;
+                background: ta.has-hover ? Palette.foreground.with-alpha(0.07) : transparent;
+                opacity: e.enabled ? 1 : 0.4;
+                Path {
+                    x: 10px;
+                    y: (parent.height - 16px) / 2;
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: e.icon;
+                    stroke: Palette.foreground;
+                    stroke-width: 1.6px;
+                    fill: transparent;
+                }
+                Text {
+                    x: 36px;
+                    width: parent.width - 44px;
+                    height: parent.height;
+                    text: e.text;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                ta := TouchArea {
+                    enabled: e.enabled;
+                    mouse-cursor: pointer;
+                    clicked => { root.act(e.id); }
                 }
             }
         }
@@ -212,6 +284,8 @@ export component Choice inherits Rectangle {
 // outline icons for IconBtn, in a 24 × 24 box
 export global Icons {
     out property <string> more: "M 5 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 12 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0 M 19 12 m -1 0 a 1 1 0 1 0 2 0 a 1 1 0 1 0 -2 0";
+    out property <string> copy: "M 9 8 h 9 a 1.5 1.5 0 0 1 1.5 1.5 v 9 a 1.5 1.5 0 0 1 -1.5 1.5 h -9 a 1.5 1.5 0 0 1 -1.5 -1.5 v -9 a 1.5 1.5 0 0 1 1.5 -1.5 z M 16 8 v -2.5 a 1.5 1.5 0 0 0 -1.5 -1.5 h -9 a 1.5 1.5 0 0 0 -1.5 1.5 v 9 a 1.5 1.5 0 0 0 1.5 1.5 h 2";
+    out property <string> info: "M 12 3 a 9 9 0 1 0 0.01 0 z M 12 11 v 6 M 12 7.5 v 0.01";
     out property <string> trash: "M 4 7 h 16 M 10 11 v 6 M 14 11 v 6 M 5 7 l 1 12 a 2 2 0 0 0 2 2 h 8 a 2 2 0 0 0 2 -2 l 1 -12 M 9 7 v -3 a 1 1 0 0 1 1 -1 h 4 a 1 1 0 0 1 1 1 v 3";
     out property <string> close: "M 6 6 l 12 12 M 18 6 l -12 12";
     out property <string> pencil: "M 4 20 h 4 l 11 -11 l -4 -4 l -11 11 z M 13 7 l 4 4";
@@ -243,10 +317,13 @@ export component IconBtn inherits Rectangle {
     // the hint goes above, for a button at the window's bottom
     in property <bool> tip-above;
     in property <[string]> items;
+    // or with `entries`: `act(id)` tells which one
+    in property <[MenuEntry]> entries;
     // as on Btn: joined to a button beside it
     in property <int> joined;
     callback clicked();
     callback pick(int);
+    callback act(string);
     property <bool> tip-open;
     width: 26px;
     height: 26px;
@@ -269,6 +346,8 @@ export component IconBtn inherits Rectangle {
             hint.close();
             if root.items.length > 0 {
                 menu.show();
+            } else if root.entries.length > 0 {
+                actions.show();
             } else {
                 root.clicked();
             }
@@ -292,6 +371,13 @@ export component IconBtn inherits Rectangle {
             width: 220px;
             items: root.items;
             pick(i) => { root.pick(i); }
+        }
+        actions := ActionMenu {
+            x: parent.width - self.width;
+            y: parent.height + 2px;
+            width: 220px;
+            entries: root.entries;
+            act(id) => { root.act(id); }
         }
     }
     Timer {
@@ -340,7 +426,7 @@ export component IconBtn inherits Rectangle {
 }
 
 // a button with a narrow arrow beside it: the button does the usual thing, the arrow lists the other ways;
-// with `icon` the button shows it instead of `text`, and `tip` names it
+// with only `icon` the button shows it alone, and `tip` names it
 export component SplitBtn inherits HorizontalLayout {
     in property <string> text;
     in property <string> icon;
@@ -353,14 +439,15 @@ export component SplitBtn inherits HorizontalLayout {
     callback clicked();
     callback pick(int);
     spacing: 0;
-    if root.icon == "": Btn {
+    if root.text != "" || root.icon == "": Btn {
+        icon: root.icon;
         text: root.text;
         enabled: root.enabled;
         small: root.small;
         joined: 1;
         clicked => { root.clicked(); }
     }
-    if root.icon != "": IconBtn {
+    if root.text == "" && root.icon != "": IconBtn {
         icon: root.icon;
         tip: root.tip;
         enabled: root.enabled;

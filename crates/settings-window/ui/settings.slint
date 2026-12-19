@@ -2,14 +2,17 @@
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
-import { Btn, SplitBtn, IconBtn, Icons, Toggle, Choice, Range } from "controls.slint";
+import { Btn, SplitBtn, IconBtn, Icons, MenuEntry, Toggle, Choice, Range } from "controls.slint";
+import { Card, Line, TitleEdit } from "parts.slint";
+import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { RecordPlayer, RecordLine, TrackPart, Voices } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
-export { RecordLine, TrackPart, CompareRow }
+export { RecordLine, TrackPart, CompareRow, People }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
-// processing; `retry`: its audio is there to process again; `percent`: how far its processing is (-1 not known)
+// processing; `retry`: its audio is there to process again; `percent`: how far its processing is (-1 not known);
+// `people`, `tags`: whose names it has and its categories
 export struct RecordRow {
     key: string,
     when: string,
@@ -18,13 +21,18 @@ export struct RecordRow {
     state: int,
     retry: bool,
     percent: int,
+    people: string,
+    tags: [Tag],
 }
 
-// someone heard in a record; `key` stays when the name changes
+// someone heard in a record; `key` stays when the name changes; `person`: who of the user's people it is (0 nobody),
+// `named`: the name was given to them
 export struct RecordSpeaker {
     key: string,
     name: string,
     color: int,
+    person: int,
+    named: bool,
 }
 
 // a line of a record's Відомості
@@ -106,6 +114,13 @@ component RecordItem inherits Rectangle {
             color: Palette.foreground.with-alpha(0.65);
             overflow: elide;
         }
+        if root.item.people != "": Text {
+            text: root.item.people;
+            font-size: 12px;
+            color: Palette.foreground.with-alpha(0.85);
+            overflow: elide;
+        }
+        if root.item.tags.length > 0: TagLine { tags: root.item.tags; }
     }
 }
 
@@ -180,6 +195,8 @@ component TranscriptLine inherits Rectangle {
     in property <bool> speaking;
     in property <bool> last;
     in property <bool> follow;
+    // empty room on each side of a line in a wide window
+    in property <length> gutter;
     callback seek(float);
     callback toggle();
     // raised to bring the match shown into view: `reach` asks for that
@@ -240,8 +257,8 @@ component TranscriptLine inherits Rectangle {
     }
     HorizontalLayout {
         spacing: 12px;
-        padding-left: 14px;
-        padding-right: 14px;
+        padding-left: 14px + root.gutter;
+        padding-right: 14px + root.gutter;
         padding-top: 5px;
         padding-bottom: 5px;
         Text {
@@ -270,11 +287,25 @@ component TranscriptLine inherits Rectangle {
     }
 }
 
-// a speaker's name above a record's text; clicked, it becomes a field to rename them
+// a speaker's name above a record's text; a click on the user's own makes it a field (`editing`), on another's opens the
+// list of people under it (`open`)
 component SpeakerChip inherits Rectangle {
     in property <RecordSpeaker> speaker;
     in property <bool> editing;
+    in property <bool> open;
     callback start();
+    // where the list goes while it is open
+    callback placed(length, length);
+    property <length> at-x: self.absolute-position.x;
+    property <length> at-y: self.absolute-position.y;
+    function place() {
+        if root.open {
+            root.placed(root.at-x, root.at-y + root.height + 4px);
+        }
+    }
+    changed open => { root.place(); }
+    changed at-x => { root.place(); }
+    changed at-y => { root.place(); }
     // the tick, Enter or the field left: keep the typed name; Esc: drop it
     callback commit();
     callback cancel();
@@ -283,7 +314,7 @@ component SpeakerChip inherits Rectangle {
     width: root.editing ? 218px : root.label-width;
     height: root.editing ? 32px : 26px;
     border-radius: root.editing ? 4px : 13px;
-    background: root.editing ? transparent : Voices.of(root.speaker.color).with-alpha(ta.has-hover ? 0.24 : 0.14);
+    background: root.editing ? transparent : Voices.of(root.speaker.color).with-alpha(ta.has-hover || root.open ? 0.24 : 0.14);
     border-width: root.editing ? 0 : 1px;
     border-color: Voices.of(root.speaker.color).with-alpha(0.45);
     opacity: 0;
@@ -379,92 +410,68 @@ component SpeakerChip inherits Rectangle {
     }
 }
 
-// The record's name on its page with a pencil; a click opens a field in its place, as SpeakerChip does
-component TitleEdit inherits Rectangle {
-    in property <string> title;
-    in property <bool> editing;
-    callback start();
-    // the tick, Enter or the field left: keep the typed name; Esc: drop it
-    callback commit();
-    callback cancel();
-    callback typed(string);
-    height: 32px;
-    HorizontalLayout {
-        spacing: 4px;
-        opacity: root.editing ? 0 : 1;
-        visible: self.opacity > 0;
-        animate opacity { duration: 120ms; }
-        name := Text {
-            text: root.title;
-            font-size: 17px;
-            font-weight: 600;
-            overflow: elide;
-            vertical-alignment: center;
-            horizontal-stretch: 0;
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.start(); }
-            }
+// who speaks in the record, and its categories in the same flow when there is no panel for them
+component Heard inherits VerticalLayout {
+    in property <[RecordSpeaker]> speakers;
+    in property <string> editing;
+    in property <bool> with-people: true;
+    in property <bool> with-categories;
+    in property <bool> categories-open;
+    callback begin(string);
+    callback typed(string, string);
+    callback finish(string, bool);
+    callback placed(length, length);
+    callback categories();
+    FlexboxLayout {
+        spacing: 6px;
+        alignment: start;
+        cross-axis-alignment: center;
+        for s in root.with-people ? root.speakers : []: SpeakerChip {
+            speaker: s;
+            editing: root.editing == s.key && s.key == "me";
+            open: root.editing == s.key && s.key != "me";
+            placed(x, y) => { root.placed(x, y); }
+            start => { root.begin(s.key); }
+            typed(t) => { root.typed(s.key, t); }
+            commit => { root.finish(s.key, true); }
+            cancel => { root.finish(s.key, false); }
         }
-        VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: Icons.pencil;
-                tip: @tr("Перейменувати");
-                clicked => { root.start(); }
-            }
+        for t in root.with-categories ? People.record-categories : []: HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            TagMark { tag: t; }
         }
-        Rectangle { horizontal-stretch: 1; }
+        if root.with-categories: DropBtn {
+            text: People.record-categories.length == 0 ? @tr("Додати категорію") : @tr("Змінити");
+            open: root.categories-open;
+            placed(x, y) => { root.placed(x, y); }
+            clicked => { root.categories(); }
+        }
     }
-    if root.editing: HorizontalLayout {
-        spacing: 2px;
-        field := LineEdit {
-            horizontal-stretch: 1;
-            font-size: 15px;
-            init => {
-                self.text = root.title;
-                root.typed(self.text);
-                self.focus();
-                self.select-all();
-            }
-            edited(t) => { root.typed(t); }
-            accepted => { root.commit(); }
-            key-pressed(e) => {
-                if e.text == Key.Escape {
-                    root.cancel();
-                    return accept;
-                }
-                reject
-            }
-            changed has-focus => {
-                if !self.has-focus {
-                    root.commit();
-                }
-            }
+}
+
+// what is known of a record and its last pass, a line each
+component Details inherits VerticalLayout {
+    in property <[RecordDetail]> rows;
+    in property <length> label-width: 150px;
+    spacing: 4px;
+    if root.rows.length == 0: Text {
+        text: @tr("Про обробку цього запису ще нічого не відомо.");
+        color: Palette.foreground.with-alpha(0.65);
+        wrap: word-wrap;
+    }
+    for d in root.rows: HorizontalLayout {
+        spacing: 12px;
+        Text {
+            width: root.label-width;
+            text: d.label;
+            color: Palette.foreground.with-alpha(0.65);
+            overflow: elide;
         }
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 26px;
-                height: 26px;
-                border-radius: 4px;
-                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
-                animate background { duration: 120ms; }
-                Path {
-                    width: 16px;
-                    height: 16px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
-                    stroke: Palette.accent-background;
-                    stroke-width: 2.2px;
-                    fill: transparent;
-                }
-                tick := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.commit(); }
-                }
-            }
+        Text {
+            horizontal-stretch: 1;
+            text: d.value;
+            wrap: word-wrap;
         }
     }
 }
@@ -615,21 +622,6 @@ component Row inherits Rectangle {
         }
         @children
     }
-}
-
-component Card inherits Rectangle {
-    background: Palette.control-background;
-    border-color: Palette.border;
-    border-width: 1px;
-    border-radius: 8px;
-    VerticalLayout {
-        @children
-    }
-}
-
-component Line inherits Rectangle {
-    height: 1px;
-    background: Palette.border;
 }
 
 // a page fades in when its section is chosen; all pages lie in one place
@@ -826,6 +818,31 @@ export component SettingsWindow inherits Window {
     // Записи: the list, the recording now (0 none, 1 recording, 2 processing), the record page open
     in property <[RecordRow]> records;
     in property <int> record-phase;
+    // the list open over the window: "categories", "people" (the filters), "record" (the open record's categories), ""
+    // none; where it goes. Who a speaker is opens by `record-editing`
+    in-out property <string> drop;
+    property <length> drop-x;
+    property <length> drop-y;
+    function drop-at(x: length, y: length) {
+        root.drop-x = x;
+        root.drop-y = y;
+    }
+    public function open-drop(what: string) {
+        keys.focus();
+        root.record-finish-rename(true);
+        root.drop = root.drop == what ? "" : what;
+    }
+    changed drop => {
+        if root.drop == "" {
+            People.filter-look("");
+            keys.focus();
+        }
+    }
+    out property <bool> picking: root.record-open && root.page == 0 && root.record-editing != "" && root.record-editing != "me" && root.record-editing != "title";
+    // a wide window shows what is known of the record in a panel beside its text
+    out property <bool> side: root.page == 0 && root.width >= 1440px;
+    property <length> list-width: root.page != 0 ? 256px : Math.clamp((root.width - 180px) * 0.19, 256px, 400px);
+    property <length> side-width: Math.clamp((root.width - 180px) * 0.19, 290px, 400px);
     // what is typed in the search over the list, told once typing pauses ("" no search); the records it left out
     callback records-search(string);
     in property <int> records-hidden;
@@ -889,6 +906,9 @@ export component SettingsWindow inherits Window {
         root.gliding = root.glide-from != to;
     }
     changed record-scroll => {
+        if root.record-scroll != root.record-end {
+            root.record-growing = false;
+        }
         if root.playback-begun && Math.abs((root.record-scroll - root.glide-at) / 1px) > 1 {
             root.gliding = false;
             root.playback-away = true;
@@ -947,11 +967,34 @@ export component SettingsWindow inherits Window {
     in-out property <bool> record-done;
     // the text's scroll position, and whether it is at the end (a growing text keeps following it then)
     in-out property <length> record-scroll;
+    property <length> record-end: min(0px, lines.visible-height - lines.content-height);
+    // a refresh came while the end was in view: the text goes to its new end once its lines are laid out
+    in-out property <bool> record-growing;
+    changed record-end => {
+        if root.record-growing {
+            root.record-follow();
+        }
+    }
     out property <bool> record-at-bottom: lines.content-y <= lines.visible-height - lines.content-height + 2px;
     // the record's speaker `key` gets `name` (as typed; "" back to the usual one)
     callback record-rename(string, string);
     // the record gets `name` (as typed; "" back to its program's)
     callback record-retitle(string);
+    function start-name(key: string) {
+        root.record-finish-rename(true);
+        root.drop = "";
+        root.record-editing = key;
+    }
+    function type-name(key: string, t: string) {
+        if root.record-editing == key {
+            root.record-edit-text = t;
+        }
+    }
+    function finish-name(key: string, keep: bool) {
+        if root.record-editing == key {
+            root.record-finish-rename(keep);
+        }
+    }
     public function record-finish-rename(keep: bool) {
         if root.record-editing == "" {
             return;
@@ -960,7 +1003,7 @@ export component SettingsWindow inherits Window {
         root.record-editing = "";
         if keep && key == "title" {
             root.record-retitle(root.record-edit-text);
-        } else if keep {
+        } else if keep && key == "me" {
             root.record-rename(key, root.record-edit-text);
         }
     }
@@ -980,9 +1023,24 @@ export component SettingsWindow inherits Window {
         }
     }
     public function record-follow() {
-        root.record-scroll = min(0px, lines.visible-height - lines.content-height);
+        root.record-scroll = root.record-end;
     }
     in-out property <bool> confirm-delete;
+    property <bool> asking: root.confirm-audio || (!root.record-busy && root.confirm-delete);
+    // the rarer things done with a record, from its menu
+    public function record-act(what: string) {
+        if what == "copy" {
+            root.record-copy();
+        } else if what == "details" {
+            root.details-open = !root.details-open;
+        } else if what == "delete" {
+            root.confirm-retry = false;
+            root.confirm-delete = true;
+        } else if what == "audio" {
+            root.confirm-retry = false;
+            root.confirm-audio = true;
+        }
+    }
     // the question before deleting only the audio
     in-out property <bool> confirm-audio;
     in-out property <bool> records-offer;
@@ -1111,7 +1169,10 @@ export component SettingsWindow inherits Window {
     }
     // anything the pill preview shows changed (section, place, look)
     callback pill-look();
-    changed page => { root.pill-look(); }
+    changed page => {
+        root.pill-look();
+        root.drop = "";
+    }
     changed overlay => { root.pill-look(); }
     changed position => { root.pill-look(); }
     changed margin => { root.pill-look(); }
@@ -1123,6 +1184,16 @@ export component SettingsWindow inherits Window {
     // Esc steps back from a record's page or the recording settings (a field being edited, or the delete question,
     // takes it first)
     public function go-back() -> bool {
+        if root.drop != "" || root.picking {
+            root.drop = "";
+            root.record-finish-rename(false);
+            return true;
+        }
+        if People.confirm-person != 0 || People.confirm-category != 0 {
+            People.confirm-person = 0;
+            People.confirm-category = 0;
+            return true;
+        }
         if root.confirm-delete || root.confirm-audio || root.confirm-retry || root.confirm-model-delete || root.details-open {
             root.confirm-delete = false;
             root.confirm-audio = false;
@@ -1145,10 +1216,12 @@ export component SettingsWindow inherits Window {
     forward-focus: keys;
     // every page's content fits the window's width (a hidden page's widest row widens all of them, cut on the right)
     out property <bool> fits: body.min-width <= root.width;
-    // the widest the pages grow: a list beside a text (Записи, Моделі) takes more than a page of settings
-    property <length> page-cap: (root.page == 0 && !root.records-settings) || root.page == 7 ? 1180px : 840px;
+    // the widest the pages grow: the records take the whole window, a list beside a text (Люди, Моделі) more than a page
+    // of settings
+    property <length> page-cap: root.page == 0 && !root.records-settings ? 4000px : root.page == 7 || root.page == 8 ? 1180px : 840px;
     animate page-cap { duration: 160ms; easing: ease-out; }
     out property <length> page-width: column.width;
+    property <bool> bar: !((root.page == 0 && !root.records-settings) || root.page == 8) || root.changed || root.saved || root.update-offered;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => { keys.focus(); }
@@ -1157,12 +1230,22 @@ export component SettingsWindow inherits Window {
             keys.focus();
         }
     }
+    changed picking => {
+        if root.picking {
+            People.pick-look(root.record-editing, "");
+        }
+    }
     // Ctrl+F on Записи: to the search over the list
     public function records-find() {
         search.focus();
         search.select-all();
     }
     keys := FocusScope {
+        // placed by hand: what is sized by the window must not size it back
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
         key-pressed(e) => {
             if e.text == Key.Escape && root.go-back() {
                 return accept;
@@ -1186,6 +1269,12 @@ export component SettingsWindow inherits Window {
                     icon: "M 4 5 h 16 v 10 h -11 l -5 4 z";
                     selected: root.page == 0;
                     clicked => { root.page = 0; }
+                }
+                NavItem {
+                    text: @tr("Люди");
+                    icon: "M 9 5 m -3.5 3 a 3.5 3.5 0 1 0 7 0 a 3.5 3.5 0 1 0 -7 0 M 2.5 20 a 6.5 6.5 0 0 1 13 0 M 16 4.8 a 3.5 3.5 0 0 1 0 6.4 M 18 14 a 6.5 6.5 0 0 1 3.5 6";
+                    selected: root.page == 8;
+                    clicked => { root.page = 8; }
                 }
                 Rectangle {
                     height: 9px;
@@ -1258,6 +1347,7 @@ export component SettingsWindow inherits Window {
 
             // the sections' pages and their buttons, as wide as reads well: a wide window leaves the rest empty
             column := VerticalLayout {
+                horizontal-stretch: 1;
                 max-width: root.page-cap;
                 // pages, all in one place
                 Rectangle {
@@ -1278,15 +1368,16 @@ export component SettingsWindow inherits Window {
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
+                                Btn {
+                                    small: true;
+                                    icon: Icons.import;
+                                    text: @tr("Відкрити файл");
+                                    clicked => { root.record-import(); }
+                                }
                                 IconBtn {
                                     icon: Icons.sliders;
                                     tip: @tr("Налаштування запису");
                                     clicked => { root.records-settings = true; }
-                                }
-                                IconBtn {
-                                    icon: Icons.import;
-                                    tip: @tr("Імпортувати розмову");
-                                    clicked => { root.record-import(); }
                                 }
                                 Btn {
                                     small: true;
@@ -1300,7 +1391,7 @@ export component SettingsWindow inherits Window {
                                 vertical-stretch: 1;
                                 spacing: 10px;
                                 Card {
-                                    width: 256px;
+                                    width: root.list-width;
                                     // one field above the list looks through every record's name, speakers and text
                                     HorizontalLayout {
                                         padding: 6px;
@@ -1340,6 +1431,30 @@ export component SettingsWindow inherits Window {
                                             }
                                         }
                                     }
+                                    HorizontalLayout {
+                                        padding: 6px;
+                                        padding-top: 4px;
+                                        padding-bottom: 2px;
+                                        spacing: 6px;
+                                        DropBtn {
+                                            horizontal-stretch: 1;
+                                            preferred-width: 60px;
+                                            text: People.categories-text;
+                                            active: People.categories-chosen > 0;
+                                            open: root.drop == "categories";
+                                            placed(x, y) => { root.drop-at(x, y); }
+                                            clicked => { root.open-drop("categories"); }
+                                        }
+                                        DropBtn {
+                                            horizontal-stretch: 1;
+                                            preferred-width: 60px;
+                                            text: People.people-text;
+                                            active: People.people-chosen > 0;
+                                            open: root.drop == "people";
+                                            placed(x, y) => { root.drop-at(x, y); }
+                                            clicked => { root.open-drop("people"); }
+                                        }
+                                    }
                                     ScrollView {
                                         vertical-stretch: 1;
                                         VerticalLayout {
@@ -1370,469 +1485,492 @@ export component SettingsWindow inherits Window {
                                     }
                                 }
                                 // the record and the hint before one is chosen lie in one place
-                                Rectangle {
+                                HorizontalLayout {
                                     horizontal-stretch: 1;
-                                    Card {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        visible: !root.record-open;
-                                        HorizontalLayout {
-                                            padding: 24px;
-                                            Text {
-                                                text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або очистьте пошук.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
-                                                wrap: word-wrap;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
-                                                color: Palette.foreground.with-alpha(0.7);
-                                            }
-                                        }
-                                    }
-                                    VerticalLayout {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        visible: root.record-open;
-                                        spacing: 8px;
-                                        HorizontalLayout {
-                                            padding-left: 4px;
-                                            spacing: 8px;
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                TitleEdit {
-                                                    title: root.record-title;
-                                                    editing: root.record-editing == "title";
-                                                    start => {
-                                                        root.record-finish-rename(true);
-                                                        root.record-editing = "title";
-                                                    }
-                                                    typed(t) => {
-                                                        if root.record-editing == "title" {
-                                                            root.record-edit-text = t;
-                                                        }
-                                                    }
-                                                    commit => {
-                                                        if root.record-editing == "title" {
-                                                            root.record-finish-rename(true);
-                                                        }
-                                                    }
-                                                    cancel => {
-                                                        if root.record-editing == "title" {
-                                                            root.record-finish-rename(false);
-                                                        }
-                                                    }
-                                                }
-                                                // after Копіювати / Зберегти the line under the title says so for a moment; in the
-                                                // row of buttons it would take their room
-                                                Rectangle {
-                                                    height: meta.preferred-height;
-                                                    meta := Text {
-                                                        x: 0;
-                                                        width: parent.width;
-                                                        text: root.record-meta;
-                                                        font-size: 12px;
-                                                        overflow: elide;
-                                                        color: Palette.foreground.with-alpha(0.65);
-                                                        opacity: root.record-done ? 0 : 1;
-                                                        animate opacity { duration: 250ms; }
-                                                    }
-                                                    Text {
-                                                        x: 0;
-                                                        width: parent.width;
-                                                        text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
-                                                        font-size: 12px;
-                                                        overflow: elide;
-                                                        color: Palette.foreground.with-alpha(0.85);
-                                                        opacity: root.record-done ? 1 : 0;
-                                                        animate opacity { duration: 250ms; }
-                                                    }
-                                                }
-                                            }
-                                            SplitBtn {
-                                                small: true;
-                                                icon: Icons.save;
-                                                tip: @tr("Зберегти {}", "." + root.record-format-exts[root.record-format]);
-                                                enabled: root.record-lines.length > 0 && !root.comparing;
-                                                items: root.record-formats;
-                                                current: root.record-format;
-                                                clicked => { root.record-save(root.record-key, root.record-format); }
-                                                pick(i) => { root.record-save(root.record-key, i); }
-                                            }
-                                            if root.record-stoppable: Btn {
-                                                small: true;
-                                                text: @tr("Зупинити обробку");
-                                                clicked => { root.record-stop(root.record-key); }
-                                            }
-                                            // with its audio there: the arrow offers deleting only the audio
-                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && root.record-has-audio: SplitBtn {
-                                                small: true;
-                                                icon: Icons.trash;
-                                                tip: @tr("Видалити");
-                                                items: [@tr("Видалити запис"), @tr("Видалити лише аудіо")];
-                                                clicked => { root.confirm-delete = true; }
-                                                pick(i) => {
-                                                    if i == 1 {
-                                                        root.confirm-audio = true;
-                                                    } else {
-                                                        root.confirm-delete = true;
-                                                    }
-                                                }
-                                            }
-                                            if !root.record-busy && !root.confirm-delete && !root.confirm-audio && !root.confirm-retry && !root.record-has-audio: IconBtn {
-                                                icon: Icons.trash;
-                                                tip: @tr("Видалити");
-                                                clicked => { root.confirm-delete = true; }
-                                            }
-                                            if root.confirm-audio: Btn {
-                                                small: true;
-                                                text: @tr("Так, видалити аудіо");
-                                                clicked => { root.record-delete-audio(root.record-key); }
-                                            }
-                                            if root.confirm-audio: Btn {
-                                                small: true;
-                                                text: @tr("Ні");
-                                                clicked => { root.confirm-audio = false; }
-                                            }
-                                            if !root.record-busy && root.confirm-delete: Btn {
-                                                small: true;
-                                                text: @tr("Так, видалити");
-                                                clicked => { root.record-delete(root.record-key); }
-                                            }
-                                            if !root.record-busy && root.confirm-delete: Btn {
-                                                small: true;
-                                                text: @tr("Ні");
-                                                clicked => { root.confirm-delete = false; }
-                                            }
-                                            // the rarer actions: copying the text, processing the record again, its details
-                                            if !root.confirm-delete && !root.confirm-audio && !root.confirm-retry: IconBtn {
-                                                property <bool> copy: root.record-lines.length > 0 && !root.comparing;
-                                                icon: Icons.more;
-                                                tip: @tr("Ще");
-                                                items: self.copy && root.record-can-retry ? [@tr("Копіювати"), @tr("Обробити ще раз"), @tr("Відомості")]
-                                                    : self.copy ? [@tr("Копіювати"), @tr("Відомості")]
-                                                    : root.record-can-retry ? [@tr("Обробити ще раз"), @tr("Відомості")] : [@tr("Відомості")];
-                                                pick(i) => {
-                                                    if self.copy && i == 0 {
-                                                        root.record-copy();
-                                                    } else if root.record-can-retry && i == (self.copy ? 1 : 0) {
-                                                        root.record-ask-retry();
-                                                    } else {
-                                                        root.details-open = !root.details-open;
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        // before processing again: how many voices to split the other side into
-                                        Rectangle {
-                                            height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
-                                            clip: true;
-                                            animate height { duration: 180ms; easing: ease-out; }
-                                            // the question above its answers: beside the list there is no room for one line
-                                            retry-row := VerticalLayout {
-                                                y: 4px;
-                                                height: self.preferred-height;
-                                                padding-left: 4px;
-                                                spacing: 6px;
-                                                Text {
-                                                    text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
-                                                    vertical-alignment: center;
-                                                }
-                                                HorizontalLayout {
-                                                    spacing: 6px;
-                                                    alignment: start;
-                                                    HorizontalLayout {
-                                                        spacing: 0;
-                                                        for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
-                                                            small: true;
-                                                            joined: i == 0 ? 1 : i == 6 ? 2 : 3;
-                                                            primary: root.retry-voices == n;
-                                                            text: n == 0 ? @tr("Авто") : "\{n}";
-                                                            clicked => { root.retry-voices = n; }
-                                                        }
-                                                    }
-                                                    Rectangle { width: 6px; }
-                                                    Btn {
-                                                        small: true;
-                                                        primary: true;
-                                                        text: @tr("Обробити");
-                                                        clicked => {
-                                                            root.confirm-retry = false;
-                                                            root.record-retry(root.record-key, root.retry-voices);
-                                                        }
-                                                    }
-                                                    Btn {
-                                                        small: true;
-                                                        text: @tr("Скасувати");
-                                                        clicked => { root.confirm-retry = false; }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        // Відомості: what is known of the record and its last pass; what is not known is not listed
-                                        Rectangle {
-                                            height: root.details-open ? details.preferred-height + 8px : 0;
-                                            clip: true;
-                                            animate height { duration: 180ms; easing: ease-out; }
-                                            Rectangle {
-                                                y: 4px;
-                                                height: details.height;
-                                                border-radius: 6px;
-                                                border-width: 1px;
-                                                border-color: Palette.border;
-                                            }
-                                            details := VerticalLayout {
-                                                y: 4px;
-                                                height: self.preferred-height;
-                                                VerticalLayout {
-                                                    padding: 10px;
-                                                    padding-top: 6px;
-                                                    spacing: 4px;
-                                                    HorizontalLayout {
-                                                        Text {
-                                                            text: @tr("Відомості");
-                                                            font-weight: 600;
-                                                            vertical-alignment: center;
-                                                        }
-                                                        Rectangle { horizontal-stretch: 1; }
-                                                        IconBtn {
-                                                            icon: Icons.close;
-                                                            tip: @tr("Закрити");
-                                                            clicked => { root.details-open = false; }
-                                                        }
-                                                    }
-                                                    if root.record-details.length == 0: Text {
-                                                        text: @tr("Про обробку цього запису ще нічого не відомо.");
-                                                        color: Palette.foreground.with-alpha(0.65);
-                                                        wrap: word-wrap;
-                                                    }
-                                                    for d in root.record-details: HorizontalLayout {
-                                                        spacing: 12px;
-                                                        Text {
-                                                            width: 150px;
-                                                            text: d.label;
-                                                            color: Palette.foreground.with-alpha(0.65);
-                                                            overflow: elide;
-                                                        }
-                                                        Text {
-                                                            horizontal-stretch: 1;
-                                                            text: d.value;
-                                                            wrap: word-wrap;
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        // who speaks; a chip is clicked to rename them
-                                        Rectangle {
-                                            height: root.record-speakers.length > 0 && !root.comparing ? 32px : 0;
-                                            clip: true;
-                                            animate height { duration: 180ms; easing: ease-out; }
+                                    record-place := Rectangle {
+                                        horizontal-stretch: 1;
+                                        Card {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            visible: !root.record-open;
                                             HorizontalLayout {
-                                                y: 0;
-                                                height: 32px;
+                                                padding: 24px;
+                                                Text {
+                                                    text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або змініть фільтри.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
+                                                    wrap: word-wrap;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                    color: Palette.foreground.with-alpha(0.7);
+                                                }
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            visible: root.record-open;
+                                            spacing: 8px;
+                                            HorizontalLayout {
                                                 padding-left: 4px;
-                                                spacing: 6px;
-                                                alignment: start;
-                                                for s in root.record-speakers: VerticalLayout {
+                                                spacing: 8px;
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1;
                                                     alignment: center;
-                                                    SpeakerChip {
-                                                        speaker: s;
-                                                        editing: root.record-editing == s.key;
+                                                    TitleEdit {
+                                                        title: root.record-title;
+                                                        editing: root.record-editing == "title";
                                                         start => {
-                                                            root.record-finish-rename(true);
-                                                            root.record-editing = s.key;
+                                                            root.start-name("title");
                                                         }
                                                         typed(t) => {
-                                                            if root.record-editing == s.key {
+                                                            if root.record-editing == "title" {
                                                                 root.record-edit-text = t;
                                                             }
                                                         }
                                                         commit => {
-                                                            if root.record-editing == s.key {
+                                                            if root.record-editing == "title" {
                                                                 root.record-finish-rename(true);
                                                             }
                                                         }
                                                         cancel => {
-                                                            if root.record-editing == s.key {
+                                                            if root.record-editing == "title" {
                                                                 root.record-finish-rename(false);
                                                             }
                                                         }
                                                     }
+                                                    // after Копіювати / Зберегти the line under the title says so for a moment; in the
+                                                    // row of buttons it would take their room
+                                                    Rectangle {
+                                                        height: meta.preferred-height;
+                                                        meta := Text {
+                                                            x: 0;
+                                                            width: parent.width;
+                                                            text: root.record-meta;
+                                                            font-size: 12px;
+                                                            overflow: elide;
+                                                            color: Palette.foreground.with-alpha(0.65);
+                                                            opacity: root.record-done ? 0 : 1;
+                                                            animate opacity { duration: 250ms; }
+                                                        }
+                                                        Text {
+                                                            x: 0;
+                                                            width: parent.width;
+                                                            text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
+                                                            font-size: 12px;
+                                                            overflow: elide;
+                                                            color: Palette.foreground.with-alpha(0.85);
+                                                            opacity: root.record-done ? 1 : 0;
+                                                            animate opacity { duration: 250ms; }
+                                                        }
+                                                    }
+                                                }
+                                                // a question takes the place of the buttons
+                                                if !root.asking && root.record-can-retry: Btn {
+                                                    small: true;
+                                                    icon: Icons.again;
+                                                    text: @tr("Обробити ще раз");
+                                                    clicked => {
+                                                        if root.confirm-retry {
+                                                            root.confirm-retry = false;
+                                                        } else {
+                                                            root.record-ask-retry();
+                                                        }
+                                                    }
+                                                }
+                                                if !root.asking && root.record-stoppable: Btn {
+                                                    small: true;
+                                                    text: @tr("Зупинити обробку");
+                                                    clicked => { root.record-stop(root.record-key); }
+                                                }
+                                                if !root.asking: SplitBtn {
+                                                    small: true;
+                                                    icon: Icons.save;
+                                                    text: @tr("Зберегти");
+                                                    enabled: root.record-lines.length > 0 && !root.comparing;
+                                                    items: root.record-formats;
+                                                    current: root.record-format;
+                                                    clicked => { root.record-save(root.record-key, root.record-format); }
+                                                    pick(i) => { root.record-save(root.record-key, i); }
+                                                }
+                                                if root.confirm-audio: Btn {
+                                                    small: true;
+                                                    text: @tr("Так, видалити аудіо");
+                                                    clicked => { root.record-delete-audio(root.record-key); }
+                                                }
+                                                if !root.record-busy && root.confirm-delete: Btn {
+                                                    small: true;
+                                                    text: @tr("Так, видалити");
+                                                    clicked => { root.record-delete(root.record-key); }
+                                                }
+                                                if root.asking: Btn {
+                                                    small: true;
+                                                    text: @tr("Ні");
+                                                    clicked => {
+                                                        root.confirm-delete = false;
+                                                        root.confirm-audio = false;
+                                                    }
+                                                }
+                                                if !root.asking: IconBtn {
+                                                    property <MenuEntry> copy: { id: "copy", text: @tr("Копіювати текст"), icon: Icons.copy, enabled: root.record-lines.length > 0 && !root.comparing };
+                                                    property <MenuEntry> details: { id: "details", text: @tr("Відомості"), icon: Icons.info, enabled: true };
+                                                    property <MenuEntry> delete: { id: "delete", text: @tr("Видалити запис"), icon: Icons.trash, enabled: !root.record-busy };
+                                                    property <MenuEntry> audio: { id: "audio", text: @tr("Видалити лише аудіо"), icon: Icons.trash, enabled: !root.record-busy && root.record-has-audio };
+                                                    icon: Icons.more;
+                                                    tip: @tr("Ще");
+                                                    entries: root.side ? [self.copy, self.delete, self.audio] : [self.copy, self.details, self.delete, self.audio];
+                                                    act(what) => { root.record-act(what); }
                                                 }
                                             }
-                                        }
-                                        Rectangle {
-                                            vertical-stretch: 1;
-                                            Card {
-                                                width: parent.width;
-                                                height: parent.height;
-                                                opacity: root.comparing ? 0 : 1;
-                                                visible: self.opacity > 0.01;
-                                                animate opacity { duration: 200ms; easing: ease-out; }
-                                                if root.record-note != "": HorizontalLayout {
-                                                    padding-left: 14px;
-                                                    padding-right: 14px;
-                                                    padding-top: 8px;
-                                                    padding-bottom: 8px;
-                                                    // beside the list a longer note takes two lines
+                                            // before processing again: how many voices to split the other side into
+                                            Rectangle {
+                                                height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
+                                                clip: true;
+                                                animate height { duration: 180ms; easing: ease-out; }
+                                                // the question above its answers: beside the list there is no room for one line
+                                                retry-row := VerticalLayout {
+                                                    y: 4px;
+                                                    height: self.preferred-height;
+                                                    padding-left: 4px;
+                                                    spacing: 6px;
                                                     Text {
-                                                        min-height: 18px;
-                                                        wrap: word-wrap;
-                                                        text: root.record-note;
-                                                        font-size: 12px;
+                                                        text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
                                                         vertical-alignment: center;
-                                                        color: Palette.foreground.with-alpha(0.75);
                                                     }
-                                                }
-                                                if root.record-note != "": Line { }
-                                                // the search's matches in this record and the way through them, while a search runs
-                                                Rectangle {
-                                                    height: root.record-found != "" ? hits-bar.preferred-height : 0;
-                                                    opacity: root.record-found != "" ? 1 : 0;
-                                                    clip: true;
-                                                    animate height, opacity { duration: 200ms; easing: ease-out; }
-                                                    hits-bar := VerticalLayout {
-                                                        y: 0;
-                                                        height: self.preferred-height;
+                                                    HorizontalLayout {
+                                                        spacing: 6px;
+                                                        alignment: start;
                                                         HorizontalLayout {
-                                                            padding-left: 14px;
-                                                            padding-right: 8px;
-                                                            padding-top: 4px;
-                                                            padding-bottom: 4px;
-                                                            spacing: 4px;
-                                                            Text {
-                                                                horizontal-stretch: 1;
-                                                                text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
-                                                                font-size: 12px;
-                                                                overflow: elide;
-                                                                vertical-alignment: center;
-                                                                color: Palette.foreground.with-alpha(0.75);
-                                                            }
-                                                            IconBtn {
-                                                                icon: Icons.up;
-                                                                tip: @tr("Попередній збіг");
-                                                                enabled: root.record-hits.length > 0;
-                                                                clicked => { root.record-step-hit(-1); }
-                                                            }
-                                                            IconBtn {
-                                                                icon: Icons.down;
-                                                                tip: @tr("Наступний збіг");
-                                                                enabled: root.record-hits.length > 0;
-                                                                clicked => { root.record-step-hit(1); }
+                                                            spacing: 0;
+                                                            for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
+                                                                small: true;
+                                                                joined: i == 0 ? 1 : i == 6 ? 2 : 3;
+                                                                primary: root.retry-voices == n;
+                                                                text: n == 0 ? @tr("Авто") : "\{n}";
+                                                                clicked => { root.retry-voices = n; }
                                                             }
                                                         }
-                                                        Line { }
+                                                        Rectangle { width: 6px; }
+                                                        Btn {
+                                                            small: true;
+                                                            primary: true;
+                                                            text: @tr("Обробити");
+                                                            clicked => {
+                                                                root.confirm-retry = false;
+                                                                root.record-retry(root.record-key, root.retry-voices);
+                                                            }
+                                                        }
+                                                        Btn {
+                                                            small: true;
+                                                            text: @tr("Скасувати");
+                                                            clicked => { root.confirm-retry = false; }
+                                                        }
                                                     }
                                                 }
+                                            }
+                                            // Відомості: what is known of the record and its last pass; what is not known is not listed
+                                            Rectangle {
+                                                height: root.details-open && !root.side ? details.preferred-height + 8px : 0;
+                                                clip: true;
+                                                animate height { duration: 180ms; easing: ease-out; }
                                                 Rectangle {
-                                                    vertical-stretch: 1;
-                                                    lines := ScrollView {
-                                                        content-y <=> root.record-scroll;
-                                                        VerticalLayout {
-                                                            alignment: start;
-                                                            padding-top: 6px;
-                                                            padding-bottom: 6px;
-                                                            for l[i] in root.record-lines: TranscriptLine {
-                                                                line: l;
-                                                                current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
-                                                                playable: root.playback-visible && l.start >= 0;
-                                                                last: self.playable && i == root.playback-line;
-                                                                speaking: self.last && root.playback-position < l.end;
-                                                                follow: root.playback-begun && !root.playback-away;
-                                                                toggle => { root.playback-toggle(); }
-                                                                seek(s) => {
-                                                                    root.playback-away = false;
-                                                                    root.playback-from-line(s);
+                                                    y: 4px;
+                                                    height: details.height;
+                                                    border-radius: 6px;
+                                                    border-width: 1px;
+                                                    border-color: Palette.border;
+                                                }
+                                                details := VerticalLayout {
+                                                    y: 4px;
+                                                    height: self.preferred-height;
+                                                    VerticalLayout {
+                                                        padding: 10px;
+                                                        padding-top: 6px;
+                                                        spacing: 4px;
+                                                        HorizontalLayout {
+                                                            Text {
+                                                                text: @tr("Відомості");
+                                                                font-weight: 600;
+                                                                vertical-alignment: center;
+                                                            }
+                                                            Rectangle { horizontal-stretch: 1; }
+                                                            IconBtn {
+                                                                icon: Icons.close;
+                                                                tip: @tr("Закрити");
+                                                                clicked => { root.details-open = false; }
+                                                            }
+                                                        }
+                                                        Details { rows: root.record-details; }
+                                                    }
+                                                }
+                                            }
+                                            // who speaks and the record's categories; in a wide window they are in the panel
+                                            Rectangle {
+                                                height: !root.comparing && !root.side ? heard.preferred-height + 2px : 0;
+                                                clip: true;
+                                                animate height { duration: 180ms; easing: ease-out; }
+                                                heard := Heard {
+                                                    y: 1px;
+                                                    width: parent.width;
+                                                    height: self.preferred-height;
+                                                    padding-left: 4px;
+                                                    with-people: !root.side;
+                                                    with-categories: !root.side;
+                                                    speakers: root.record-speakers;
+                                                    editing: root.record-editing;
+                                                    categories-open: root.drop == "record";
+                                                    begin(key) => { root.start-name(key); }
+                                                    typed(key, t) => { root.type-name(key, t); }
+                                                    finish(key, keep) => { root.finish-name(key, keep); }
+                                                    placed(x, y) => { root.drop-at(x, y); }
+                                                    categories => { root.open-drop("record"); }
+                                                }
+                                            }
+                                            Rectangle {
+                                                vertical-stretch: 1;
+                                                Card {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    opacity: root.comparing ? 0 : 1;
+                                                    visible: self.opacity > 0.01;
+                                                    animate opacity { duration: 200ms; easing: ease-out; }
+                                                    if root.record-note != "": HorizontalLayout {
+                                                        padding-left: 14px;
+                                                        padding-right: 14px;
+                                                        padding-top: 8px;
+                                                        padding-bottom: 8px;
+                                                        // beside the list a longer note takes two lines
+                                                        Text {
+                                                            min-height: 18px;
+                                                            wrap: word-wrap;
+                                                            text: root.record-note;
+                                                            font-size: 12px;
+                                                            vertical-alignment: center;
+                                                            color: Palette.foreground.with-alpha(0.75);
+                                                        }
+                                                    }
+                                                    if root.record-note != "": Line { }
+                                                    // the search's matches in this record and the way through them, while a search runs
+                                                    Rectangle {
+                                                        height: root.record-found != "" ? hits-bar.preferred-height : 0;
+                                                        opacity: root.record-found != "" ? 1 : 0;
+                                                        clip: true;
+                                                        animate height, opacity { duration: 200ms; easing: ease-out; }
+                                                        hits-bar := VerticalLayout {
+                                                            y: 0;
+                                                            height: self.preferred-height;
+                                                            HorizontalLayout {
+                                                                padding-left: 14px;
+                                                                padding-right: 8px;
+                                                                padding-top: 4px;
+                                                                padding-bottom: 4px;
+                                                                spacing: 4px;
+                                                                Text {
+                                                                    horizontal-stretch: 1;
+                                                                    text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
+                                                                    font-size: 12px;
+                                                                    overflow: elide;
+                                                                    vertical-alignment: center;
+                                                                    color: Palette.foreground.with-alpha(0.75);
                                                                 }
-                                                                jump: root.record-jump;
-                                                                // the match in the middle of the view, as far as the text lets it
-                                                                reach => {
-                                                                    root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                                IconBtn {
+                                                                    icon: Icons.up;
+                                                                    tip: @tr("Попередній збіг");
+                                                                    enabled: root.record-hits.length > 0;
+                                                                    clicked => { root.record-step-hit(-1); }
                                                                 }
-                                                                follow-line => {
-                                                                    let from = -root.record-scroll;
-                                                                    if self.y < from + 10px || self.y + self.height > from + lines.visible-height - 40px {
-                                                                        root.glide(max(min(0px, lines.visible-height - lines.content-height), min(0px, lines.visible-height / 3 - self.y)));
+                                                                IconBtn {
+                                                                    icon: Icons.down;
+                                                                    tip: @tr("Наступний збіг");
+                                                                    enabled: root.record-hits.length > 0;
+                                                                    clicked => { root.record-step-hit(1); }
+                                                                }
+                                                            }
+                                                            Line { }
+                                                        }
+                                                    }
+                                                    text-place := Rectangle {
+                                                        vertical-stretch: 1;
+                                                        lines := ScrollView {
+                                                            content-y <=> root.record-scroll;
+                                                            VerticalLayout {
+                                                                alignment: start;
+                                                                padding-top: 6px;
+                                                                padding-bottom: 6px;
+                                                                for l[i] in root.record-lines: TranscriptLine {
+                                                                    line: l;
+                                                                    gutter: max(0px, (text-place.width - 980px) / 2);
+                                                                    current: root.record-hits.length > 0 && root.record-hits[root.record-hit-at] == i;
+                                                                    playable: root.playback-visible && l.start >= 0;
+                                                                    last: self.playable && i == root.playback-line;
+                                                                    speaking: self.last && root.playback-position < l.end;
+                                                                    follow: root.playback-begun && !root.playback-away;
+                                                                    toggle => { root.playback-toggle(); }
+                                                                    seek(s) => {
+                                                                        root.playback-away = false;
+                                                                        root.playback-from-line(s);
+                                                                    }
+                                                                    jump: root.record-jump;
+                                                                    // the match in the middle of the view, as far as the text lets it
+                                                                    reach => {
+                                                                        root.record-scroll = max(min(0px, lines.visible-height - lines.content-height), min(0px, (lines.visible-height - self.height) / 2 - self.y));
+                                                                    }
+                                                                    follow-line => {
+                                                                        let from = -root.record-scroll;
+                                                                        if self.y < from + 10px || self.y + self.height > from + lines.visible-height - 40px {
+                                                                            root.glide(max(min(0px, lines.visible-height - lines.content-height), min(0px, lines.visible-height / 3 - self.y)));
+                                                                        }
                                                                     }
                                                                 }
                                                             }
                                                         }
+                                                        back := Rectangle {
+                                                            x: (parent.width - self.width) / 2;
+                                                            y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
+                                                            width: back-btn.preferred-width;
+                                                            height: back-btn.height;
+                                                            border-radius: self.height / 2;
+                                                            background: Palette.background;
+                                                            drop-shadow-blur: 8px;
+                                                            drop-shadow-color: #0005;
+                                                            opacity: root.playback-back-shown ? 1 : 0;
+                                                            visible: self.opacity > 0.01;
+                                                            animate opacity, y { duration: 180ms; easing: ease-out; }
+                                                            back-btn := Btn {
+                                                                width: parent.width;
+                                                                corner-radius: self.height / 2;
+                                                                text: @tr("До поточної репліки");
+                                                                enabled: root.playback-back-shown;
+                                                                clicked => { root.playback-away = false; }
+                                                            }
+                                                        }
                                                     }
-                                                    back := Rectangle {
-                                                        x: (parent.width - self.width) / 2;
-                                                        y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
-                                                        width: back-btn.preferred-width;
-                                                        height: back-btn.height;
-                                                        border-radius: self.height / 2;
-                                                        background: Palette.background;
-                                                        drop-shadow-blur: 8px;
-                                                        drop-shadow-color: #0005;
-                                                        opacity: root.playback-back-shown ? 1 : 0;
-                                                        visible: self.opacity > 0.01;
-                                                        animate opacity, y { duration: 180ms; easing: ease-out; }
-                                                        back-btn := Btn {
-                                                            width: parent.width;
-                                                            corner-radius: self.height / 2;
-                                                            text: @tr("До поточної репліки");
-                                                            enabled: root.playback-back-shown;
-                                                            clicked => { root.playback-away = false; }
+                                                    if root.playback-visible: VerticalLayout {
+                                                        vertical-stretch: 0;
+                                                        Line { }
+                                                        RecordPlayer {
+                                                            duration: root.playback-duration;
+                                                            length: root.playback-length;
+                                                            position: root.playback-position;
+                                                            time: root.playback-time;
+                                                            playing: root.playback-playing;
+                                                            rate: root.playback-rate;
+                                                            error: root.playback-error;
+                                                            parts: root.playback-parts;
+                                                            lines: root.record-lines;
+                                                            line-at(at) => { root.playback-line-at(at) }
+                                                            toggle => { root.playback-toggle(); }
+                                                            seek(at) => {
+                                                                root.playback-away = false;
+                                                                root.playback-seek(at);
+                                                            }
+                                                            skip(by) => {
+                                                                root.playback-away = false;
+                                                                root.playback-skip(by);
+                                                            }
+                                                            step(by) => {
+                                                                root.playback-away = false;
+                                                                root.playback-step(by);
+                                                            }
+                                                            speed(index) => { root.playback-speed-selected(index); }
                                                         }
                                                     }
                                                 }
-                                                if root.playback-visible: VerticalLayout {
-                                                    vertical-stretch: 0;
-                                                    Line { }
-                                                    RecordPlayer {
-                                                        duration: root.playback-duration;
-                                                        length: root.playback-length;
+                                                // another pass's text waits for the choice
+                                                Card {
+                                                    width: parent.width;
+                                                    height: parent.height;
+                                                    opacity: root.comparing ? 1 : 0;
+                                                    visible: self.opacity > 0.01;
+                                                    animate opacity { duration: 200ms; easing: ease-out; }
+                                                    RecordCompare {
+                                                        rows: root.compare-rows;
+                                                        how: root.compare-how;
+                                                        counts: root.compare-counts;
+                                                        only-changes <=> root.compare-only;
+                                                        only-changes-toggled => { root.compare-filter(); }
+                                                        playable: root.playback-visible;
+                                                        playing: root.comparing && root.playback-playing;
                                                         position: root.playback-position;
-                                                        time: root.playback-time;
-                                                        playing: root.playback-playing;
-                                                        rate: root.playback-rate;
                                                         error: root.playback-error;
-                                                        parts: root.playback-parts;
-                                                        lines: root.record-lines;
-                                                        line-at(at) => { root.playback-line-at(at) }
-                                                        toggle => { root.playback-toggle(); }
-                                                        seek(at) => {
-                                                            root.playback-away = false;
-                                                            root.playback-seek(at);
-                                                        }
-                                                        skip(by) => {
-                                                            root.playback-away = false;
-                                                            root.playback-skip(by);
-                                                        }
-                                                        step(by) => {
-                                                            root.playback-away = false;
-                                                            root.playback-step(by);
-                                                        }
-                                                        speed(index) => { root.playback-speed-selected(index); }
+                                                        play(at) => { root.playback-from-line(at); }
+                                                        pause => { root.playback-toggle(); }
+                                                        choose(new) => { root.record-choose(root.record-key, new); }
                                                     }
-                                                }
-                                            }
-                                            // another pass's text waits for the choice
-                                            Card {
-                                                width: parent.width;
-                                                height: parent.height;
-                                                opacity: root.comparing ? 1 : 0;
-                                                visible: self.opacity > 0.01;
-                                                animate opacity { duration: 200ms; easing: ease-out; }
-                                                RecordCompare {
-                                                    rows: root.compare-rows;
-                                                    how: root.compare-how;
-                                                    counts: root.compare-counts;
-                                                    only-changes <=> root.compare-only;
-                                                    only-changes-toggled => { root.compare-filter(); }
-                                                    playable: root.playback-visible;
-                                                    playing: root.comparing && root.playback-playing;
-                                                    position: root.playback-position;
-                                                    error: root.playback-error;
-                                                    play(at) => { root.playback-from-line(at); }
-                                                    pause => { root.playback-toggle(); }
-                                                    choose(new) => { root.record-choose(root.record-key, new); }
                                                 }
                                             }
                                         }
                                     }
+                                    // what is known of the record, beside its text in a wide window
+                                    Rectangle {
+                                        width: root.side && root.record-open ? root.side-width + 10px : 0px;
+                                        clip: true;
+                                        animate width { duration: 180ms; easing: ease-out; }
+                                        if root.side: Card {
+                                            x: 10px;
+                                            width: root.side-width;
+                                            height: parent.height;
+                                            ScrollView {
+                                                VerticalLayout {
+                                                    alignment: start;
+                                                    padding: 16px;
+                                                    spacing: 20px;
+                                                    if root.record-speakers.length > 0 && !root.comparing: VerticalLayout {
+                                                        spacing: 8px;
+                                                        Text {
+                                                            text: @tr("Хто говорить");
+                                                            font-weight: 600;
+                                                        }
+                                                        Heard {
+                                                            speakers: root.record-speakers;
+                                                            editing: root.record-editing;
+                                                            begin(key) => { root.start-name(key); }
+                                                            typed(key, t) => { root.type-name(key, t); }
+                                                            finish(key, keep) => { root.finish-name(key, keep); }
+                                                            placed(x, y) => { root.drop-at(x, y); }
+                                                        }
+                                                    }
+                                                    VerticalLayout {
+                                                        spacing: 8px;
+                                                        Text {
+                                                            text: @tr("Категорії");
+                                                            font-weight: 600;
+                                                        }
+                                                        Heard {
+                                                            with-people: false;
+                                                            with-categories: true;
+                                                            categories-open: root.drop == "record";
+                                                            placed(x, y) => { root.drop-at(x, y); }
+                                                            categories => { root.open-drop("record"); }
+                                                        }
+                                                    }
+                                                    VerticalLayout {
+                                                        spacing: 8px;
+                                                        Text {
+                                                            text: @tr("Відомості");
+                                                            font-weight: 600;
+                                                        }
+                                                        Details {
+                                                            label-width: 130px;
+                                                            rows: root.record-details;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Page {
+                            width: parent.width;
+                            height: parent.height;
+                            shown: root.page == 8;
+                            fill: true;
+                            PeoplePage {
+                                vertical-stretch: 1;
+                                open-record(key) => {
+                                    root.page = 0;
+                                    root.records-settings = false;
+                                    root.record-show(key);
                                 }
                             }
                         }
@@ -2638,42 +2776,51 @@ export component SettingsWindow inherits Window {
                             }
                         }
                 }
-                HorizontalLayout {
-                    padding: 12px;
-                    padding-left: 4px;
-                    padding-right: 16px;
-                    spacing: 8px;
-                    // a new version is there: said on every section but Про програму, which says it itself
-                    if root.update-offered && root.page != 6: HorizontalLayout {
+                // nothing to save on the records and the people: there it comes only with something to say
+                Rectangle {
+                    height: root.bar ? foot.preferred-height : 0;
+                    min-width: foot.min-width;
+                    clip: true;
+                    animate height { duration: 160ms; easing: ease-out; }
+                    foot := HorizontalLayout {
+                        y: 0;
+                        height: self.preferred-height;
+                        padding: 12px;
+                        padding-left: 4px;
+                        padding-right: 16px;
                         spacing: 8px;
+                        // a new version is there: said on every section but Про програму, which says it itself
+                        if root.update-offered && root.page != 6: HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: @tr("Є нова версія {}", root.update-version);
+                                vertical-alignment: center;
+                                color: Palette.accent-background;
+                            }
+                            Btn {
+                                text: @tr("Оновити…");
+                                clicked => { root.update-notes(); }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
                         Text {
-                            text: @tr("Є нова версія {}", root.update-version);
+                            text: @tr("Збережено");
                             vertical-alignment: center;
-                            color: Palette.accent-background;
+                            color: Palette.foreground.with-alpha(0.7);
+                            opacity: root.saved ? 1 : 0;
+                            animate opacity { duration: 250ms; }
+                        }
+                        Rectangle { width: 4px; }
+                        Btn {
+                            text: root.changed ? @tr("Скасувати") : @tr("Закрити");
+                            clicked => { root.cancel(); }
                         }
                         Btn {
-                            text: @tr("Оновити…");
-                            clicked => { root.update-notes(); }
+                            text: @tr("Зберегти");
+                            primary: true;
+                            enabled: root.changed && !root.learning;
+                            clicked => { root.save(); }
                         }
-                    }
-                    Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: @tr("Збережено");
-                        vertical-alignment: center;
-                        color: Palette.foreground.with-alpha(0.7);
-                        opacity: root.saved ? 1 : 0;
-                        animate opacity { duration: 250ms; }
-                    }
-                    Rectangle { width: 4px; }
-                    Btn {
-                        text: root.changed ? @tr("Скасувати") : @tr("Закрити");
-                        clicked => { root.cancel(); }
-                    }
-                    Btn {
-                        text: @tr("Зберегти");
-                        primary: true;
-                        enabled: root.changed && !root.learning;
-                        clicked => { root.save(); }
                     }
                 }
             }
@@ -2681,6 +2828,48 @@ export component SettingsWindow inherits Window {
             Rectangle {
                 horizontal-stretch: 0;
             }
+        }
+        if root.drop == "categories": CategoryFilter {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            close => { root.drop = ""; }
+        }
+        if root.drop == "people": PeopleFilter {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            close => { root.drop = ""; }
+        }
+        if root.drop == "record": RecordCategories {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            close => { root.drop = ""; }
+        }
+        if root.picking: PersonPicker {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            at-x: root.drop-x;
+            at-y: root.drop-y;
+            speaker: root.record-editing;
+            picked(i) => {
+                let key = root.record-editing;
+                root.record-editing = "";
+                People.pick(key, i);
+            }
+            close => { root.record-editing = ""; }
         }
     }
 }

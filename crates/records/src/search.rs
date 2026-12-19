@@ -4,13 +4,7 @@
 use crate::folder::{Meta, Record};
 use crate::markdown::{Line, Who};
 
-/// `s` as a search compares it: lower case, and ’ ʼ ‘ as '.
-pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| if matches!(c, '\u{2019}' | '\u{02BC}' | '\u{2018}') { '\'' } else { c })
-        .collect()
-}
+pub use texts::fold;
 
 /// What a search looks through in one record, folded: its name and program, the names of those heard, its lines.
 #[derive(Clone, Debug, Default, PartialEq)]

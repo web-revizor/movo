@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use settings_window::{Form, Hooks};
+use settings_window::{Contact, Contacts, Form, Hooks, People, PeopleAction};
 
 /// The program's changelog reader, for the «Що нового» tour.
 #[path = "../../app/src/changelog.rs"]
@@ -141,7 +141,7 @@ fn sample() -> Form {
 fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (r1, r2, r3, r4, r5, r6) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
     let (r7, r8, r9, u1, u2, u3) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone());
-    let (playback, choose) = (asked.clone(), asked.clone());
+    let (playback, choose, people) = (asked.clone(), asked.clone(), asked.clone());
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
@@ -164,6 +164,7 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_delete: Box::new(move |k| r5.borrow_mut().push(format!("delete {k}"))),
         record_rename: Box::new(move |k, s, n| r6.borrow_mut().push(format!("rename {k} {s} [{n}]"))),
         record_retitle: Box::new(move |k, n| t1.borrow_mut().push(format!("retitle {k} [{n}]"))),
+        people: Box::new(move |a| people.borrow_mut().push(format!("people {a:?}"))),
         record_search: Box::new(move |q| s1.borrow_mut().push(format!("search [{q}]"))),
         record_stop: Box::new(move |k| r7.borrow_mut().push(format!("stop {k}"))),
         record_retry: Box::new(move |k, n| r8.borrow_mut().push(format!("retry {k} {n}"))),
@@ -192,6 +193,7 @@ fn quiet_hooks() -> Hooks {
         record_delete: Box::new(|_| {}),
         record_rename: Box::new(|_, _, _| {}),
         record_retitle: Box::new(|_, _| {}),
+        people: Box::new(|_| {}),
         record_search: Box::new(|_| {}),
         record_stop: Box::new(|_| {}),
         record_retry: Box::new(|_, _| {}),
@@ -266,8 +268,8 @@ fn show_models(percent: Option<f32>) {
 
 const OPENED: &str = "2026-12-05_16-30-00";
 
-/// The sections checked at both sizes, and whether each is a list beside a text (the wider kind).
-const SECTIONS: [(i32, bool); 8] = [(0, true), (1, false), (2, false), (3, false), (4, false), (5, false), (7, true), (6, false)];
+/// The sections checked at both sizes, and the widest each grows (Записи take the whole window).
+const SECTIONS: [(i32, f32); 9] = [(0, 4000.0), (8, 1180.0), (1, 840.0), (2, 840.0), (3, 840.0), (4, 840.0), (5, 840.0), (7, 1180.0), (6, 840.0)];
 
 /// The window's size in logical pixels, as the user would drag it.
 /// Where the first changed line of `compare_view` is in a window 960 × 600.
@@ -282,7 +284,8 @@ fn size(width: f32, height: f32) {
 fn show_records() {
     use settings_window::{RecordPhase, Row, RowState};
     use texts::{tr, trf};
-    let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped), percent: None };
+    let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped), percent: None, people: vec![], categories: vec![] };
+    let with = |r: Row, people: &[u32], categories: &[u32]| Row { people: people.into(), categories: categories.into(), ..r };
     // in the words the program writes them in the window's language (records::view)
     let (today, yesterday) = (|t: &str| trf("Сьогодні, {}", &[&t]), |t: &str| trf("Вчора, {}", &[&t]));
     let meta = |parts: &[String]| parts.join(" · ");
@@ -291,12 +294,34 @@ fn show_records() {
         &[
             row("2026-12-06_14-05-00", today("14:05"), talk, trf("{} хв", &[&12]), RowState::Recording),
             row("2026-12-06_11-00-00", today("11:00"), "Zoom", meta(&[trf("{} хв", &[&48]), trf("{} учасники", &[&4])]), RowState::Processing),
-            row(OPENED, yesterday("16:30"), "Teams", meta(&[trf("{} хв", &[&32]), trf("{} учасники", &[&3]), tr("є аудіо").to_string()]), RowState::Done),
-            row("2026-12-05_10-00-00", yesterday("10:00"), "Telegram", String::new(), RowState::Stopped),
-            row("2026-12-04_09-00-00", format!("4 {}", tr("грудня")), talk, String::new(), RowState::Failed),
+            with(row(OPENED, yesterday("16:30"), "Teams", meta(&[trf("{} хв", &[&32]), trf("{} учасники", &[&3]), tr("є аудіо").to_string()]), RowState::Done), &[4, 6], &[1]),
+            with(row("2026-12-05_10-00-00", yesterday("10:00"), "Telegram", String::new(), RowState::Stopped), &[5], &[2]),
+            with(row("2026-12-04_09-00-00", format!("4 {}", tr("грудня")), talk, String::new(), RowState::Failed), &[7], &[1, 2]),
         ],
         RecordPhase::Recording,
     );
+}
+
+/// The people of the sample records.
+fn contacts() -> Contacts {
+    let person = |id, name: &str, categories: &[u32]| Contact { id, name: name.into(), categories: categories.into() };
+    Contacts {
+        categories: vec![(1, texts::tr("Робота").into()), (2, texts::tr("Дім").into()), (3, "О’Ніл \"C:\\Нова\"".into())],
+        people: vec![person(4, "Андрій", &[1]), person(5, "Мама", &[2]), person(6, "Олена", &[1]), person(7, "Сергій", &[1, 2, 3])],
+    }
+}
+
+/// The records listed now, by key.
+fn listed() -> Vec<String> {
+    settings_window::with_window(|ui| ui.get_records().iter().map(|r| r.key.to_string()).collect()).unwrap_or_default()
+}
+
+fn changes(asked: &RefCell<Vec<String>>) -> Vec<String> {
+    asked.borrow().iter().filter(|a| a.starts_with("people")).cloned().collect()
+}
+
+fn people_ask(a: PeopleAction) -> String {
+    format!("people {a:?}")
 }
 
 const PASSING: &str = "2026-12-06_11-00-00";
@@ -305,7 +330,7 @@ const PASSING: &str = "2026-12-06_11-00-00";
 fn show_queue(percent: u8) {
     use settings_window::{PassCard, RecordPhase, Row, RowState};
     use texts::{tr, trf};
-    let row = |key: &str, when: String, title: &str, state, percent| Row { key: key.into(), when, title: title.into(), meta: String::new(), state, retry: false, percent };
+    let row = |key: &str, when: String, title: &str, state, percent| Row { key: key.into(), when, title: title.into(), meta: String::new(), state, retry: false, percent, people: vec![], categories: vec![] };
     let today = |t: &str| trf("Сьогодні, {}", &[&t]);
     settings_window::records(
         &[
@@ -340,7 +365,7 @@ fn record_view(n: usize) -> settings_window::RecordView {
             TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: name.into(), color, text: text.into(), speaker: key.into(), hit: false }
         })
         .collect();
-    let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1 });
+    let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0.into(), color: who(k).1, person: None, named: false });
     settings_window::RecordView {
         key: OPENED.into(),
         title: "Teams".into(),
@@ -360,6 +385,8 @@ fn record_view(n: usize) -> settings_window::RecordView {
         lines,
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} хв {} с", &[&3, &20])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
         compare: None,
+        categories: vec![1],
+        own_categories: false,
     }
 }
 
@@ -674,6 +701,7 @@ fn main() {
                 texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
                 settings_window::open(sample(), record_hooks(asked.clone()), false).unwrap();
                 w(|ui| ui.set_page(0));
+                settings_window::people(contacts());
                 show_records();
             }
             13 => {
@@ -696,39 +724,45 @@ fn main() {
                 w(|ui| ui.set_record_editing("speaker:1".into()));
             }
             15 => {
-                shot("record-rename");
-                ok(w(|ui| ui.get_record_edit_text() == "Мовець 1") == Some(true), "the chip turns into a field with the current name");
-                keys(&[&key(Key::Escape)]);
-                ok(w(|ui| ui.get_record_editing().is_empty()) == Some(true) && renames(&asked).is_empty(), "Esc leaves the name as it was, nothing asked");
+                shot("record-person");
+                let picks = w(|ui| ui.global::<People>().get_picks().iter().map(|p| (p.kind, p.id)).collect::<Vec<_>>());
+                ok(w(|ui| ui.get_picking()) == Some(true) && picks == Some(vec![(0, 4), (0, 5), (0, 6), (0, 7)]), "a speaker's chip opens the list of people");
+                keys(&[&key(Key::Return)]);
+                ok(w(|ui| ui.get_record_editing().is_empty()) == Some(true) && changes(&asked).is_empty(), "Enter with nothing typed changes nothing");
                 w(|ui| ui.set_record_editing("speaker:1".into()));
             }
             16 => {
-                // the whole name is selected: typing replaces it
-                keys(&[" ", " ", "О", "л", "е", "н", "а", " ", &key(Key::Return)]);
-                ok(renames(&asked) == [format!("rename {OPENED} speaker:1 [Олена]")], "Enter gives the record, the speaker and the trimmed name to the program");
+                keys(&["о", "л", "е", "н", "а", &key(Key::Return)]);
+                ok(changes(&asked) == [people_ask(PeopleAction::Assign { record: OPENED.into(), speaker: "speaker:1".into(), person: Some(6) })], "Enter takes the person found");
                 ok(
                     w(|ui| ui.get_record_speakers().row_data(1).is_some_and(|s| s.name == "Олена") && ui.get_record_lines().row_data(1).is_some_and(|l| l.who == "Олена")) == Some(true),
-                    "the new name shows at once on the chip and in the text",
+                    "their name shows at once on the chip and in the text",
                 );
                 ok(w(|ui| ui.get_record_lines().row_data(3).is_some_and(|l| l.who == "Мовець 2")) == Some(true), "other speakers' lines keep their names");
                 w(|ui| ui.set_record_editing("speaker:2".into()));
             }
             17 => {
-                keys(&[&key(Key::Backspace), &key(Key::Return)]);
-                ok(renames(&asked).get(1) == Some(&format!("rename {OPENED} speaker:2 []")), "an emptied name asks for the usual one back");
-                ok(w(|ui| ui.get_record_speakers().row_data(2).is_some_and(|s| s.name == "Мовець 2")) == Some(true), "until the program answers, the chip keeps its name");
-                w(|ui| ui.set_record_editing("me".into()));
+                let category = texts::tr("Робота").to_lowercase();
+                keys(&category.chars().map(|c| c.to_string()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
+                shot("record-person-category");
+                let picks = w(|ui| ui.global::<People>().get_picks().iter().map(|p| (p.kind, p.id)).collect::<Vec<_>>());
+                ok(picks == Some(vec![(0, 4), (0, 6), (0, 7), (1, 0)]), "a category finds its people");
+                keys(&[&key(Key::DownArrow), &key(Key::DownArrow), &key(Key::Return)]);
+                ok(changes(&asked).last() == Some(&people_ask(PeopleAction::Assign { record: OPENED.into(), speaker: "speaker:2".into(), person: Some(7) })), "the arrows go through them");
+                w(|ui| ui.set_record_editing("speaker:2".into()));
             }
             18 => {
-                keys(&[&key(Key::Return)]);
-                ok(renames(&asked).len() == 2 && w(|ui| ui.get_record_editing().is_empty()) == Some(true), "Enter on an unchanged name closes the field, nothing asked");
+                keys(&["Б", "о", " ", "\"", "\\", "’", &key(Key::Return)]);
+                ok(changes(&asked).last() == Some(&people_ask(PeopleAction::Name { record: OPENED.into(), speaker: "speaker:2".into(), name: "Бо \"\\’".into() })), "a name nobody has is a new person");
                 w(|ui| ui.set_record_editing("me".into()));
             }
             19 => {
+                shot("record-rename");
+                ok(w(|ui| ui.get_record_edit_text() == "Я") == Some(true), "the user's own chip turns into a field with the name");
                 keys(&["Б", "о", "г", "д", "а", "н"]);
                 // what the field leaving its focus or another chip clicked does
                 w(|ui| ui.invoke_record_finish_rename(true));
-                ok(renames(&asked).get(2) == Some(&format!("rename {OPENED} me [Богдан]")), "leaving a field keeps what was typed");
+                ok(renames(&asked) == [format!("rename {OPENED} me [Богдан]")], "leaving a field keeps what was typed");
                 // a record still recording: the program refreshes its page with more lines
                 settings_window::record_page(Some(record_view(30)));
                 w(|ui| {
@@ -744,7 +778,7 @@ fn main() {
                 w(|ui| {
                     ui.set_record_scroll(-120.0);
                     ui.set_record_edit_text("".into());
-                    ui.set_record_editing("speaker:2".into());
+                    ui.set_record_editing("me".into());
                 });
             }
             21 => {
@@ -760,12 +794,12 @@ fn main() {
             22 => {
                 ok(w(|ui| ui.get_confirm_delete()) == Some(true), "a refresh keeps the delete question");
                 ok(w(|ui| ui.get_record_scroll() == -120.0) == Some(true), "a refresh keeps the place in the text");
-                ok(w(|ui| ui.get_record_editing() == "speaker:2" && ui.get_record_edit_text() == "Та") == Some(true), "a refresh keeps a name being typed");
+                ok(w(|ui| ui.get_record_editing() == "me" && ui.get_record_edit_text() == "Та") == Some(true), "a refresh keeps a name being typed");
                 keys(&[&key(Key::Escape)]);
                 w(|ui| ui.invoke_record_follow());
             }
             23 => {
-                ok(renames(&asked).len() == 3, "Esc after a refresh asks nothing");
+                ok(renames(&asked).len() == 1, "Esc after a refresh asks nothing");
                 ok(w(|ui| ui.get_record_at_bottom()) == Some(true), "scrolled to the end");
                 settings_window::record_page(Some(record_view(40)));
             }
@@ -787,7 +821,7 @@ fn main() {
                 ok(w(|ui| ui.get_record_done() && ui.get_record_done_kind() == 2) == Some(true), "Збережено у файл shows after Зберегти як…");
                 shot("record-delete");
                 w(|ui| ui.invoke_record_delete(ui.get_record_key()));
-                let acts: Vec<String> = deeds(&asked)[2..].iter().filter(|a| !a.starts_with("rename")).cloned().collect();
+                let acts: Vec<String> = deeds(&asked)[2..].iter().filter(|a| !a.starts_with("rename") && !a.starts_with("people")).cloned().collect();
                 ok(acts == [format!("copy {OPENED}"), format!("save {OPENED} 0"), format!("delete {OPENED}")], "Копіювати, Зберегти як…, Видалити act on the open record");
                 ok(w(|ui| !ui.get_confirm_delete()) == Some(true), "the delete question closes after the answer");
                 settings_window::record_page(None);
@@ -1048,12 +1082,12 @@ fn main() {
                 size(960.0, 600.0);
             }
             // every section in the smallest window, then at 1920 × 1080: nothing cut, the text no wider than reads well
-            54..=70 => {
+            54..=72 => {
                 let n = (i - 54) as usize;
                 if n > 0 {
-                    let (page, wide) = SECTIONS[(n - 1) % SECTIONS.len()];
+                    let (page, cap) = SECTIONS[(n - 1) % SECTIONS.len()];
                     let big = n > SECTIONS.len();
-                    let cap = if wide { 1180.0 } else { 840.0 };
+                    let cap = f32::min(cap, if big { 1740.0 } else { 780.0 });
                     let width = w(|ui| ui.get_page_width()).unwrap_or(0.0);
                     // off screen nothing is drawn by itself: the width starts to grow only once it is asked for
                     if big && (width - cap).abs() >= 1.0 && waited.get() < 20 {
@@ -1077,14 +1111,14 @@ fn main() {
                 }
             }
             // the new parts at full size: the search, the details, the pass card, the name being changed
-            71 => {
+            73 => {
                 w(|ui| ui.set_page(0));
                 show_queue(42);
                 settings_window::records_found(Some(vec![OPENED.into()]));
                 settings_window::record_page(Some(found_view(16, "зв'яз")));
                 w(|ui| ui.set_details_open(true));
             }
-            72 => {
+            74 => {
                 shot("size-wide-records-search");
                 ok(w(|ui| ui.get_details_open() && ui.get_record_hits().row_count() == 4) == Some(true), "the search and the details at 1920 × 1080");
                 w(|ui| {
@@ -1092,7 +1126,7 @@ fn main() {
                     ui.set_record_editing("title".into());
                 });
             }
-            73 => {
+            75 => {
                 shot("size-wide-record-title");
                 keys(&[&key(Key::Escape)]);
                 settings_window::pass_card(None);
@@ -1100,13 +1134,13 @@ fn main() {
                 // full screen, as the title bar's button does
                 w(|ui| ui.window().set_maximized(true));
             }
-            74 => {
+            76 => {
                 shot("size-maximized");
                 ok(w(|ui| ui.window().is_maximized()) == Some(true), "the window goes full screen");
-                ok(w(|ui| ui.get_page_width() <= 1180.0) == Some(true), "full screen: the text keeps its width");
+                ok(w(|ui| ui.get_side() && ui.get_page_width() > 1200.0) == Some(true), "full screen: the records take the window, what is known of one beside its text");
                 w(|ui| ui.window().set_maximized(false));
             }
-            75 => {
+            77 => {
                 ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
                 size(960.0, 600.0);
                 use settings_window::{RecordPhase, Row, RowState};
@@ -1116,11 +1150,11 @@ fn main() {
                 sample.playback_length = "00:02:00".into();
                 settings_window::records(&[Row {
                     key: sample.key.clone(), title: sample.title.clone(), when: sample.meta.clone(),
-                    meta: String::new(), state: RowState::Done, retry: true, percent: None,
+                    meta: String::new(), state: RowState::Done, retry: true, percent: None, people: vec![], categories: vec![],
                 }], RecordPhase::Idle);
                 settings_window::record_page(Some(sample));
             }
-            76 => {
+            78 => {
                 ok(w(|ui| ui.get_playback_parts().row_count()) == Some(16), "each line has its part of the timeline");
                 shot("record-playback");
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "the saved record has a player");
@@ -1146,8 +1180,8 @@ fn main() {
                     use slint::LogicalPosition;
                     use slint::platform::{PointerEventButton, WindowEvent};
                     let window = ui.window();
-                    let start = LogicalPosition::new(490.0, 464.0);
-                    let end = LogicalPosition::new(750.0, 464.0);
+                    let start = LogicalPosition::new(490.0, 520.0);
+                    let end = LogicalPosition::new(750.0, 520.0);
                     let button = PointerEventButton::Left;
                     window.dispatch_event(WindowEvent::PointerMoved { position: start });
                     window.dispatch_event(WindowEvent::PointerPressed { position: start, button });
@@ -1166,7 +1200,7 @@ fn main() {
                     playing: true, speed: 2, error: String::new(),
                 });
             }
-            77 => {
+            79 => {
                 // the pointer is still over the timeline after the drag
                 shot("record-playing");
                 ok(w(|ui| ui.get_playback_playing() && ui.get_playback_position() == 46.5) == Some(true), "the player follows its sample position");
@@ -1182,24 +1216,24 @@ fn main() {
                     ui.window().dispatch_event(WindowEvent::PointerScrolled { position: slint::LogicalPosition::new(750.0, 300.0), delta_x: 0.0, delta_y: 400.0 });
                 });
             }
-            78 => {
+            80 => {
                 ok(w(|ui| ui.get_playback_back_shown()) == Some(true), "a text scrolled away offers the way back");
                 settings_window::record_playback(settings_window::PlaybackView {
                     key: OPENED.into(), position: 103.0, time: "00:01:43".into(),
                     playing: true, speed: 1, error: String::new(),
                 });
             }
-            79 => {
+            81 => {
                 shot("record-playing-away");
                 ok(w(|ui| ui.get_record_scroll() > -5.0) == Some(true), "the text stays where the user scrolled it");
                 // the button «До поточної репліки», in the middle above the player
-                click(697.0, 414.0);
+                click(697.0, 470.0);
             }
-            80 => {
+            82 => {
                 // over a line's part of the timeline: who and what
-                w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(765.0, 464.0) }));
+                w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(765.0, 520.0) }));
             }
-            81 => {
+            83 => {
                 ok(w(|ui| !ui.get_playback_away() && ui.get_record_scroll() < -200.0) == Some(true), "the button brings the line heard back");
                 shot("record-playing-back");
                 asked.borrow_mut().clear();
@@ -1219,11 +1253,11 @@ fn main() {
                 imported.playback_duration = 0.0;
                 settings_window::record_page(Some(imported));
             }
-            82 => {
+            84 => {
                 ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
                 settings_window::record_page(Some(compare_view()));
             }
-            83 => {
+            85 => {
                 shot("record-compare");
                 ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
                 asked.borrow_mut().clear();
@@ -1239,13 +1273,13 @@ fn main() {
                 });
                 asked.borrow_mut().clear();
             }
-            84 => {
+            86 => {
                 shot("record-compare-all");
                 ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
                 ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
                 settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
             }
-            85 => {
+            87 => {
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "the line ends and so does the sound");
                 asked.borrow_mut().clear();
                 w(|ui| {
@@ -1256,12 +1290,96 @@ fn main() {
                 settings_window::record_page(Some(record_view(12)));
                 ok(w(|ui| !ui.get_comparing()) == Some(true), "the choice made, the text is back");
             }
-            86 => {
+            88 => {
                 shot("record-compare-after");
+                settings_window::records_found(None);
+                show_records();
+                settings_window::record_page(Some(record_view(12)));
+                w(|ui| ui.invoke_open_drop("categories".into()));
+            }
+            // several categories and several people at once, the list under the fields stays open
+            89 => {
+                shot("records-filter");
+                let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
+                let _ = people(&|p| p.invoke_filter_category(1));
+                ok(listed() == [OPENED, "2026-12-04_09-00-00"], "the records of one category");
+                let _ = people(&|p| p.invoke_filter_category(2));
+                ok(listed().len() == 3 && w(|ui| ui.get_drop() == "categories" && ui.get_records_hidden() == 2) == Some(true), "of two categories, the list of them still open");
+                let _ = people(&|p| p.invoke_filter_category(0));
+                ok(listed().len() == 5, "and those without one");
+                let _ = people(&|p| p.invoke_filter_category(0));
+                w(|ui| ui.invoke_open_drop("people".into()));
+            }
+            90 => {
+                let query = texts::tr("Дім").to_lowercase();
+                keys(&query.chars().map(|c| c.to_string()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
+                ok(w(|ui| ui.global::<People>().get_filter_people().iter().map(|p| p.id).collect::<Vec<_>>()) == Some(vec![5, 7]), "people are found by their category");
+                w(|ui| {
+                    ui.global::<People>().invoke_filter_person(5);
+                    ui.global::<People>().invoke_filter_person(7);
+                });
+                ok(listed() == ["2026-12-05_10-00-00", "2026-12-04_09-00-00"], "the records with any of two people, of the categories chosen");
+            }
+            91 => {
+                shot("records-filter-people");
+                keys(&[&key(Key::Escape)]);
+                ok(w(|ui| ui.get_drop().is_empty() && ui.get_record_open()) == Some(true), "Esc closes the list, the record stays");
+                w(|ui| {
+                    ui.global::<People>().invoke_clear_people();
+                    ui.global::<People>().invoke_clear_categories();
+                });
+                ok(listed().len() == 5, "«Усі» show every record again");
+                asked.borrow_mut().clear();
+                w(|ui| ui.invoke_open_drop("record".into()));
+            }
+            92 => {
+                shot("record-categories");
+                w(|ui| ui.global::<People>().invoke_record_put(2));
+                keys(&["К", "\"", "\\", &key(Key::Return)]);
+                ok(
+                    !changes(&asked).is_empty() && changes(&asked)[0] == people_ask(PeopleAction::Categories { record: OPENED.into(), categories: Some(vec![1, 2]) }),
+                    "a category ticked joins those of the people",
+                );
+                keys(&[&key(Key::Escape)]);
+                w(|ui| ui.set_page(8));
+            }
+            93 => {
+                shot("people");
+                let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
+                let _ = people(&|p| p.invoke_look(texts::tr("Робота").into()));
+                ok(w(|ui| ui.global::<People>().get_list().iter().map(|p| p.id).collect::<Vec<_>>()) == Some(vec![4, 6, 7]), "Люди are found by a category too");
+                let _ = people(&|p| p.invoke_look("".into()));
+                let _ = people(&|p| p.invoke_show(7));
+                ok(w(|ui| ui.global::<People>().get_person_records().row_count()) == Some(1), "a person has the records they are in");
+                asked.borrow_mut().clear();
+                let _ = people(&|p| p.invoke_put(7, 3, false));
+                let _ = people(&|p| p.invoke_rename(7, " Сергій ".into()));
+                let _ = people(&|p| p.invoke_rename(7, "  ".into()));
+                let _ = people(&|p| p.invoke_rename(7, "Сергій \"C:\\»".into()));
+                ok(changes(&asked) == [people_ask(PeopleAction::Put(7, 3, false)), people_ask(PeopleAction::Rename(7, "Сергій \"C:\\»".into()))], "only a name that changed is asked for");
+            }
+            94 => {
+                shot("people-person");
+                asked.borrow_mut().clear();
+                w(|ui| ui.global::<People>().set_confirm_person(7));
+                ok(w(|ui| ui.invoke_go_back()) == Some(true) && w(|ui| ui.global::<People>().get_confirm_person()) == Some(0), "Esc closes the question before deleting");
+                w(|ui| ui.global::<People>().invoke_add("".into()));
+                ok(changes(&asked) == [people_ask(PeopleAction::Add(texts::tr("Нова людина").into()))], "Нова людина asks for one");
+                let mut more = contacts();
+                more.people.push(Contact { id: 8, name: texts::tr("Нова людина").into(), categories: vec![] });
+                settings_window::people(more);
+                ok(w(|ui| ui.global::<People>().get_open() == 8 && ui.global::<People>().get_editing() == "person") == Some(true), "they open with the name ready to type");
+            }
+            95 => {
+                shot("people-new");
+                keys(&["І", "р", "а", &key(Key::Return)]);
+                ok(changes(&asked).last() == Some(&people_ask(PeopleAction::Rename(8, "Іра".into()))), "the typed name is theirs");
+                settings_window::people(contacts());
+                ok(w(|ui| ui.global::<People>().get_open()) == Some(0), "a person gone is open no more");
                 settings_window::close();
             }
-            87..=93 => whatsnew.step(i - 87, &ok),
-            94 => {
+            96..=102 => whatsnew.step(i - 96, &ok),
+            103 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -1361,23 +1479,21 @@ mod tour {
         pub const PRESSES: &[(u32, bool)] = &[(40, true), (42, false)];
     }
 
-    /// A record processed again: ⋯ → Обробити ще раз, two voices besides the user's, Обробити; processing, then the
+    /// A record processed again: Обробити ще раз, two voices besides the user's, Обробити; processing, then the
     /// text with three speakers.
     mod retry {
         pub const LENGTH: u32 = 210;
         pub const PATH: &[(u32, f32, f32)] = &[
             (0, 560.0, 330.0),
             (8, 560.0, 330.0),
-            (30, 871.0, 53.0),
-            (36, 871.0, 53.0),
-            (52, 810.0, 113.0),
-            (58, 810.0, 113.0),
-            (80, 503.0, 107.0),
-            (86, 503.0, 107.0),
-            (104, 673.0, 107.0),
-            (LENGTH, 673.0, 107.0),
+            (52, 725.0, 61.0),
+            (58, 725.0, 61.0),
+            (80, 536.0, 146.0),
+            (86, 536.0, 146.0),
+            (104, 706.0, 146.0),
+            (LENGTH, 706.0, 146.0),
         ];
-        pub const PRESSES: &[(u32, bool)] = &[(32, true), (34, false), (54, true), (56, false), (82, true), (84, false), (106, true), (108, false)];
+        pub const PRESSES: &[(u32, bool)] = &[(54, true), (56, false), (82, true), (84, false), (106, true), (108, false)];
         /// Processing from the click on Обробити, the new text at DONE.
         pub const PROCESSING: u32 = 109;
         pub const DONE: u32 = 150;
@@ -1531,6 +1647,8 @@ mod tour {
             state: RowState::Done,
             retry: false,
             percent: None,
+            people: vec![],
+            categories: vec![],
         };
         settings_window::records(
             &[
@@ -1575,7 +1693,7 @@ mod tour {
                 TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: who(key).0, color: who(key).1, text: (*text).into(), speaker: (*key).into(), hit: false }
             })
             .collect();
-        let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1 });
+        let speakers = ["me", "speaker:1", "speaker:2"].map(|k| Speaker { key: k.into(), name: who(k).0, color: who(k).1, person: None, named: false });
         settings_window::RecordView {
             key: NEWEST.into(),
             title: "Telegram".into(),
@@ -1593,6 +1711,8 @@ mod tour {
             found: String::new(),
             lines,
             compare: None,
+            categories: vec![],
+            own_categories: false,
             details: vec![],
         }
     }
