@@ -12,8 +12,9 @@ models/
 *.onnx
 *.onnx.gz
 
-# upstream tinyasr clone (commit and local patch: README, vendor/tinyasr-external-vad.patch)
-vendor/tinyasr/
+# parts of upstream tinyasr that are not built here, and a local copy of its history (vendor/README.md)
+vendor/tinyasr/web/
+vendor/tinyasr.git/
 
 # recordings and their expected texts: private voice messages
 samples/

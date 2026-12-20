@@ -519,7 +519,11 @@ impl<'m> Session<'m> {
         let (vad_on, vad_off) = (self.m.asr.vad_on, self.m.asr.vad_off);
         self.vbuf.extend_from_slice(&f);
         while self.vbuf.len() >= CHUNK {
-            let p = self.m.vad.chunk(&mut self.vst, &self.vbuf[..CHUNK]);
+            let p = match (self.opt.vad.as_mut(), self.m.vad.as_ref()) {
+                (Some(host), _) => host(&self.vbuf[..CHUNK]),
+                (None, Some(v)) => v.chunk(&mut self.vst, &self.vbuf[..CHUNK]),
+                (None, None) => 1.0,
+            };
             self.vbuf.drain(..CHUNK);
             self.v_on = p > vad_on || (self.v_on && p > vad_off);
         }

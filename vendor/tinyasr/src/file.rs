@@ -40,6 +40,7 @@ pub struct Transcription<'m> {
 impl<'m> Transcription<'m> {
     /// `audio`: 16 kHz. `langs`: as for [`crate::Session::new`] (with several, the recognizer picks for each piece).
     /// `beam`: beam width of the decoding ([`crate::DEFAULT_BEAM`]; 1: greedy, fastest).
+    /// Without a built-in VAD (empty [`crate::Files::vad`]) all audio counts as speech.
     pub fn new(m: &'m Models, audio: &[f32], langs: &[&str], beam: usize) -> Transcription<'m> {
         let mut a = audio.to_vec();
         a.resize(a.len().div_ceil(FR as usize) * FR as usize, 0.0);
@@ -50,12 +51,25 @@ impl<'m> Transcription<'m> {
         for f in 0..a.len() / FR as usize {
             let end = (f + 1) * FR as usize;
             while done + CHUNK <= end {
-                let p = m.vad.chunk(&mut st, &a[done..done + CHUNK]);
+                let p = m.vad.as_ref().map_or(1.0, |v| v.chunk(&mut st, &a[done..done + CHUNK]));
                 on = p > vad_on || (on && p > vad_off);
                 done += CHUNK;
             }
             vf.push(on);
         }
+        Self::from_flags(m, a, vf, langs, beam)
+    }
+
+    /// As [`Transcription::new`], with the host's own VAD: `speech[i]` tells whether the 40 ms frame `i` holds speech
+    /// (missing frames: silence).
+    pub fn with_speech(m: &'m Models, audio: &[f32], speech: &[bool], langs: &[&str], beam: usize) -> Transcription<'m> {
+        let mut a = audio.to_vec();
+        a.resize(a.len().div_ceil(FR as usize) * FR as usize, 0.0);
+        let vf = (0..a.len() / FR as usize).map(|i| speech.get(i).copied().unwrap_or(false)).collect();
+        Self::from_flags(m, a, vf, langs, beam)
+    }
+
+    fn from_flags(m: &'m Models, a: Vec<f32>, vf: Vec<bool>, langs: &[&str], beam: usize) -> Transcription<'m> {
         let langs = allowed(m, langs);
         Transcription {
             m, audio: a, vf, lang: langs[0], langs, beam: beam.max(1), open0: 0, ctx: 0, ended: true, last_end: 0.0,

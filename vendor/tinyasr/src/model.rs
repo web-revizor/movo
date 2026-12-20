@@ -1924,7 +1924,7 @@ impl Model {
         }
     }
 
-    fn beam_tdt(&self, dur: &Linear, enc: &[f32], t: usize, lang: usize, beam: usize) -> Vec<Token> {
+    fn beam_tdt(&self, dur: &Linear, enc: &[f32], t: usize, lang: usize, beam: usize) -> (Vec<Token>, f32) {
         let ep = self.joiner.enc.apply(enc, t);
         let mut ihc = IhCache::default();
         let (out, ids) = &self.joiner.out[lang];
@@ -1946,7 +1946,7 @@ impl Model {
         let mut buckets: Vec<Vec<Hyp>> = (0..t).map(|_| Vec::new()).collect();
         let mut done: Vec<Hyp> = Vec::new();
         if t == 0 {
-            return Vec::new();
+            return (Vec::new(), 0.0);
         }
         buckets[0] = self.start_beam(lang);
         for i in 0..t {
@@ -2021,8 +2021,9 @@ impl Model {
         vec![Hyp { dec: Decoding::new(self, lang), logp: 0.0, toks: Vec::new(), pending: false }]
     }
 
-    fn best(hyps: &[Hyp]) -> Vec<Token> {
-        hyps.iter().max_by(|a, b| a.logp.total_cmp(&b.logp)).map(|h| h.toks.clone()).unwrap_or_default()
+    /// The most likely hypothesis: its tokens and its total log-probability (all frames, blanks included).
+    fn best(hyps: &[Hyp]) -> (Vec<Token>, f32) {
+        hyps.iter().max_by(|a, b| a.logp.total_cmp(&b.logp)).map_or((Vec::new(), 0.0), |h| (h.toks.clone(), h.logp))
     }
 
     /// TDT greedy (tdt_decode.py): after a token or blank the frame pointer moves on by the predicted duration (a blank
@@ -2072,9 +2073,14 @@ impl Model {
     /// instead of spinning between them (live re-decodes on a phone: ~10% fewer cycles, words ~7 ms later). The same
     /// results either way.
     pub fn full(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool) -> Vec<Token> {
+        self.full_scored(audio, lang, beam, serial_dec).0
+    }
+
+    /// `full` with the beam search's total log-probability of the text (None for greedy).
+    pub fn full_scored(&self, audio: &[f32], lang: usize, beam: usize, serial_dec: bool) -> (Vec<Token>, Option<f32>) {
         match self.encode_audio(audio, lang) {
-            Some((enc, te)) => self.search(&enc, te, lang, beam, serial_dec),
-            None => Vec::new(),
+            Some((enc, te)) => self.search_scored(&enc, te, lang, beam, serial_dec),
+            None => (Vec::new(), None),
         }
     }
 
@@ -2090,17 +2096,26 @@ impl Model {
 
     /// The decoding of an encoder output (`te` frames): beam search, or greedy for `beam` 1.
     pub fn search(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool) -> Vec<Token> {
+        self.search_scored(enc, te, lang, beam, serial_dec).0
+    }
+
+    /// `search` with the total log-probability of the best hypothesis over all frames, blanks included (beam search
+    /// only; None for greedy).
+    pub fn search_scored(&self, enc: &[f32], te: usize, lang: usize, beam: usize, serial_dec: bool) -> (Vec<Token>, Option<f32>) {
         let search = || {
             if beam > 1 {
-                if let Some(dur) = &self.dur {
-                    return self.beam_tdt(dur, enc, te, lang, beam);
-                }
-                let mut hyps = self.start_beam(lang);
-                self.beam_rnnt(enc, te, lang, &mut hyps, 0, beam);
-                return Model::best(&hyps);
+                let (t, sc) = match &self.dur {
+                    Some(dur) => self.beam_tdt(dur, enc, te, lang, beam),
+                    None => {
+                        let mut hyps = self.start_beam(lang);
+                        self.beam_rnnt(enc, te, lang, &mut hyps, 0, beam);
+                        Model::best(&hyps)
+                    }
+                };
+                return (t, Some(sc));
             }
             let mut dec = Decoding::new(self, lang);
-            self.greedy(enc, te, lang, &mut dec, 0)
+            (self.greedy(enc, te, lang, &mut dec, 0), None)
         };
         if serial_dec { crate::par::serial(search) } else { search() }
     }

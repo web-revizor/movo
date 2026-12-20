@@ -119,10 +119,9 @@ Windows running as administrator ignore a normal program's input: to dictate int
 
 You need Rust (MSVC toolchain, via rustup), Git and Windows 10 or 11.
 
-1. `git clone https://github.com/dkaraush/tinyasr vendor/tinyasr`
-2. `git -C vendor/tinyasr checkout 70dc778`, then `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch`
-3. Unpack (gunzip) the model `vendor\tinyasr\models\en-ru-uk.tzf.gz` to `models\en-ru-uk.tzf` (and `tinypar.tpar.gz` to `models\tinypar.tpar` for paragraphs).
-4. `cargo build --release -p movo`, then run `target\release\movo.exe`.
+1. Clone this repository.
+2. `python tools/fetch_tinyasr_models.py` downloads the speech and paragraph models (34 MB) to `models\`. It needs Python 3.12 or newer.
+3. `cargo build --release -p movo`, then run `target\release\movo.exe`.
 
 Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshots, packaging); they are Python 3.12 scripts, some need `pip install -r requirements.txt`.
 

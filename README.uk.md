@@ -119,10 +119,9 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 
 Потрібні Rust (MSVC, через rustup), Git і Windows 10 або 11.
 
-1. `git clone https://github.com/dkaraush/tinyasr vendor/tinyasr`
-2. `git -C vendor/tinyasr checkout 70dc778`, потім `git -C vendor/tinyasr apply ../tinyasr-external-vad.patch`
-3. Розпакуйте (gunzip) модель `vendor\tinyasr\models\en-ru-uk.tzf.gz` у `models\en-ru-uk.tzf` (і `tinypar.tpar.gz` у `models\tinypar.tpar` для абзаців).
-4. `cargo build --release -p movo`, далі запустіть `target\release\movo.exe`.
+1. Склонуйте цей репозиторій.
+2. `python tools/fetch_tinyasr_models.py` завантажить моделі мовлення й абзаців (34 МБ) у `models\`. Потрібен Python 3.12 або новіший.
+3. `cargo build --release -p movo`, далі запустіть `target\release\movo.exe`.
 
 Тести: `cargo test --release`. Допоміжні скрипти лежать у `tools\` (іконки, знімки екрана, пакування); це скрипти Python 3.12, деяким потрібно `pip install -r requirements.txt`.
 

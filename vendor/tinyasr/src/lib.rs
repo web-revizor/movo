@@ -114,14 +114,15 @@ pub struct Files<'a> {
     /// The recognizer (.tzf, uncompressed). If it has no end-of-turn head (`eou_head.*`, v5.6 on), a sentence ends
     /// only after 1.6 s of silence.
     pub asr: &'a [u8],
-    /// silero_vad.onnx (v5 or v6).
+    /// silero_vad.onnx (v5 or v6); empty: no built-in VAD (a [`Transcription`] then takes the host's speech marks via
+    /// [`Transcription::with_speech`], a [`Session`] treats all audio as speech).
     pub vad: &'a [u8],
 }
 
 /// The loaded models; read-only, so one instance can serve several sessions.
 pub struct Models {
     asr: model::Model,
-    vad: Vad,
+    vad: Option<Vad>,
     pub(crate) para: Option<tinypar::TinyPar>,
     #[cfg(feature = "std")]
     exec: Option<alloc::sync::Arc<par::Exec>>,
@@ -131,7 +132,7 @@ impl Models {
     pub fn load(f: Files) -> Result<Models, &'static str> {
         Ok(Models {
             asr: crate::model::Model::from_bytes(f.asr)?,
-            vad: Vad::from_onnx(f.vad)?,
+            vad: if f.vad.is_empty() { None } else { Some(Vad::from_onnx(f.vad)?) },
             para: None,
             #[cfg(feature = "std")]
             exec: None,
@@ -188,16 +189,24 @@ impl Models {
         (self.asr.chunk * 20) as u32
     }
 
-    /// The full-context pass in the one of `langs` the model is most sure of (mean token log-probability): (tokens,
-    /// that language; None if it wrote nothing). `serial_dec`: as `model::Model::full`.
+    /// The full-context pass in the one of `langs` the model is most sure of: (tokens, that language; None if it wrote
+    /// nothing). `serial_dec`: as `model::Model::full`. Beam search compares the best hypothesis' total
+    /// log-probability over the whole audio, blanks included, per written token: the mean of the written tokens alone
+    /// let a confident wrong-language guess win (a beam keeps paths through single tokens as low as -10, and dropped
+    /// words cost nothing), the bare total let a language that writes next to nothing win. Greedy, which has no total,
+    /// compares the tokens' mean.
     fn full(&self, x: &[f32], langs: &[usize], beam: usize, serial_dec: bool) -> (Vec<crate::model::Token>, Option<usize>) {
         if let [l] = langs {
             return (self.asr.full(x, *l, beam, serial_dec), Some(*l));
         }
         let mut best: Option<(f32, Vec<crate::model::Token>, usize)> = None;
         for &l in langs {
-            let t = self.asr.full(x, l, beam, serial_dec);
-            let sc = if t.is_empty() { -1e9 } else { t.iter().map(|k| k.logp).sum::<f32>() / t.len() as f32 };
+            let (t, total) = self.asr.full_scored(x, l, beam, serial_dec);
+            let sc = match total {
+                _ if t.is_empty() => -1e9,
+                Some(total) => total / t.len() as f32,
+                None => t.iter().map(|k| k.logp).sum::<f32>() / t.len() as f32,
+            };
             if best.as_ref().is_none_or(|b| sc > b.0) {
                 best = Some((sc, t, l));
             }
@@ -229,10 +238,13 @@ pub struct Options {
     /// Save CPU in live sessions (for low/mid-range devices): run the end-of-turn head once per pause on a shorter
     /// window, count its time against the re-decode budget, and space out periodic re-decodes.
     pub low_cpu: bool,
+    /// The host's VAD instead of the built-in Silero: P(speech) for each 512-sample (32 ms) chunk, in order. None:
+    /// Silero if loaded, else all audio counts as speech.
+    pub vad: Option<Box<dyn FnMut(&[f32]) -> f32>>,
 }
 
 impl Default for Options {
     fn default() -> Options {
-        Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false }
+        Options { start_lang: String::new(), clock: None, decode_rtf: 0.1, beam: DEFAULT_BEAM, low_cpu: false, vad: None }
     }
 }
