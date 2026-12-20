@@ -2392,8 +2392,11 @@ export component SettingsWindow inherits Window {
                                         }
                                         // the fixed choices, used when the text is not fitted to the field
                                         Rectangle {
-                                            height: 30px;
+                                            // as much room under it as under any row: it may be the last in the card
+                                            height: 38px;
                                             HorizontalLayout {
+                                                y: 0;
+                                                height: 30px;
                                                 padding-left: 10px;
                                                 spacing: 4px;
                                                 alignment: start;
