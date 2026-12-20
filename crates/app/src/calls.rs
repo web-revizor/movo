@@ -27,15 +27,16 @@ const SETTLE: Duration = Duration::from_millis(60);
 pub const OVER_AFTER: Duration = Duration::from_secs(3);
 pub const OVER_AT_MOST: Duration = Duration::from_secs(10);
 /// How often the playing programs' meters are read while a program on the microphone waits for sound.
-pub const SAMPLE: Duration = Duration::from_millis(250);
+pub const SAMPLE: Duration = Duration::from_millis(100);
 /// A meter's peak (0..1, linear) above this is sound.
 pub const FLOOR: f32 = 0.01;
 /// Sound heard this long before the poll still counts.
 pub const HEARD_FOR: Duration = Duration::from_secs(10);
 /// Sound that does not last this long is a message tone or a click, not someone talking.
 pub const MIN_RUN: Duration = Duration::from_secs(3);
-/// Silence up to this long inside sound (between words) keeps it one stretch.
-pub const GAP: Duration = Duration::from_millis(600);
+/// Silence up to this long inside sound (between phrases and speakers; a call's quiet speech falls under FLOOR) keeps it
+/// one stretch. Tones of a busy chat come further apart.
+pub const GAP: Duration = Duration::from_millis(1250);
 
 /// One program's row in the registry.
 #[derive(Clone, Debug, PartialEq)]
@@ -539,7 +540,7 @@ mod tests {
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 1)), vec![]);
         play(&mut c, &[TG.into()], t, 2500);
         assert!(!c.ready(secs(t, 3)));
-        play(&mut c, &[TG.into()], t + Duration::from_millis(2750), 250);
+        play(&mut c, &[TG.into()], t + Duration::from_millis(2600), 400);
         assert!(c.ready(secs(t, 3)));
         assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg(), Change::Waiting(vec![])]);
         assert!(!c.ready(secs(t, 3)));
@@ -587,6 +588,17 @@ mod tests {
         let k = [TG.to_string()];
         for i in 0..5 {
             play(&mut c, &k, t + Duration::from_millis(900 * i), 500);
+        }
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
+    }
+
+    #[test]
+    fn phrases_with_a_second_between_them_are_a_call() {
+        // a talk as it is: phrases of 1-2 s with the pauses between sentences and speakers
+        let (mut c, t) = (Calls::default(), Instant::now());
+        let k = [TG.to_string()];
+        for (from, ms) in [(0, 1000), (2100, 1300), (4500, 900)] {
+            play(&mut c, &k, t + Duration::from_millis(from), ms);
         }
         assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 6)), vec![tg()]);
     }
