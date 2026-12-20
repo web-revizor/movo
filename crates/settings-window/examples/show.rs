@@ -67,28 +67,33 @@ mod accent {
 /// The README states one by one, each held until the screenshot tool says it is taken.
 fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
     use settings_window::with_window as w;
-    // (name, page, listening for a new button)
-    const STATES: [(&str, i32, bool); 7] = [
-        ("records", 0, false),
-        ("button", 1, false),
-        ("text", 2, false),
-        ("microphone", 3, false),
-        ("pill", 4, false),
-        ("system", 5, false),
-        ("button-learning", 1, true),
+    const SMALL: (f32, f32) = (960.0, 600.0);
+    // from 1440 wide the pages lay out side by side; with its frame it fits a 1920 × 1080 screen above the taskbar
+    const WIDE: (f32, f32) = (1440.0, 800.0);
+    // (name, page, listening for a new button, window)
+    const STATES: [(&str, i32, bool, (f32, f32)); 7] = [
+        ("records", 0, false, WIDE),
+        ("button", 1, false, SMALL),
+        ("text", 2, false, SMALL),
+        ("microphone", 3, false, SMALL),
+        ("pill", 4, false, (1440.0, 640.0)),
+        ("system", 5, false, SMALL),
+        ("button-learning", 1, true, SMALL),
     ];
     let at = Rc::new(RefCell::new((0usize, false)));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
         let (i, waiting) = *at.borrow();
-        let Some(&(name, page, learning)) = STATES.get(i) else {
+        let Some(&(name, page, learning, (width, height))) = STATES.get(i) else {
             let _ = slint::quit_event_loop();
             return;
         };
         let file = |ext: &str| dir.join(format!("{name}{suffix}.{ext}"));
         if !waiting {
+            size(width, height);
             if page == 0 {
-                show_records();
+                show_records_with(2);
+                show_talk();
             }
             w(|ui| ui.set_page(page));
             if learning {
@@ -96,8 +101,11 @@ fn screen_states(dir: std::path::PathBuf, suffix: &'static str) {
                 settings_window::learn_press("Миша X1", 1);
             }
             // a moment for the window to draw the new state
-            let ready = file("ready");
-            slint::Timer::single_shot(Duration::from_millis(600), move || {
+            let (ready, drawn) = (file("ready"), file("rgba"));
+            slint::Timer::single_shot(Duration::from_millis(900), move || {
+                if let Some((w, h, px)) = settings_window::snapshot() {
+                    let _ = std::fs::write(drawn, [&w.to_le_bytes()[..], &h.to_le_bytes()[..], &px[..]].concat());
+                }
                 let _ = std::fs::write(ready, b"");
             });
             *at.borrow_mut() = (i, true);
@@ -342,6 +350,11 @@ fn size(width: f32, height: f32) {
 /// Sample records: one recording now, one processing, one done with its audio, one stopped and one failed (these three
 /// can be processed again).
 fn show_records() {
+    show_records_with(32);
+}
+
+/// The same, the done one `minutes` long.
+fn show_records_with(minutes: u32) {
     use settings_window::{RecordPhase, Row, RowState};
     use texts::{tr, trf};
     let row = |key: &str, when: String, title: &str, meta: String, state| Row { key: key.into(), when, title: title.into(), meta, state, retry: matches!(state, RowState::Done | RowState::Failed | RowState::Stopped), percent: None, people: vec![], categories: vec![] };
@@ -354,12 +367,78 @@ fn show_records() {
         &[
             row("2026-12-06_14-05-00", today("14:05"), talk, trf("{} хв", &[&12]), RowState::Recording),
             row("2026-12-06_11-00-00", today("11:00"), "Zoom", meta(&[trf("{} хв", &[&48]), trf("{} учасники", &[&4])]), RowState::Processing),
-            with(row(OPENED, yesterday("16:30"), "Teams", meta(&[trf("{} хв", &[&32]), trf("{} учасники", &[&3]), tr("є аудіо").to_string()]), RowState::Done), &[4, 6], &[1]),
+            with(row(OPENED, yesterday("16:30"), "Teams", meta(&[trf("{} хв", &[&minutes]), trf("{} учасники", &[&3]), tr("є аудіо").to_string()]), RowState::Done), &[4, 6], &[1]),
             with(row("2026-12-05_10-00-00", yesterday("10:00"), "Telegram", String::new(), RowState::Stopped), &[5], &[2]),
             with(row("2026-12-04_09-00-00", format!("4 {}", tr("грудня")), talk, String::new(), RowState::Failed), &[7], &[1, 2]),
         ],
         RecordPhase::Recording,
     );
+}
+
+/// The done sample record opened for the pictures: a short talk between named people, with the player.
+fn show_talk() {
+    use settings_window::{Speaker, TextLine};
+    let en = texts::current() == texts::Lang::En;
+    let names = if en { ["Me", "Emma", "James"] } else { ["Я", "Олена", "Сергій"] };
+    let said: [(usize, &str); 15] = if en {
+        [
+            (0, "Hi everyone! Can you all hear me? Let's start with the release."),
+            (1, "The build is done, and the installer was tested on two machines."),
+            (0, "Great. What's left before Thursday?"),
+            (2, "The download page texts. I'll take care of that."),
+            (1, "And the screenshots: the old ones still show last month's menu."),
+            (0, "Can you take new ones tomorrow?"),
+            (1, "Yes, in the morning. I'll send them to James before lunch."),
+            (2, "Then the page is ready by the evening."),
+            (0, "What about the translation? Has anyone read the English texts?"),
+            (2, "Not yet. I'd like somebody else to look at them too."),
+            (1, "Send them to me, I'll read them tonight."),
+            (0, "Good. So on Wednesday we check everything once more."),
+            (2, "At eleven, as usual?"),
+            (0, "At eleven. I'll write down who does what and share it."),
+            (1, "Thanks, talk to you tomorrow!"),
+        ]
+    } else {
+        [
+            (0, "Добрий день! Усі на зв'язку? Почнімо з релізу."),
+            (1, "Збірку закінчили, інсталятор перевірили на двох машинах."),
+            (0, "Чудово. Що лишилося до четверга?"),
+            (2, "Тексти на сторінці завантаження. Я візьму це на себе."),
+            (1, "І знімки екрана: на старих ще минуле меню."),
+            (0, "Зможеш зробити нові завтра?"),
+            (1, "Так, зранку. Надішлю Сергієві до обіду."),
+            (2, "Тоді сторінка буде готова до вечора."),
+            (0, "А що з перекладом? Англійські тексти хтось перечитав?"),
+            (2, "Ще ні. Хотілося б, щоб на них глянув ще хтось."),
+            (1, "Надішли мені, прочитаю сьогодні ввечері."),
+            (0, "Добре. Тоді в середу ще раз усе перевіряємо."),
+            (2, "Об одинадцятій, як завжди?"),
+            (0, "Об одинадцятій. Я запишу, хто що робить, і поділюся."),
+            (1, "Дякую, до завтра!"),
+        ]
+    };
+    let person = |id, name: &str| Contact { id, name: name.into(), categories: vec![1] };
+    settings_window::people(Contacts { categories: vec![(1, texts::tr("Робота").into()), (2, texts::tr("Дім").into())], people: vec![person(6, names[1]), person(4, names[2])] });
+    const KEYS: [&str; 3] = ["me", "speaker:1", "speaker:2"];
+    let lines = said
+        .iter()
+        .enumerate()
+        .map(|(i, &(who, text))| {
+            let s = 4 + i * 6;
+            TextLine { time: format!("00:{:02}:{:02}", s / 60, s % 60), start: s as f32, end: (s + 5) as f32, who: names[who].into(), color: who as i32, text: text.into(), speaker: KEYS[who].into(), hit: false }
+        })
+        .collect();
+    let speakers = [None, Some(6), Some(4)].into_iter().enumerate().map(|(i, person)| Speaker { key: KEYS[i].into(), name: names[i].into(), color: i as i32, person, named: person.is_some() }).collect();
+    settings_window::record_page(Some(settings_window::RecordView {
+        speakers,
+        lines,
+        meta: format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&2])),
+        playback_duration: 96.0,
+        playback_length: "00:01:36".into(),
+        details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} с", &[&14])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
+        ..record_view(0)
+    }));
+    settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, time: "00:00:24".into(), playing: true, speed: 0, error: String::new() });
 }
 
 /// The people of the sample records.

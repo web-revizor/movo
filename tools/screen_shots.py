@@ -4,7 +4,8 @@ and the pill's glass, all the same on every picture.
 python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--only settings|pill] [--out docs/screenshots]
 
 Takes the screen for about a minute: covers every monitor with a plain backdrop window, then shows the settings window
-on screen (show.exe --screen, active, at 200,150) state by state and the pill (probe.exe --screen, let into screen
+on screen (show.exe --screen, active, at 200,150; the pages that lay out side by side in a wide window, and the open
+conversation of "records", in a wide one: the sizes are in show.rs screen_states) state by state and the pill (probe.exe --screen, let into screen
 capture) at recording, processing, success, failure, the call prompt (offer) and a conversation being recorded. Each
 state is cut from the screen with a margin around the window, its corners rounded, and saved as <out>/<lang>/<page>.png
 and <out>/pill/<lang>/<state>.png (the pill's texts are in that language too). Before each picture the backdrop goes right under the window, and the picture is refused

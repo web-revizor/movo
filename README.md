@@ -79,7 +79,7 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 ![A call starts: record it?](docs/screenshots/pill/en/offer.png)
 ![Recording a conversation: your side and theirs](docs/screenshots/pill/en/conversation.png)
 
-![Recordings: the list of recorded conversations](docs/screenshots/en/records.png)
+![Recordings: an open conversation with its speakers and the player](docs/screenshots/en/records.png)
 
 ![Settings: the button](docs/screenshots/en/button.png)
 

@@ -79,7 +79,7 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 ![Почався дзвінок: записати?](docs/screenshots/pill/uk/offer.png)
 ![Запис розмови: ваш бік і співрозмовників](docs/screenshots/pill/uk/conversation.png)
 
-![Записи: список записаних розмов](docs/screenshots/uk/records.png)
+![Записи: відкрита розмова, хто говорить і плеєр](docs/screenshots/uk/records.png)
 
 ![Налаштування: кнопка](docs/screenshots/uk/button.png)
 
