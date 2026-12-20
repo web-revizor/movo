@@ -108,3 +108,17 @@ export component Line inherits Rectangle {
     height: 1px;
     background: Palette.border;
 }
+
+// half of a page: beside the other half in a wide window, under it in a narrow one
+export component Half inherits VerticalLayout {
+    in property <bool> second;
+    in property <bool> wide;
+    row: self.second && !self.wide ? 1 : 0;
+    col: self.second && self.wide ? 1 : 0;
+    horizontal-stretch: 1;
+    // the same for both, whatever is in them: equal halves
+    min-width: 500px;
+    preferred-width: 500px;
+    alignment: start;
+    spacing: 10px;
+}

@@ -3,7 +3,7 @@
 
 import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
 import { Btn, IconBtn, Icons, Toggle } from "controls.slint";
-import { Card, Line } from "parts.slint";
+import { Card, Line, Half } from "parts.slint";
 import { Note, Popover, Title } from "people.slint";
 
 export struct SwapRow {
@@ -216,7 +216,27 @@ component SwapLine inherits Rectangle {
     }
 }
 
+// a phrase to see the replacements on
+component TrySwaps inherits Card {
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Title { text: @tr("Перевірити"); }
+        LineEdit {
+            placeholder-text: @tr("Напишіть фразу для перевірки");
+            text <=> Swaps.try-text;
+            edited(t) => { Swaps.try(t); }
+        }
+        if Swaps.try-text != "": StyledText {
+            text: Swaps.try-result;
+            default-color: Palette.foreground;
+        }
+    }
+}
+
 export component SwapsPage inherits VerticalLayout {
+    // the switches and the trial beside the list
+    in property <bool> wide;
     spacing: 10px;
     HorizontalLayout {
         padding-left: 4px;
@@ -256,70 +276,66 @@ export component SwapsPage inherits VerticalLayout {
                     Note { text: Swaps.broken; }
                 }
             }
-            if Swaps.broken == "": Card {
-                VerticalLayout {
-                    padding: 14px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
-                    Switch {
-                        text: @tr("Замінювати в диктуванні");
-                        on <=> Swaps.dictation;
-                        toggled => { Swaps.switched(); }
+            if Swaps.broken == "": GridLayout {
+                spacing: 10px;
+                Half {
+                    wide: root.wide;
+                    Card {
+                        VerticalLayout {
+                            padding: 14px;
+                            padding-top: 8px;
+                            padding-bottom: 8px;
+                            Switch {
+                                text: @tr("Замінювати в диктуванні");
+                                on <=> Swaps.dictation;
+                                toggled => { Swaps.switched(); }
+                            }
+                            Switch {
+                                text: @tr("Замінювати в нових записах розмов");
+                                on <=> Swaps.records;
+                                toggled => { Swaps.switched(); }
+                            }
+                        }
                     }
-                    Switch {
-                        text: @tr("Замінювати в нових записах розмов");
-                        on <=> Swaps.records;
-                        toggled => { Swaps.switched(); }
-                    }
+                    if root.wide && Swaps.rows.length > 0: TrySwaps { }
                 }
-            }
-            if Swaps.broken == "": Card {
-                VerticalLayout {
-                    padding: 14px;
-                    padding-top: 10px;
-                    padding-bottom: 6px;
-                    if Swaps.rows.length == 0: VerticalLayout {
-                        padding-bottom: 6px;
-                        spacing: 4px;
-                        Text {
-                            text: @tr("Додайте слово, яке Movo постійно пише неправильно.");
-                            wrap: word-wrap;
+                Half {
+                    second: true;
+                    wide: root.wide;
+                    Card {
+                        VerticalLayout {
+                            padding: 14px;
+                            padding-top: 10px;
+                            padding-bottom: 6px;
+                            if Swaps.rows.length == 0: VerticalLayout {
+                                padding-bottom: 6px;
+                                spacing: 4px;
+                                Text {
+                                    text: @tr("Додайте слово, яке Movo постійно пише неправильно.");
+                                    wrap: word-wrap;
+                                }
+                                Note { text: @tr("Або наведіть на рядок у записі, натисніть олівець і виберіть слово."); }
+                            }
+                            if Swaps.rows.length > 0: HorizontalLayout {
+                                spacing: 10px;
+                                padding-bottom: 2px;
+                                Note {
+                                    horizontal-stretch: 1;
+                                    text: @tr("Movo чує");
+                                }
+                                Note {
+                                    width: 256px;
+                                    text: @tr("Писати");
+                                }
+                            }
+                            for r[i] in Swaps.rows: SwapLine {
+                                swap: r;
+                                index: i;
+                                last: i == Swaps.rows.length - 1;
+                            }
                         }
-                        Note { text: @tr("Або наведіть на рядок у записі, натисніть олівець і виберіть слово."); }
                     }
-                    if Swaps.rows.length > 0: HorizontalLayout {
-                        spacing: 10px;
-                        padding-bottom: 2px;
-                        Note {
-                            horizontal-stretch: 1;
-                            text: @tr("Movo чує");
-                        }
-                        Note {
-                            width: 256px;
-                            text: @tr("Писати");
-                        }
-                    }
-                    for r[i] in Swaps.rows: SwapLine {
-                        swap: r;
-                        index: i;
-                        last: i == Swaps.rows.length - 1;
-                    }
-                }
-            }
-            if Swaps.rows.length > 0: Card {
-                VerticalLayout {
-                    padding: 14px;
-                    spacing: 8px;
-                    Title { text: @tr("Перевірити"); }
-                    LineEdit {
-                        placeholder-text: @tr("Напишіть фразу для перевірки");
-                        text <=> Swaps.try-text;
-                        edited(t) => { Swaps.try(t); }
-                    }
-                    if Swaps.try-text != "": StyledText {
-                        text: Swaps.try-result;
-                        default-color: Palette.foreground;
-                    }
+                    if !root.wide && Swaps.rows.length > 0: TrySwaps { }
                 }
             }
         }

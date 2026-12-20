@@ -802,3 +802,12 @@ msgstr "Paste it into a chat with an agent that runs on this computer."
 
 msgid "Не вдалося прочитати список замін. Виправте або видаліть цей файл і запустіть Movo ще раз."
 msgstr "Could not read the list of replacements. Correct or delete this file and start Movo again."
+
+msgid "Розмови"
+msgstr "Conversations"
+
+msgid "Диктування"
+msgstr "Dictation"
+
+msgid "Програма"
+msgstr "App"

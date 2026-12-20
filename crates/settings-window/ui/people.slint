@@ -619,6 +619,7 @@ export component Title inherits Text {
 
 // the section «Люди»: the people on the left, the open one and all the categories on the right
 export component PeoplePage inherits VerticalLayout {
+    in property <length> list-width: 256px;
     callback open-record(string);
     spacing: 10px;
     function commit(keep: bool) {
@@ -659,7 +660,7 @@ export component PeoplePage inherits VerticalLayout {
         vertical-stretch: 1;
         spacing: 10px;
         Card {
-            width: 256px;
+            width: root.list-width;
             HorizontalLayout {
                 padding: 6px;
                 padding-bottom: 2px;

@@ -113,6 +113,7 @@ component RuleCard inherits Card {
     }
 }
 
+// the switch and the categories opened
 component Rules inherits VerticalLayout {
     spacing: 10px;
     alignment: start;
@@ -145,6 +146,13 @@ component Rules inherits VerticalLayout {
         choices: root.levels;
         chosen(id, level) => { Agents.category(id, level); }
     }
+}
+
+// the people opened and the limits
+component MoreRules inherits VerticalLayout {
+    spacing: 10px;
+    alignment: start;
+    property <[string]> levels: [@tr("Немає"), @tr("Читати"), @tr("Читати й називати")];
     RuleCard {
         title: @tr("Відкрити розмови з однією людиною");
         note: @tr("Лише ті, де, крім вас, говорить тільки ця людина.");
@@ -271,8 +279,10 @@ component Opened inherits VerticalLayout {
 }
 
 export component AgentsPage inherits VerticalLayout {
-    // room for what is open beside the rules
-    in property <bool> wide;
+    // the window's width: what is open goes beside the rules, then the rules themselves into two columns
+    in property <length> room;
+    property <bool> wide: self.room >= 1440px;
+    property <bool> three: self.room >= 1800px;
     callback open-record(string);
     spacing: 10px;
     HorizontalLayout {
@@ -294,14 +304,25 @@ export component AgentsPage inherits VerticalLayout {
                 alignment: start;
                 padding-right: 12px;
                 spacing: 10px;
-                Rules { }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rules {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                    }
+                    if root.three: MoreRules {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                    }
+                }
+                if !root.three: MoreRules { }
                 if !root.wide: Opened {
                     open-record(key) => { root.open-record(key); }
                 }
             }
         }
         if root.wide: ScrollView {
-            width: 472px;
+            width: root.three ? (root.room - 220px) / 3 : 472px;
             VerticalLayout {
                 alignment: start;
                 padding-right: 12px;
