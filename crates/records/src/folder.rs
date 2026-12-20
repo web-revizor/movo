@@ -431,9 +431,14 @@ impl Record {
         self.meta.file.as_deref().map(PathBuf::from).filter(|p| p.is_file())
     }
 
-    /// Not in work and its audio still there (its own, or the imported file): it can be processed again.
+    /// Its audio is whole and still there (its own, or the imported file), also while a pass makes the text.
+    pub fn can_play(&self) -> bool {
+        self.meta.state != State::Recording && (self.has_audio() || self.source_file().is_some())
+    }
+
+    /// Not in work and its audio still there: it can be processed again.
     pub fn can_retry(&self) -> bool {
-        !self.unfinished() && (self.has_audio() || self.source_file().is_some())
+        !self.unfinished() && self.can_play()
     }
 
     /// Marks the record for another pass with `voices` on the other side (0: found by the pass): processing, a

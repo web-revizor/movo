@@ -126,6 +126,10 @@ const UPDATE_CHECK: usize = 7;
 /// «Перевірити оновлення» in the menu: the same, with the window opened to show how it goes
 const UPDATE_LOOK: usize = 8;
 const OPEN: usize = 9;
+/// clicks on notices about a section: not menu lines
+const OPEN_PEOPLE: usize = 10;
+const OPEN_AGENTS: usize = 11;
+const OPEN_SWAPS: usize = 12;
 
 /// How long a downloaded version waits before it is offered once more.
 const REMIND_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
@@ -560,11 +564,11 @@ fn control(
         open_settings(&c, &run_value, &cmd, &tx, first);
     }
     if !first {
-        c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
+        c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s), Some(SETTINGS));
     }
     if c.parts.records.passing() {
         c.parts.tray.set(Icon::Idle, tr("Movo: обробляється запис"));
-        c.parts.tray.notice(tr("Запис розмови"), tr("Обробляю запис, перерваний минулого разу. Коли текст буде готовий, з'явиться сповіщення"));
+        c.parts.tray.notice(tr("Запис розмови"), tr("Обробляю запис, перерваний минулого разу. Коли текст буде готовий, з'явиться сповіщення"), Some(OPEN));
     }
     // the first start of a newer version shows what changed since the one seen last
     let current = env!("CARGO_PKG_VERSION");
@@ -780,7 +784,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
         }
         Event::RecordPlayback(key, action) => {
             if c.is_idle() && c.parts.records.phase() != Phase::Recording
-                && let Some(r) = records_ui::find(&root, &key).filter(records::Record::can_retry)
+                && let Some(r) = records_ui::find(&root, &key).filter(records::Record::can_play)
             {
                 c.parts.player.action(&r, action);
                 c.parts.show_playback();
@@ -792,7 +796,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(r) = records_ui::find(&root, &key) {
                 let r = input::paste::put(&[input::paste::text_item(&records::render(&r, true))], false);
                 if let Err(e) = &r {
-                    c.parts.tray.notice(tr("Не вдалося скопіювати"), e);
+                    c.parts.tray.notice(tr("Не вдалося скопіювати"), e, Some(OPEN));
                 }
                 let ok = r.is_ok();
                 pill::on_ui(move || settings_window::record_copied(ok));
@@ -802,13 +806,13 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::rename(&mut r, &speaker, &name)
             {
-                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
         Event::People(action) => {
             if let Err(e) = people_ui::change(&root, action) {
-                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN_PEOPLE));
             }
             refresh_records(c);
         }
@@ -822,18 +826,18 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                         _ => 3,
                     });
                 }),
-                Err(e) => c.parts.tray.notice(tr("Не вдалося скопіювати"), &e),
+                Err(e) => c.parts.tray.notice(tr("Не вдалося скопіювати"), &e, Some(OPEN_AGENTS)),
             }
         }
         Event::Agents(action) => {
             if let Err(e) = agents_ui::change(&root, &action) {
-                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN_AGENTS));
             }
             refresh_records(c);
         }
         Event::Replacements(list) => {
             if let Err(e) = replacements::save(dir_of(&c.parts.window_place), &list) {
-                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN_SWAPS));
             }
             c.swaps = replacements::dictation(dir_of(&c.parts.window_place));
         }
@@ -841,7 +845,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::same_seen(&mut r)
             {
-                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e);
+                c.parts.tray.notice(tr("Не вдалося зберегти зміни"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -849,7 +853,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::title_back(&mut r)
             {
-                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -860,7 +864,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::retitle(&mut r, &name)
             {
-                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e);
+                c.parts.tray.notice(tr("Не вдалося перейменувати"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -890,7 +894,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(r) = records_ui::find(&root, &key)
                 && let Err(e) = records::delete(&root, &r)
             {
-                c.parts.tray.notice(tr("Не вдалося видалити запис"), &e);
+                c.parts.tray.notice(tr("Не вдалося видалити запис"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -899,7 +903,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             if let Some(mut r) = records_ui::find(&root, &key)
                 && let Err(e) = records::delete_audio(&mut r)
             {
-                c.parts.tray.notice(tr("Не вдалося видалити аудіо"), &e);
+                c.parts.tray.notice(tr("Не вдалося видалити аудіо"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -910,11 +914,10 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             }
         }
         Event::RecordRetry(key, voices) => {
-            c.parts.player.depart(&key);
             if let Some(r) = records_ui::find(&root, &key)
                 && let Err(e) = c.parts.records.retry(&r.dir, voices)
             {
-                c.parts.tray.notice(tr("Не вдалося знову обробити запис"), &e);
+                c.parts.tray.notice(tr("Не вдалося знову обробити запис"), &e, Some(OPEN));
             }
             refresh_records(c);
         }
@@ -932,7 +935,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                     }
                 };
                 if let Err(e) = done {
-                    c.parts.tray.notice(tr("Не вдалося зберегти вибір"), &e);
+                    c.parts.tray.notice(tr("Не вдалося зберегти вибір"), &e, Some(OPEN));
                 }
             }
             refresh_records(c);
@@ -1105,11 +1108,14 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                 }
             }
             Event::Done(o) => c.done(o),
-            Event::Menu(i @ (OPEN | SETTINGS | NEW_BUTTON)) => {
+            Event::Menu(i @ (OPEN | SETTINGS | NEW_BUTTON | OPEN_PEOPLE | OPEN_AGENTS | OPEN_SWAPS)) => {
                 open_settings(c, rv, cmd, &tx, i == NEW_BUTTON);
                 match i {
                     OPEN => pill::on_ui(settings_window::show_records),
                     SETTINGS => pill::on_ui(settings_window::show_settings),
+                    OPEN_PEOPLE => pill::on_ui(settings_window::show_people),
+                    OPEN_AGENTS => pill::on_ui(settings_window::show_agents),
+                    OPEN_SWAPS => pill::on_ui(settings_window::show_swaps),
                     _ => {}
                 }
             }
@@ -1138,14 +1144,14 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     p.conversation(now);
                 }
                 if let Some(e) = c.parts.records.problem() {
-                    c.parts.tray.notice(tr("Запис розмови"), &trf("Частину розмови не вдається записати: {}", &[&e]));
+                    c.parts.tray.notice(tr("Запис розмови"), &trf("Частину розмови не вдається записати: {}", &[&e]), Some(OPEN));
                 }
                 if let Some(quiet) = c.parts.records.quiet_for() {
                     show_offers(c, offers.quiet(quiet));
                 }
                 if c.parts.records.too_long(Instant::now()) && c.parts.records.phase() == Phase::Recording {
                     record_menu(c, None);
-                    c.parts.tray.notice(tr("Запис розмови"), tr("Запис зупинено, бо він тривав 3 години. Якщо розмова ще йде, почніть новий запис."));
+                    c.parts.tray.notice(tr("Запис розмови"), tr("Запис зупинено, бо він тривав 3 години. Якщо розмова ще йде, почніть новий запис."), Some(OPEN));
                 }
                 // the list's row and an open page follow the draft, rewritten on disk as often
                 if page_at.elapsed() >= records::DRAFT_EVERY {
@@ -1321,7 +1327,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     if new {
                         // asked in the open window: it says so there; one that installs by itself says so after
                         if !asked && !(c.parts.s.installs_updates() && c.parts.s.update_tried != version) {
-                            c.parts.tray.notice_click(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&version]), Some(UPDATE));
+                            c.parts.tray.notice(tr("Є нова версія Movo"), &trf("Версія {}: натисніть, щоб побачити, що нового.", &[&version]), Some(UPDATE));
                         }
                         let remind = tx.clone();
                         let _ = std::thread::Builder::new().name("update-remind".into()).spawn(move || {
@@ -1338,7 +1344,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
             }
             Event::UpdateRemind(v) => {
                 if !hidden && offered.as_ref().is_some_and(|o| o.v.version == v) {
-                    c.parts.tray.notice_click(tr("Нова версія Movo чекає"), &trf("Версія {}: натисніть, щоб оновити.", &[&v]), Some(UPDATE));
+                    c.parts.tray.notice(tr("Нова версія Movo чекає"), &trf("Версія {}: натисніть, щоб оновити.", &[&v]), Some(UPDATE));
                 }
             }
             Event::LearnStart => {
@@ -1421,7 +1427,7 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                     }
                 }
                 if started {
-                    c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s));
+                    c.parts.tray.notice(tr("Диктування запущено"), &tip(&c.parts.s), Some(SETTINGS));
                 }
                 if relabel {
                     // the window's own texts follow by themselves; the lists the program made are made again
@@ -1460,7 +1466,8 @@ fn show_offers(c: &mut Controller<Live>, what: Vec<offers::Do>) {
 /// «Записати розмову» / «Зупинити запис» from the tray; `app`: the call to record (the prompt's, or the one call now).
 fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
     if c.parts.records.phase() == Phase::Idle && !c.is_idle() {
-        c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"));
+        // no click: a window over the field would take the text being dictated
+        c.parts.tray.notice(tr("Запис розмови"), tr("Спершу завершіть диктування"), None);
         return;
     }
     if c.parts.records.phase() == Phase::Idle {
@@ -1479,7 +1486,7 @@ fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
         Ok(Phase::Idle) => c.parts.tray.set(Icon::Idle, &tip(&c.parts.s)),
         Err(e) => {
             c.parts.tray.set(Icon::Idle, &tip(&c.parts.s));
-            c.parts.tray.notice(tr("Запис не вдався"), &e);
+            c.parts.tray.notice(tr("Запис не вдався"), &e, Some(OPEN));
         }
     }
 }
@@ -1487,6 +1494,12 @@ fn record_menu(c: &mut Controller<Live>, app: Option<&crate::calls::App>) {
 /// A record's pass ended: a notice, and dictation back when it was the current recording.
 fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
     c.parts.records.finished(dir);
+    // the audio goes after the pass unless it is kept: the player goes with it
+    if let Ok(r) = records::open(dir, std::time::SystemTime::now())
+        && !r.can_play()
+    {
+        c.parts.player.depart(&records_ui::key(&r));
+    }
     // a dictation or a recording keeps its own tray state
     if c.parts.records.phase() != Phase::Recording && !c.parts.recording {
         if c.parts.records.passing() {
@@ -1498,11 +1511,11 @@ fn record_done(c: &mut Controller<Live>, dir: &Path, r: PassEnd) {
     refresh_records(c);
     match r {
         PassEnd::Done(title) if records::open(dir, std::time::SystemTime::now()).is_ok_and(|r| records::is_waiting(&r)) => {
-            c.parts.tray.notice_click(tr("Новий текст готовий"), &title, Some(OPEN_RECORD));
+            c.parts.tray.notice(tr("Новий текст готовий"), &title, Some(OPEN_RECORD));
         }
-        PassEnd::Done(title) => c.parts.tray.notice_click(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
+        PassEnd::Done(title) => c.parts.tray.notice(tr("Запис готовий"), &title, Some(OPEN_RECORD)),
         // not tried again on its own: the click opens the record, where «Обробити ще раз» is
-        PassEnd::Failed(e) => c.parts.tray.notice_click(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),
+        PassEnd::Failed(e) => c.parts.tray.notice(tr("Запис не вдався"), &e, Some(OPEN_RECORD)),
         // the user stopped it: nothing to tell
         PassEnd::Stopped => {}
     }

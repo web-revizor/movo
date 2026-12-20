@@ -1,6 +1,6 @@
 """Checks the dictation app as a user runs it, without input or focus: a copy of the exe in a temporary folder with its
 own settings (trigger F24, which nobody presses), started, then driven through its tray menu by posted WM_COMMAND
-messages (as a click sends them; windows open without taking the focus): icon shown, no error box, Налаштування… opens
+messages (as a click sends them; windows open without taking the focus): icon shown, no error box, a click on the start notice opens the settings window, Налаштування… opens
 one settings window and its ✕ closes only it, opened again it is where it was, Змінити кнопку… opens it listening and closing it then keeps the app
 running, Вийти ends the process and removes the icon; started again, a close request from another program (WM_CLOSE to
 its visible window, as `taskkill` without /F sends) ends it the same way; started with no button, the settings window
@@ -126,6 +126,11 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     ws, private = memory_mb(pid)
     print(f"     idle memory: working set {ws:.0f} MB, private {private:.0f} MB", flush=True)
     settings = lambda: windows_of(pid, "Window Class", SETTINGS_TITLE)
+    u.PostMessageW(hwnd, 0x8001, 0, 0x0405)  # NIN_BALLOONUSERCLICK, as Windows tells of a click on a notice
+    check(bool(until(settings, 5)), "a click on «Диктування запущено» opens the window")
+    if settings():
+        u.PostMessageW(settings()[0], 0x0010, 0, 0)
+        until(lambda: not settings(), 5)
     u.PostMessageW(hwnd, 0x0111, 1, 0)
     check(bool(until(settings, 5)), "menu item 1 opens the settings window")
     if settings():

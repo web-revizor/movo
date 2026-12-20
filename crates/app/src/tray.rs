@@ -106,13 +106,9 @@ impl Tray {
         let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as _)), UPDATE, WPARAM(0), LPARAM(0)) };
     }
 
-    /// A pop-up notice next to the icon (Windows may hold it back, e.g. in focus assist); any thread.
-    pub fn notice(&self, title: &str, text: &str) {
-        self.notice_click(title, text, None);
-    }
-
-    /// A notice whose click reports `click` like a menu line.
-    pub fn notice_click(&self, title: &str, text: &str, click: Option<usize>) {
+    /// A pop-up notice next to the icon (Windows may hold it back, e.g. in focus assist) whose click reports `click`
+    /// like a menu line; any thread.
+    pub fn notice(&self, title: &str, text: &str, click: Option<usize>) {
         if let Ok(mut g) = self.look.lock() {
             g.notice = Some((title.into(), text.into()));
             g.click = click;
@@ -279,13 +275,18 @@ fn click(hwnd: HWND) {
     let main = STATE.with(|s| s.borrow().as_ref().and_then(|st| (st.items)().iter().find(|i| i.main).map(|i| i.id)));
     match main {
         Some(id) => {
-            if !cfg!(test) {
-                // the window it opens may come to the front only while we are in front; SAFETY: our window
-                let _ = unsafe { SetForegroundWindow(hwnd) };
-            }
+            come_forward(hwnd);
             choose(id);
         }
         None => menu(hwnd),
+    }
+}
+
+/// The window a click opens may come to the front only while we are in front.
+fn come_forward(hwnd: HWND) {
+    if !cfg!(test) {
+        // SAFETY: our window.
+        let _ = unsafe { SetForegroundWindow(hwnd) };
     }
 }
 
@@ -317,6 +318,7 @@ extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT
         CALLBACK if lp.0 as u32 == NIN_BALLOONUSERCLICK => {
             let click = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.look.lock().ok().and_then(|mut l| l.click.take())));
             if let Some(i) = click {
+                come_forward(hwnd);
                 choose(i);
             }
             LRESULT(0)
@@ -417,7 +419,7 @@ mod tests {
         let c = chosen.clone();
         let t = Tray::start(Icon::Idle, "test tip", Box::new(Vec::new), Box::new(move |i| c.lock().unwrap().push(i))).unwrap();
         let h = t.hwnd();
-        // set as notice_click does, without showing a notice on the user's screen
+        // set as notice() does, without showing a notice on the user's screen
         t.look.lock().unwrap().click = Some(7);
         unsafe { PostMessageW(Some(h), CALLBACK, WPARAM(0), LPARAM(NIN_BALLOONUSERCLICK as isize)) }.unwrap();
         assert!(until(|| *chosen.lock().unwrap() == [7]), "{:?}", chosen.lock().unwrap());

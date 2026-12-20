@@ -122,10 +122,9 @@ impl Player {
 }
 
 fn sources(r: &Record) -> Vec<PathBuf> {
-    let audio: Vec<_> = ["me.wav", "them.wav"].iter().map(|name| r.dir.join(name)).filter(|path| path.is_file()).collect();
-    if audio.is_empty() {
-        r.source_file().into_iter().collect()
-    } else {
-        audio
-    }
+    // first the imported file itself: a pass may be still decoding it into the record's folder
+    r.source_file().map_or_else(
+        || ["me.wav", "them.wav"].iter().map(|name| r.dir.join(name)).filter(|path| path.is_file()).collect(),
+        |file| vec![file],
+    )
 }

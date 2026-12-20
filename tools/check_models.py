@@ -30,7 +30,7 @@ from run_checks import HIDDEN, ROOT  # noqa: E402
 SAMPLE = ROOT / "samples" / "dialog" / "uk-mixed"
 # the page, the second model, its button right under the line, and the same button with one more row above it;
 # Зберегти from the window's bottom right corner (negative: counted from the right and the bottom)
-PAGE, PARAKEET, BUTTON, LOWER, SAVE = (97, 232), (290, 121), (470, 322), (470, 348), (-58, -28)
+PAGE, PARAKEET, BUTTON, LOWER, SAVE = (97, 392), (290, 121), (470, 322), (470, 348), (-58, -28)
 fails: list[str] = []
 
 

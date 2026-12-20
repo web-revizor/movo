@@ -507,6 +507,8 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     if let Some(w) = shown {
         if let Some(ui) = w.upgrade() {
             if std::env::var_os(QUIET_WINDOWS).is_none() {
+                // a minimized window does not take the focus
+                ui.window().set_minimized(false);
                 ui.window().with_winit_window(|w: &winit::window::Window| w.focus_window());
             }
             if learn_now && !ui.get_learning() {
@@ -1176,7 +1178,25 @@ fn record_done(kind: i32) {
 
 /// Brings the open window to the Записи section (the tray's «Відкрити Movo», a click on «Запис готовий»).
 pub fn show_records() {
-    with(|o| o.ui.set_page(0));
+    with(|o| {
+        o.ui.set_records_settings(false);
+        o.ui.set_page(0);
+    });
+}
+
+/// Brings the open window to the Люди section.
+pub fn show_people() {
+    with(|o| o.ui.set_page(8));
+}
+
+/// Brings the open window to the Агенти section.
+pub fn show_agents() {
+    with(|o| o.ui.set_page(9));
+}
+
+/// Brings the open window to the Заміни section.
+pub fn show_swaps() {
+    with(|o| o.ui.set_page(10));
 }
 
 /// Brings the open window to the settings; a section of them already shown stays.

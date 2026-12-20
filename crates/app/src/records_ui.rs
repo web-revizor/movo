@@ -258,7 +258,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book) -> Rec
         stoppable: r.meta.state == State::Processing,
         retry: r.can_retry(),
         audio: !r.unfinished() && r.has_audio(),
-        playback_duration: if r.can_retry() { r.meta.duration_s as f32 } else { 0.0 },
+        playback_duration: if r.can_play() { r.meta.duration_s as f32 } else { 0.0 },
         playback_length: records::clock(r.meta.duration_s),
         imported: r.meta.file.is_some(),
         voices: r.meta.voices,
@@ -451,6 +451,12 @@ mod tests {
         let busy = page(&record(&d, State::Processing, None), records::today(), "");
         assert!(busy.busy && !busy.note.is_empty(), "a record in work: no Видалити, a note above the draft");
         assert!(busy.stoppable && !busy.retry);
+        for (state, plays) in [(State::Recording, false), (State::Processing, true), (State::Done, true)] {
+            let r = record(&d, state, None);
+            assert_eq!(page(&r, records::today(), "").playback_duration, 0.0, "{state:?}: no audio, no player");
+            std::fs::write(r.dir.join("them.wav"), b"RIFF").unwrap();
+            assert_eq!(page(&r, records::today(), "").playback_duration > 0.0, plays, "{state:?}: the player is there once the audio is whole");
+        }
         let failed = record(&d, State::Failed, None);
         let p = page(&failed, records::today(), "");
         assert!(!p.note.contains("аудіо") && !p.retry, "no audio: nothing to process again");

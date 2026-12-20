@@ -1216,6 +1216,18 @@ fn main() {
             }
             81 => {
                 ok(w(|ui| !ui.window().is_maximized()) == Some(true), "and back");
+                // what a click on a notice does: the section it is about
+                let page = || w(|ui| (ui.get_page(), ui.get_records_settings()));
+                w(|ui| ui.set_records_settings(true));
+                settings_window::show_records();
+                ok(page() == Some((0, false)), "a notice about a record leads to the list, not to the recording settings");
+                settings_window::show_people();
+                ok(page() == Some((8, false)), "about people: to Люди");
+                settings_window::show_agents();
+                ok(page() == Some((9, false)), "about agents: to Агенти");
+                settings_window::show_swaps();
+                ok(page() == Some((10, false)), "about replacements: to Заміни");
+                settings_window::show_records();
                 size(960.0, 600.0);
                 use settings_window::{RecordPhase, Row, RowState};
                 let mut sample = record_view(16);

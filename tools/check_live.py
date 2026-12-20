@@ -62,7 +62,7 @@ k.OpenThread.restype = wt.HANDLE
 k.SuspendThread.argtypes = k.ResumeThread.argtypes = k.CloseHandle.argtypes = [wt.HANDLE]
 
 # places in the window, pixels at 100 %
-RECORDS, PEOPLE, AGENTS, SWAPS = (70, 31), (70, 69), (70, 107), (70, 232)
+RECORDS, PEOPLE, AGENTS, SWAPS = (70, 56), (70, 91), (70, 126), (70, 259)
 FIRST_RECORD = (310, 150)
 AGAIN, AGAIN_START = (725, 62), (706, 146)
 SECOND_CHANGE_OLD, SAVE_CHOSEN = (562, 353), (880, 562)
@@ -255,6 +255,10 @@ def records(m: Movo, tmp: Path):
     m.write("replacements.json", {"version": 1, "dictation": True, "records": True, "list": [
         {"heard": ["дейвід пейн", "девід пейн"], "write": WRITE}, {"heard": ["Грімо"], "write": "Grimaud"}]})
     m.check(m.start() and m.open(), "it starts and opens its window")
+    u.ShowWindow(m.window(), 6)  # SW_MINIMIZE
+    until(lambda: u.IsIconic(m.window()), 5)
+    m.open()
+    m.check(until(lambda: not u.IsIconic(m.window()), 5), "a minimized window comes back when it is opened again")
     m.click(FIRST_RECORD, AGAIN, AGAIN_START)
     m.check(until(lambda: (rec / "new.json").is_file(), 120), "processed again: the new text waits for a choice")
     m.check(text() == first, "the old text stays until then")

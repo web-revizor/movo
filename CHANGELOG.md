@@ -9,6 +9,8 @@
 - The new «Replacements» section is for words Movo keeps getting wrong: list what it hears and how to write it. Replacements work in dictation and in new recordings. To add a word from a recording, point at its line, click the pencil and choose the word.
 - The new «Agents» section lets AI agents on your PC, such as Claude Code, find and read the recordings you open to them, and name them if you allow it. Access is off until you turn it on. Agents can't get the audio or delete anything. If an agent works in the cloud, the text it reads goes to its server.
 - Click the tray icon to open your recordings. The icon's menu now has «Open Movo».
+- Click a Movo notification to open what it is about: a recording, the list of recordings or the settings.
+- Every section uses the whole window when it is maximized, and the menu is split into groups.
 - The recording settings have a switch, «Remove echo from the speakers». If you use headphones, you can turn it off.
 - If nobody is heard for 3 minutes while a conversation is recorded, Movo asks whether it is over. It keeps recording until you answer.
 
