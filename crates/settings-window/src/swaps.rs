@@ -21,10 +21,12 @@ pub(crate) struct State {
     typed: slint::Timer,
 }
 
-/// The user's list as it is now.
-pub fn replacements(r: Replacements) {
+/// The user's list as it is now, or why its file cannot be read (nothing can be changed then).
+pub fn replacements(r: Result<Replacements, String>) {
     with(|o| {
         let g = o.ui.global::<crate::Swaps>();
+        g.set_broken(r.as_ref().err().map(SharedString::from).unwrap_or_default());
+        let r = r.unwrap_or_default();
         g.set_dictation(r.dictation);
         g.set_records(r.records);
         o.swaps.rows.set_vec(r.list.iter().map(|s| row(s.heard.iter().map(|h| h.as_str().into()).collect(), &s.write, 0)).collect::<Vec<_>>());

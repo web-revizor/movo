@@ -396,9 +396,9 @@ export component IconBtn inherits Rectangle {
             hint.close();
         }
     }
-    // the hint leaves with the pointer
+    // the hint leaves with the pointer, before a click elsewhere: a press while it is open is lost
     Timer {
-        interval: 100ms;
+        interval: 30ms;
         running: root.tip-open && !b.has-hover;
         triggered => { root.tip-open = false; }
     }

@@ -679,6 +679,8 @@ fn main() {
     let step = Rc::new(RefCell::new(0));
     // ticks a step waited for its condition (at most 20, 6 s; then it goes on and its checks fail)
     let waited = std::cell::Cell::new(0);
+    let scrolled = std::cell::Cell::new(0.0);
+    let heard_at = |position| settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing: true, speed: 1, error: String::new() };
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(300), move || {
         let i = *step.borrow();
@@ -1322,6 +1324,25 @@ fn main() {
                 asked.borrow_mut().clear();
                 keys(&[" "]);
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "and Space then pauses");
+                settings_window::record_playback(heard_at(5.0));
+            }
+            // the text is back at its top: a click on «00:00:32», then the line at 53 s is heard, which brings the clicked
+            // one halfway out of the view; a button's hint comes after half a second and goes
+            87 => {
+                click(860.0, 376.0);
+                settings_window::record_playback(heard_at(54.0));
+            }
+            89 => {
+                scrolled.set(w(|ui| ui.get_record_scroll()).unwrap_or_default());
+                w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(739.0, 560.0) }));
+            }
+            92 => {
+                w(|ui| ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(300.0, 400.0) }));
+            }
+            95 => {
+                shot("record-playing-hint-gone");
+                let (at, away) = w(|ui| (ui.get_record_scroll(), ui.get_playback_away())).unwrap_or_default();
+                ok(scrolled.get() < -100.0 && at == scrolled.get() && !away, &format!("the hint gone, the text stays at the line heard: {} {at} {away}", scrolled.get()));
                 let mut imported = record_view(16);
                 imported.audio = false;
                 imported.imported = true;
@@ -1332,11 +1353,11 @@ fn main() {
                 imported.playback_duration = 0.0;
                 settings_window::record_page(Some(imported));
             }
-            86 => {
+            96 => {
                 ok(w(|ui| !ui.get_playback_visible()) == Some(true), "there is no player when the imported file is missing");
                 settings_window::record_page(Some(compare_view()));
             }
-            87 => {
+            97 => {
                 shot("record-compare");
                 ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
                 asked.borrow_mut().clear();
@@ -1374,14 +1395,14 @@ fn main() {
                 });
                 asked.borrow_mut().clear();
             }
-            88 => {
+            98 => {
                 shot("record-compare-all");
                 ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
                 ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
                 settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
                 size(1400.0, 800.0);
             }
-            89 => {
+            99 => {
                 shot("record-compare-wide");
                 size(960.0, 600.0);
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} Toggle")], "the line ends and so does the sound");
@@ -1394,7 +1415,7 @@ fn main() {
                 settings_window::record_page(Some(record_view(12)));
                 ok(w(|ui| !ui.get_comparing()) == Some(true), "the choice made, the text is back");
             }
-            90 => {
+            100 => {
                 shot("record-compare-after");
                 settings_window::records_found(None);
                 show_records();
@@ -1402,7 +1423,7 @@ fn main() {
                 w(|ui| ui.invoke_open_drop("categories".into()));
             }
             // several categories and several people at once, the list under the fields stays open
-            91 => {
+            101 => {
                 shot("records-filter");
                 let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
                 let _ = people(&|p| p.invoke_filter_category(1));
@@ -1414,7 +1435,7 @@ fn main() {
                 let _ = people(&|p| p.invoke_filter_category(0));
                 w(|ui| ui.invoke_open_drop("people".into()));
             }
-            92 => {
+            102 => {
                 let query = texts::tr("Дім").to_lowercase();
                 keys(&query.chars().map(|c| c.to_string()).collect::<Vec<_>>().iter().map(String::as_str).collect::<Vec<_>>());
                 ok(w(|ui| ui.global::<People>().get_filter_people().iter().map(|p| p.id).collect::<Vec<_>>()) == Some(vec![5, 7]), "people are found by their category");
@@ -1424,7 +1445,7 @@ fn main() {
                 });
                 ok(listed() == ["2026-12-05_10-00-00", "2026-12-04_09-00-00"], "the records with any of two people, of the categories chosen");
             }
-            93 => {
+            103 => {
                 shot("records-filter-people");
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| ui.get_drop().is_empty() && ui.get_record_open()) == Some(true), "Esc closes the list, the record stays");
@@ -1436,7 +1457,7 @@ fn main() {
                 asked.borrow_mut().clear();
                 w(|ui| ui.invoke_open_drop("record".into()));
             }
-            94 => {
+            104 => {
                 shot("record-categories");
                 w(|ui| ui.global::<People>().invoke_record_put(2));
                 keys(&["К", "\"", "\\", &key(Key::Return)]);
@@ -1447,7 +1468,7 @@ fn main() {
                 keys(&[&key(Key::Escape)]);
                 w(|ui| ui.set_page(8));
             }
-            95 => {
+            105 => {
                 shot("people");
                 let people = |f: &dyn Fn(&People)| w(|ui| f(&ui.global::<People>()));
                 let _ = people(&|p| p.invoke_look(texts::tr("Робота").into()));
@@ -1462,7 +1483,7 @@ fn main() {
                 let _ = people(&|p| p.invoke_rename(7, "Сергій \"C:\\»".into()));
                 ok(changes(&asked) == [people_ask(PeopleAction::Put(7, 3, false)), people_ask(PeopleAction::Rename(7, "Сергій \"C:\\»".into()))], "only a name that changed is asked for");
             }
-            96 => {
+            106 => {
                 shot("people-person");
                 asked.borrow_mut().clear();
                 w(|ui| ui.global::<People>().set_confirm_person(7));
@@ -1474,7 +1495,7 @@ fn main() {
                 settings_window::people(more);
                 ok(w(|ui| ui.global::<People>().get_open() == 8 && ui.global::<People>().get_editing() == "person") == Some(true), "they open with the name ready to type");
             }
-            97 => {
+            107 => {
                 shot("people-new");
                 keys(&["І", "р", "а", &key(Key::Return)]);
                 ok(changes(&asked).last() == Some(&people_ask(PeopleAction::Rename(8, "Іра".into()))), "the typed name is theirs");
@@ -1484,7 +1505,7 @@ fn main() {
                 settings_window::agents(AgentsView { can_connect: true, ..Default::default() });
                 w(|ui| ui.set_page(9));
             }
-            98 => {
+            108 => {
                 shot("agents-off");
                 ok(w(|ui| !ui.global::<Agents>().get_on() && ui.global::<Agents>().get_records().row_count() == 0) == Some(true), "agents have no access at first");
                 w(|ui| {
@@ -1512,7 +1533,7 @@ fn main() {
                 settings_window::agents(agents_on());
                 settings_window::agents_copied(3);
             }
-            99 => {
+            109 => {
                 shot("agents");
                 let g = w(|ui| {
                     let g = ui.global::<Agents>();
@@ -1528,7 +1549,7 @@ fn main() {
                 ok(*asked.borrow() == [format!("title back {OPENED}")], "the title before the agent's can be asked for");
                 size(960.0, 600.0);
             }
-            100 => {
+            110 => {
                 shot("record-title-by-agent");
                 let mut v = record_view(12);
                 (v.note, v.note_news) = ("Оброблено ще раз: текст не змінився. Модель: TinyASR.".into(), true);
@@ -1542,18 +1563,21 @@ fn main() {
                 ok(*asked.borrow() == [format!("note seen {OPENED}"), "records model parakeet-uk".into()], "Гаразд and the model for the recordings reach the program at once");
                 w(|ui| ui.set_page(0));
             }
-            101 => {
+            111 => {
                 shot("record-same-text");
-                settings_window::replacements(Default::default());
+                settings_window::replacements(Err("replacements.json".into()));
                 asked.borrow_mut().clear();
                 w(|ui| ui.set_page(10));
             }
-            102 => {
+            112 => {
+                ok(w(|ui| ui.global::<Swaps>().get_broken() == "replacements.json") == Some(true), "a list that cannot be read is said to be so");
+                shot("swaps-broken");
+                settings_window::replacements(Ok(Default::default()));
                 shot("swaps-none");
                 w(|ui| ui.global::<Swaps>().invoke_add());
             }
             // the row has unfolded
-            104 => {
+            114 => {
                 keys(&["В", "е", "р", "ц", "е", "л", "ь", ",", "v", "\"", "\\", &key(Key::Return), "п", "у", "л", &key(Key::Tab)]);
                 ok(swap_rows() == [(vec!["верцель".to_string(), "v\"\\".into(), "пул".into()], String::new())], &format!("what is typed, also when the field is left, becomes variants: {:?}", swap_rows()));
                 let _ = w(|ui| {
@@ -1568,14 +1592,14 @@ fn main() {
                 let last = Replacements { dictation: true, records: false, list: vec![Swap { heard: vec!["верцель".into()], write: "Vercel".into() }] };
                 ok(asked.borrow().last() == Some(&format!("replacements {last:?}")), &format!("the program gets the list as it is now: {:?}", asked.borrow().last()));
                 let list = |heard: &[&str], write: &str| Swap { heard: heard.iter().map(|h| h.to_string()).collect(), write: write.into() };
-                settings_window::replacements(Replacements { list: vec![list(&["верцель", "версель", "вер цель"], "Vercel"), list(&["пул реквест", "пул-реквест", "пулреквест", "пул рікваст", "пуль реквест"], "pull request"), list(&["хлода"], "Claude")], ..Default::default() });
+                settings_window::replacements(Ok(Replacements { list: vec![list(&["верцель", "версель", "вер цель"], "Vercel"), list(&["пул реквест", "пул-реквест", "пулреквест", "пул рікваст", "пуль реквест"], "pull request"), list(&["хлода"], "Claude")], ..Default::default() }));
                 w(|ui| {
                     let g = ui.global::<Swaps>();
                     g.set_try_text("Хлода створила пул реквест, верцель збере <b>\"C:\\\\нова\"</b>.".into());
                     g.invoke_try("".into());
                 });
             }
-            105 => {
+            115 => {
                 shot("swaps");
                 let shown = w(|ui| format!("{:?}", ui.global::<Swaps>().get_try_result())).unwrap_or_default();
                 ok(["Claude", "pull request", "Vercel"].iter().all(|t| shown.contains(t)) && !shown.contains("верцель"), &format!("the phrase shows how it will be written: {shown}"));
@@ -1585,13 +1609,13 @@ fn main() {
                     ui.set_fixing(5);
                 });
             }
-            106 => {
+            116 => {
                 shot("record-words");
                 asked.borrow_mut().clear();
                 click(WORD_AT.0, WORD_AT.1);
                 ok(w(|ui| ui.get_drop() == "word" && ui.get_fixing_word() == "Збірку") == Some(true) && asked.borrow().is_empty(), &format!("a click on a word asks how to write it and plays nothing: {:?}", w(|ui| (ui.get_drop(), ui.get_fixing_word()))));
             }
-            107 => {
+            117 => {
                 shot("record-word");
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| ui.get_drop().is_empty() && ui.get_fixing() == 5) == Some(true), "Esc closes the question first");
@@ -1599,18 +1623,18 @@ fn main() {
                 w(|ui| ui.set_fixing(5));
                 click(WORD_AT.0, WORD_AT.1);
             }
-            108 => {
+            118 => {
                 keys(&["З", "\"", "\\", &key(Key::Return)]);
                 ok(swap_rows().first() == Some(&(vec!["збірку".to_string()], "З\"\\".into())) && swap_rows().len() == 4, &format!("the word and how to write it are the first in the list: {:?}", swap_rows().first()));
                 ok(w(|ui| ui.get_page()) == Some(10), "which opens");
                 size(960.0, 600.0);
             }
-            110 => {
+            120 => {
                 shot("swaps-added");
                 settings_window::close();
             }
-            111..=117 => whatsnew.step(i - 111, &ok),
-            118 => {
+            121..=127 => whatsnew.step(i - 121, &ok),
+            128 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

@@ -700,7 +700,7 @@ fn open_settings(c: &Controller<Live>, rv: &RunValue, cmd: &str, tx: &Sender<Eve
         if let Err(e) = settings_window::open(form, hooks, learn_now) {
             win::error_box(&e);
         }
-        settings_window::replacements(written.unwrap_or_default());
+        settings_window::replacements(written);
         if let Ok(u) = UPDATE_VIEW.lock() {
             settings_window::update_state(env!("CARGO_PKG_VERSION"), &u);
         }

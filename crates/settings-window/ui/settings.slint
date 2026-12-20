@@ -201,6 +201,7 @@ component TranscriptLine inherits Rectangle {
     in property <length> gutter;
     callback seek(float);
     callback toggle();
+    callback clicked();
     // raised to bring the match shown into view: `reach` asks for that
     in property <int> jump;
     callback reach();
@@ -261,7 +262,7 @@ component TranscriptLine inherits Rectangle {
         }
         clicked => {
             if root.playable {
-                row-focus.focus();
+                root.clicked();
                 root.seek(root.line.start);
             }
         }
@@ -1896,6 +1897,18 @@ export component SettingsWindow inherits Window {
                                                     }
                                                     text-place := Rectangle {
                                                         vertical-stretch: 1;
+                                                        // Space after a click on a line. The line itself would be scrolled
+                                                        // back to each time a closed hint returns the focus to it.
+                                                        text-keys := FocusScope {
+                                                            focus-on-tab-navigation: false;
+                                                            key-pressed(e) => {
+                                                                if e.text == " " {
+                                                                    root.playback-toggle();
+                                                                    return accept;
+                                                                }
+                                                                reject
+                                                            }
+                                                        }
                                                         lines := ScrollView {
                                                             content-y <=> root.record-scroll;
                                                             VerticalLayout {
@@ -1920,6 +1933,7 @@ export component SettingsWindow inherits Window {
                                                                         }
                                                                     }
                                                                     toggle => { root.playback-toggle(); }
+                                                                    clicked => { text-keys.focus(); }
                                                                     seek(s) => {
                                                                         root.playback-away = false;
                                                                         root.playback-from-line(s);

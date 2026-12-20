@@ -17,6 +17,8 @@ export global Swaps {
     in-out property <bool> dictation;
     in-out property <bool> records;
     in property <[SwapRow]> rows;
+    // why the list could not be read
+    in property <string> broken;
     in-out property <string> try-text;
     in property <styled-text> try-result;
     // the toggles above changed
@@ -227,7 +229,7 @@ export component SwapsPage inherits VerticalLayout {
             vertical-alignment: center;
             horizontal-stretch: 1;
         }
-        Btn {
+        if Swaps.broken == "": Btn {
             small: true;
             primary: true;
             text: @tr("Додати заміну");
@@ -243,7 +245,18 @@ export component SwapsPage inherits VerticalLayout {
             alignment: start;
             padding-right: 12px;
             spacing: 10px;
-            Card {
+            if Swaps.broken != "": Card {
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 4px;
+                    Text {
+                        text: @tr("Не вдалося прочитати список замін. Виправте або видаліть цей файл і запустіть Movo ще раз.");
+                        wrap: word-wrap;
+                    }
+                    Note { text: Swaps.broken; }
+                }
+            }
+            if Swaps.broken == "": Card {
                 VerticalLayout {
                     padding: 14px;
                     padding-top: 8px;
@@ -260,7 +273,7 @@ export component SwapsPage inherits VerticalLayout {
                     }
                 }
             }
-            Card {
+            if Swaps.broken == "": Card {
                 VerticalLayout {
                     padding: 14px;
                     padding-top: 10px;
