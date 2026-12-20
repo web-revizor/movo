@@ -8,6 +8,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write  # signs the attestation
+  attestations: write
 
 concurrency:
   group: release-${{ github.ref }}
@@ -71,6 +73,14 @@ jobs:
         run: |
           dotnet tool restore
           python -X utf8 tools/make_release.py --out dist/releases
+
+      - name: Attest that these files were built here from this source
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/releases/movo-win-Setup.exe
+            dist/releases/movo-win-Portable.zip
+            dist/releases/movo-${{ env.VERSION }}-*.nupkg
 
       - name: Publish the release
         shell: bash
