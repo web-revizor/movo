@@ -13,6 +13,7 @@
 [![installer downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Setup.exe?label=installer)](../../releases)
 [![portable downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Portable.zip?label=portable)](../../releases)
 [![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/movo/)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#install)
 [![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Slint](https://img.shields.io/badge/Slint-1.19-2379F4)](https://slint.dev/)
