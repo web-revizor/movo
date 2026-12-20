@@ -10,7 +10,7 @@
 //!
 //! A program on the microphone is a call only once the same program also plays sound that lasts, as a voice does
 //! (its render sessions' meters, sampled while it waits): recording a voice message takes the microphone but plays
-//! nothing, or only a short message tone.
+//! nothing, or only short message tones; what was played before it took the microphone does not count.
 //!
 //! A program that leaves the microphone may be back in a moment (another headset): its call is over once it has been
 //! away and silent for OVER_AFTER, or away for OVER_AT_MOST whatever it plays.
@@ -32,10 +32,12 @@ pub const SAMPLE: Duration = Duration::from_millis(100);
 pub const FLOOR: f32 = 0.01;
 /// Sound heard this long before the poll still counts.
 pub const HEARD_FOR: Duration = Duration::from_secs(10);
-/// Sound that does not last this long is a message tone or a click, not someone talking.
+/// Less sound than this is message tones or clicks, not someone talking.
 pub const MIN_RUN: Duration = Duration::from_secs(3);
-/// Silence up to this long inside sound (between phrases and speakers; a call's quiet speech falls under FLOOR) keeps it
-/// one stretch. Tones of a busy chat come further apart.
+/// Silence up to this long (between words) counts as sound.
+const WORDS: Duration = Duration::from_millis(600);
+/// Silence up to this long (between phrases and speakers; a call's quiet speech falls under FLOOR) keeps the sound one
+/// stretch, but is not counted as sound itself: two message tones do not add up to a voice.
 pub const GAP: Duration = Duration::from_millis(1250);
 
 /// One program's row in the registry.
@@ -75,8 +77,8 @@ pub enum Change {
 /// One program's latest stretch of sound.
 #[derive(Clone, Copy, Debug)]
 struct Sound {
-    /// the stretch began / was last heard
-    from: Instant,
+    /// how much of the stretch was sound
+    lasted: Duration,
     last: Instant,
     /// the last moment its sound had lasted MIN_RUN: a voice
     voice: Option<Instant>,
@@ -99,9 +101,9 @@ pub fn two_way(voice: Option<Instant>, now: Instant) -> bool {
 
 impl Calls {
     /// What changed since the last poll; `me` (Movo's own exe) is never reported. A program on the microphone
-    /// starts a call once it also played sound (`heard`), at this poll or a later one; it stays in the call until it
+    /// starts a call once it also played sound (`heard`) since it took the microphone; it stays in the call until it
     /// releases the microphone, however long it is silent. Back on the microphone before its call is over, it is in
-    /// the same call again at once. A program already in a call at the first poll counts as started.
+    /// the same call again at once.
     pub fn poll(&mut self, entries: &[Entry], me: &Path, now: Instant) -> Vec<Change> {
         let me = me.to_string_lossy().to_lowercase();
         let on: BTreeSet<String> = entries
@@ -115,6 +117,10 @@ impl Calls {
         self.heard.retain(|_, s| two_way(Some(s.last), now));
         let waited = std::mem::take(&mut self.waiting);
         for k in on.difference(&self.using.clone()) {
+            // what it played before taking the microphone (a voice message listened to, then answered) is no call
+            if !waited.contains(k) && !self.left.contains_key(k) {
+                self.heard.remove(k);
+            }
             if self.left.remove(k).is_some() || two_way(self.heard.get(k).and_then(|s| s.voice), now) {
                 self.using.insert(k.clone());
                 out.push(Change::Started(App { key: k.clone(), name: name(k), exe: exe(k) }));
@@ -136,15 +142,18 @@ impl Calls {
     }
 
     /// A program with these keys played sound at `at` (samples in time order). Sound with gaps up to GAP is one
-    /// stretch; a stretch lasting MIN_RUN is a voice.
+    /// stretch; a stretch with MIN_RUN of sound in it is a voice.
     pub fn heard(&mut self, keys: &[String], at: Instant) {
         for k in keys {
-            let s = self.heard.entry(k.clone()).or_insert(Sound { from: at, last: at, voice: None });
-            if at.saturating_duration_since(s.last) > GAP {
-                s.from = at;
+            let s = self.heard.entry(k.clone()).or_insert(Sound { lasted: Duration::ZERO, last: at, voice: None });
+            let silence = at.saturating_duration_since(s.last);
+            if silence > GAP {
+                s.lasted = Duration::ZERO;
+            } else if silence <= WORDS {
+                s.lasted += silence;
             }
             s.last = at;
-            if at.saturating_duration_since(s.from) >= MIN_RUN {
+            if s.lasted >= MIN_RUN {
                 s.voice = Some(at);
             }
         }
@@ -438,8 +447,10 @@ mod tests {
     fn talking(c: &mut Calls, rows: &[Entry]) -> Vec<Change> {
         let t = Instant::now() + Duration::from_secs(5);
         let keys: Vec<String> = rows.iter().map(|e| e.key.clone()).collect();
+        let mut out = c.calls_at(rows, &me(), t - Duration::from_secs(4));
         voice(c, &keys, t);
-        c.calls_at(rows, &me(), t)
+        out.extend(c.calls_at(rows, &me(), t));
+        out
     }
 
     fn secs(t: Instant, s: u64) -> Instant {
@@ -467,8 +478,9 @@ mod tests {
     #[test]
     fn microphone_and_sound_is_a_call() {
         let (mut c, t) = (Calls::default(), Instant::now());
-        voice(&mut c, &[TG.into()], secs(t, 1));
-        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 3)), vec![tg()]);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![]);
+        voice(&mut c, &[TG.into()], secs(t, 4));
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 4)), vec![tg()]);
         assert!(!c.listening(), "in a call: no more meters");
     }
 
@@ -484,6 +496,7 @@ mod tests {
     #[test]
     fn silence_during_a_call_keeps_it_going() {
         let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        c.poll(&[e(TG, 1, 0)], &me(), t - Duration::from_secs(4));
         voice(&mut c, &[TG.into()], t);
         assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
         for s in (3..120).step_by(3) {
@@ -494,8 +507,9 @@ mod tests {
 
     fn in_call(t: Instant) -> Calls {
         let mut c = Calls::default();
+        c.poll(&[e(TG, 1, 0)], &me(), t - Duration::from_secs(4));
         voice(&mut c, &[TG.into()], t);
-        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![tg()]);
+        assert_eq!(c.poll(&[e(TG, 1, 0)], &me(), t), vec![tg(), Change::Waiting(vec![])]);
         c
     }
 
@@ -567,6 +581,28 @@ mod tests {
     }
 
     #[test]
+    fn a_voice_message_answered_at_once_is_no_call() {
+        // another program on the microphone keeps the meters read while the message is listened to
+        let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        c.poll(&[e(EDGE, 1, 0)], &me(), t - Duration::from_secs(4));
+        voice(&mut c, &[TG.into()], t);
+        let rows = [e(EDGE, 1, 0), e(TG, 1, 0)];
+        for s in 1..20 {
+            assert_eq!(c.calls_at(&rows, &me(), secs(t, s)), vec![], "at {s} s");
+        }
+    }
+
+    #[test]
+    fn two_message_tones_one_after_the_other_are_no_call() {
+        let (mut c, t) = (Calls::default(), Instant::now());
+        let k = [TG.to_string()];
+        c.calls_at(&[e(TG, 1, 0)], &me(), t);
+        play(&mut c, &k, t, 1100);
+        play(&mut c, &k, t + Duration::from_millis(2200), 1100);
+        assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), secs(t, 4)), vec![]);
+    }
+
+    #[test]
     fn message_tones_during_a_voice_message_are_no_call() {
         // a 2.5 s tone every 3.9 s for a minute (a busy chat with a long custom sound) while the microphone records
         let (mut c, t) = (Calls::default(), Instant::now());
@@ -586,6 +622,7 @@ mod tests {
         // 0.5 s words with 0.4 s pauses: one stretch of sound
         let (mut c, t) = (Calls::default(), Instant::now());
         let k = [TG.to_string()];
+        c.calls_at(&[e(TG, 1, 0)], &me(), t);
         for i in 0..5 {
             play(&mut c, &k, t + Duration::from_millis(900 * i), 500);
         }
@@ -597,6 +634,7 @@ mod tests {
         // a talk as it is: phrases of 1-2 s with the pauses between sentences and speakers
         let (mut c, t) = (Calls::default(), Instant::now());
         let k = [TG.to_string()];
+        c.calls_at(&[e(TG, 1, 0)], &me(), t);
         for (from, ms) in [(0, 1000), (2100, 1300), (4500, 900)] {
             play(&mut c, &k, t + Duration::from_millis(from), ms);
         }
@@ -618,7 +656,8 @@ mod tests {
 
     #[test]
     fn another_programs_sound_does_not_count() {
-        let (mut c, t) = (Calls::default(), Instant::now());
+        let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        c.poll(&[e(TG, 1, 0)], &me(), t - Duration::from_secs(4));
         voice(&mut c, &[EDGE.into()], t);
         assert_eq!(c.calls_at(&[e(TG, 1, 0)], &me(), t), vec![], "music in the browser while Telegram records a voice message");
     }
@@ -628,7 +667,8 @@ mod tests {
         let exe = r"C:\Program Files\WindowsApps\5319275A.WhatsAppDesktop_2.2450.6.0_x64__cv1g1gvanyjgm\WhatsApp.exe";
         let keys = keys_of(exe);
         assert_eq!(keys, vec![key_of(exe), WHATSAPP.to_string()]);
-        let (mut c, t) = (Calls::default(), Instant::now());
+        let (mut c, t) = (Calls::default(), Instant::now() + Duration::from_secs(5));
+        c.poll(&[e(WHATSAPP, 5, 0)], &me(), t - Duration::from_secs(4));
         voice(&mut c, &keys, t);
         assert!(matches!(&c.calls_at(&[e(WHATSAPP, 5, 0)], &me(), t)[..], [Change::Started(a)] if a.name == "WhatsApp"), "the registry's row");
         assert_eq!(keys_of(r"C:\Program Files\Google\Chrome\Application\chrome.exe").len(), 1);
