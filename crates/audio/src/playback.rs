@@ -13,6 +13,22 @@ const BLOCK: usize = 1024;
 const BUFFER: usize = BLOCK * 6;
 const TICKS_PER_SAMPLE: i64 = 10_000_000 / RATE as i64;
 
+/// For checks: the part of an output device's name to play on instead of the default one, so nobody hears them.
+pub const PLAY_TO: &str = "MOVO_PLAY_TO";
+
+/// The names of the output devices.
+pub fn outputs() -> Vec<String> {
+    let devices = cpal::default_host().output_devices();
+    devices.map(|d| d.map(|d| d.to_string()).collect()).unwrap_or_default()
+}
+
+fn output_device() -> Result<cpal::Device, String> {
+    let host = cpal::default_host();
+    let Ok(name) = std::env::var(PLAY_TO) else { return host.default_output_device().ok_or("no audio output device".into()) };
+    let mut devices = host.output_devices().map_err(|e| e.to_string())?;
+    devices.find(|d| d.to_string().contains(&name)).ok_or(format!("no output device «{name}»"))
+}
+
 #[derive(Clone, Debug)]
 pub struct Position {
     pub seconds: f64,
@@ -60,7 +76,7 @@ impl Playback {
         if paths.is_empty() || !start.is_finite() || start < 0.0 || !matches!(speed, 1.0 | 1.5 | 2.0) {
             return Err("invalid playback request".into());
         }
-        let dev = cpal::default_host().default_output_device().ok_or("no audio output device")?;
+        let dev = output_device()?;
         let cfg = dev.default_output_config().map_err(|e| e.to_string())?;
         let config = cfg.config();
         let channels = usize::from(config.channels);

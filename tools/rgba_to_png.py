@@ -29,15 +29,16 @@ def zoomed(w: int, rgba: bytes, crop: tuple, n: int) -> tuple[int, int, bytes]:
     return cw * n, ch * n, bytes(out)
 
 
-args = sys.argv[1:]
-crop = tuple(int(v) for v in args[args.index("--crop") + 1].split(",")) if "--crop" in args else None
-zoom = int(args[args.index("--zoom") + 1]) if "--zoom" in args else 8
-for f in sorted(Path(args[0]).glob("*.rgba")):
-    data = f.read_bytes()
-    w, h = struct.unpack("<II", data[:8])
-    f.with_suffix(".png").write_bytes(png(w, h, data[8:]))
-    if crop:
-        zw, zh, z = zoomed(w, data[8:], crop, zoom)
-        f.with_name(f.stem + "-zoom.png").write_bytes(png(zw, zh, z))
-    f.unlink()
-    print(f.with_suffix(".png"))
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    crop = tuple(int(v) for v in args[args.index("--crop") + 1].split(",")) if "--crop" in args else None
+    zoom = int(args[args.index("--zoom") + 1]) if "--zoom" in args else 8
+    for f in sorted(Path(args[0]).glob("*.rgba")):
+        data = f.read_bytes()
+        w, h = struct.unpack("<II", data[:8])
+        f.with_suffix(".png").write_bytes(png(w, h, data[8:]))
+        if crop:
+            zw, zh, z = zoomed(w, data[8:], crop, zoom)
+            f.with_name(f.stem + "-zoom.png").write_bytes(png(zw, zh, z))
+        f.unlink()
+        print(f.with_suffix(".png"))
