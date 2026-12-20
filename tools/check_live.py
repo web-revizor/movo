@@ -381,12 +381,12 @@ def calls(m: Movo, tmp: Path):
             return
         over = c.when("over")
         m.check(until(lambda: state() not in (None, "recording"), 14), f"the recording stops {time.time() - over:.1f} s after the call")
+        m.check(c.proc.poll() is None, "the program itself was still open")
         m.check(until(lambda: state() == "done", 90), "its text is made")
         rec = newest()
         meta, text = read(rec / "meta.json"), (rec / "record.md").read_text(encoding="utf-8") if state() == "done" else ""
         m.check((meta.get("app"), meta.get("source")) == (CALLER, "process"), "only the program's sound is recorded, under its name")
         m.check("справа серйозна" in text.lower() or "оступись" in text.lower(), "the other side's words are in the text")
-        m.check(c.proc.poll() is None, "the program itself was still open")
         c.end()
 
         # by hand, before anybody speaks
