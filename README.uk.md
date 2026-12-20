@@ -79,9 +79,9 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 ![Почався дзвінок: записати?](docs/screenshots/pill/uk/offer.png)
 ![Запис розмови: ваш бік і співрозмовників](docs/screenshots/pill/uk/conversation.png)
 
-![Записи: відкрита розмова, хто говорить і плеєр](docs/screenshots/uk/records.png)
+<img src="docs/screenshots/uk/records.png" alt="Записи: відкрита розмова, хто говорить і плеєр" width="100%">
 
-![Налаштування: кнопка](docs/screenshots/uk/button.png)
+<img src="docs/screenshots/uk/button.png" alt="Налаштування: кнопка" width="68%">
 
 ## Налаштування
 
@@ -100,9 +100,9 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 | Моделі | завантажити чи видалити Parakeet UK, вибрати модель, яка розпізнає текст записів |
 | Система | мова програми, запуск разом із Windows, перевірка й встановлення оновлень |
 
-![Налаштування: текст](docs/screenshots/uk/text.png)
+<img src="docs/screenshots/uk/text.png" alt="Налаштування: текст" width="68%">
 
-![Налаштування: індикатор](docs/screenshots/uk/pill.png)
+<img src="docs/screenshots/uk/pill.png" alt="Налаштування: індикатор" width="100%">
 
 Індикатор у кожному стані: запис, розпізнавання, вставлено, нічого не почуто.
 

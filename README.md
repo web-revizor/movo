@@ -79,9 +79,9 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 ![A call starts: record it?](docs/screenshots/pill/en/offer.png)
 ![Recording a conversation: your side and theirs](docs/screenshots/pill/en/conversation.png)
 
-![Recordings: an open conversation with its speakers and the player](docs/screenshots/en/records.png)
+<img src="docs/screenshots/en/records.png" alt="Recordings: an open conversation with its speakers and the player" width="100%">
 
-![Settings: the button](docs/screenshots/en/button.png)
+<img src="docs/screenshots/en/button.png" alt="Settings: the button" width="68%">
 
 ## Settings
 
@@ -100,9 +100,9 @@ Open the tray menu, **Settings**.
 | Models | download or delete Parakeet UK, choose the model that writes the text of recordings |
 | System | the program's language, start with Windows, checking for updates and installing them |
 
-![Settings: text](docs/screenshots/en/text.png)
+<img src="docs/screenshots/en/text.png" alt="Settings: text" width="68%">
 
-![Settings: indicator](docs/screenshots/en/pill.png)
+<img src="docs/screenshots/en/pill.png" alt="Settings: indicator" width="100%">
 
 The indicator in each state: recording, recognizing, pasted, nothing heard.
 
