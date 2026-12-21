@@ -33,7 +33,9 @@ Hold a mouse button or a key, speak, release: the text is pasted at the cursor, 
 
 <div align="center">
 
-[![Watch Movo in 37 seconds](docs/promo-en.png)](../../releases/download/v1.0.0/movo-promo-en.mp4)
+https://github.com/user-attachments/assets/cf2105c9-ce16-48da-a3b8-91fabe52dd84
+
+
 
 </div>
 
