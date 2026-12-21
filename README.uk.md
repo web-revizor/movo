@@ -33,7 +33,9 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 
 <div align="center">
 
-[![Movo за 37 секунд](docs/promo-uk.png)](../../releases/download/v1.0.0/movo-promo-uk.mp4)
+https://github.com/user-attachments/assets/a402bbc2-43a1-4b0b-83ce-73379be76f86
+
+
 
 </div>
 
