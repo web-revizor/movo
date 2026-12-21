@@ -14,6 +14,7 @@
 [![portable downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Portable.zip?label=portable)](../../releases)
 [![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
 [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/movo/)
+[![Made in Ukraine](https://img.shields.io/badge/made_in-Ukraine-ffd700.svg?labelColor=0057b7)](https://stand-with-ukraine.pp.ua)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#install)
 [![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Slint](https://img.shields.io/badge/Slint-1.19-2379F4)](https://slint.dev/)
@@ -76,6 +77,8 @@ Download Setup.exe or the portable zip with the buttons above or from the [Relea
 2. Put the cursor where the text should go. Hold the button, speak, release.
 3. The tray icon is pale pink while waiting and magenta while recording. Left click it to open Movo, right click it for the menu: Open Movo, Record a conversation, Settings, Change button, Quit.
 4. Record a conversation with **Record a conversation** (the tray menu or the Recordings section of the settings) or with **Record** in the prompt that shows when a call starts. Dictation pauses while it records. The finished text opens in the Recordings section: click a speaker's name to choose who it is or to type a new name.
+
+   Some countries require everyone in a conversation to agree to being recorded. Checking this and asking for consent is up to you.
 
 ![A call starts: record it?](docs/screenshots/pill/en/offer.png)
 ![Recording a conversation: your side and theirs](docs/screenshots/pill/en/conversation.png)
@@ -153,6 +156,8 @@ Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores),
 Copyright © 2026 Vitalii Nykyforenko, [Web Revizor](https://github.com/web-revizor).
 
 Movo is free software under the GNU GPL v3 or later (see [LICENSE](LICENSE)), the same as the engine it builds on.
+
+Movo is an independent project, not affiliated with Telegram or the authors of tinyasr. It comes without any warranty, as the license says.
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) by dkaraush (GPL-3.0): the recognizer and its models, trained on YODAS v3 (CC BY 3.0).
 - [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): voice activity detection ([licence text](licenses/earshot-MIT.txt)).

@@ -14,6 +14,7 @@
 [![portable downloads](https://img.shields.io/github/downloads/web-revizor/movo/movo-win-Portable.zip?label=portable)](../../releases)
 [![license](https://img.shields.io/github/license/web-revizor/movo)](LICENSE)
 [![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/movo/)
+[![Made in Ukraine](https://img.shields.io/badge/made_in-Ukraine-ffd700.svg?labelColor=0057b7)](https://stand-with-ukraine.pp.ua)
 [![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)](#встановлення)
 [![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Slint](https://img.shields.io/badge/Slint-1.19-2379F4)](https://slint.dev/)
@@ -76,6 +77,8 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 2. Поставте курсор туди, куди має потрапити текст. Тримайте кнопку, говоріть, відпустіть.
 3. Значок у треї блідо-рожевий у очікуванні й малиновий (маджента) під час запису. Лівий клік відкриває Movo, правий показує меню: Відкрити Movo, Записати розмову, Налаштування, Змінити кнопку, Вийти.
 4. Розмову записуйте кнопкою **Записати розмову** (меню значка або розділ «Записи» налаштувань) чи кнопкою **Записати** в підказці, що з'являється на початку дзвінка. Поки йде запис, диктування на паузі. Готовий текст відкривається в розділі «Записи»: клікніть на ім'я співрозмовника, щоб вибрати, хто це, або вписати нове ім'я.
+
+   У деяких країнах для запису розмови потрібна згода всіх учасників. Перевірити це й попросити згоду маєте ви.
 
 ![Почався дзвінок: записати?](docs/screenshots/pill/uk/offer.png)
 ![Запис розмови: ваш бік і співрозмовників](docs/screenshots/pill/uk/conversation.png)
@@ -153,6 +156,8 @@ Windows 10 або 11, 64-біт. [Усі випуски](../../releases)
 Copyright © 2026 Vitalii Nykyforenko, [Web Revizor](https://github.com/web-revizor).
 
 Movo — вільне програмне забезпечення за ліцензією GNU GPL v3 або новішою (див. [LICENSE](LICENSE)), як і рушій, на якому воно побудоване.
+
+Movo — незалежний проєкт, не пов'язаний із Telegram чи авторами tinyasr. Програма надається без жодних гарантій, як зазначено в ліцензії.
 
 - [tinyasr](https://github.com/dkaraush/tinyasr) від dkaraush (GPL-3.0): розпізнавач і його моделі, навчені на YODAS v3 (CC BY 3.0).
 - [earshot](https://github.com/pykeio/earshot) (MIT / Apache-2.0): визначення мовлення ([текст ліцензії](licenses/earshot-MIT.txt)).
