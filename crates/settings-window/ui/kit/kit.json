@@ -1,13 +1,13 @@
 {
-  "commit": "d7b9df2cfb",
+  "commit": "e74af79890",
   "files": {
-    "theme.slint": "2483fe2dc3516bf985878dabdb189a791d90f088f07292dd6b222de9b805227c",
-    "base.slint": "66cefea17c13b5ff7645e4b1002bce81ab3d6f3ca0d4d7022dda15aa61fd999a",
-    "menu.slint": "8062c0ffdb57ac111a01e150f48e23835172aeeb0c15c85483fb2a2b491ababc",
-    "controls.slint": "88c1dc04a9b33d8115721cc2b9e4d9ffd55b22eceaa12f7153e76c1062949bbb",
-    "actions.slint": "a38b3f7ccfae61deffa737b1d10ff121a29303680598e84088a357eb90df404a",
-    "fields.slint": "8d9f46274a59df52d4be3358a57a4b5d9febb6208f36a883ebd658b5e3d5aaf7",
-    "panels.slint": "090efe167d26ee5899c11bfda966cf43f399b29c415ad4e79e6ba13ffdc6fc25",
-    "player.slint": "8c7ff413ed99757d30f281e20013c367e930ac1074e015332b916b9d9bb68618"
+    "theme.slint": "41de93154c3a1dcc9cf7cb49b3c8ca9a185f3c8a64c861a5341327dab0b37ba7",
+    "base.slint": "9c91ad8b768eec910dca830e73e240e9c2e1450c57d4a40a3c5fbe354623488b",
+    "menu.slint": "eedd7786254ff5989521cd07b9ea24c42653135fa2d4ed9a3db64319a81e4d31",
+    "controls.slint": "5b3e2cf3f2d8ce5dfe6fd96bf025c7a327da4970eb1e6c2517995240714cd95d",
+    "actions.slint": "c2d0a441fa4d798c6e7437af539730877c66651dd1e8164b9a8ffac6ae23ff13",
+    "fields.slint": "1cbf9e90ee401e79a8c9943566e8a194af0b5060f5d9045d3b4c3f356b2f0921",
+    "panels.slint": "9a6f623c8ece1c345d1fb324496f2b953e569e415140ae209733a7f16bbe824f",
+    "player.slint": "b7a6e216bea291ef59f8a2b25e178a79671599cc037e6f2a222be66815eb5291"
   }
 }

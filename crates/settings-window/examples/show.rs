@@ -2464,9 +2464,23 @@ fn main() {
             240 => {
                 shot("look-back");
                 ok(LOOK_SAVED.get() == Some(look), "and back");
-                settings_window::close();
+                size(960.0, 900.0);
+                w(|ui| {
+                    ui.set_emoji_ready(true);
+                    ui.set_emoji(false);
+                    ui.set_overlay(false);
+                    ui.set_page(2);
+                });
             }
             242 => {
+                shot("text-emoji-off");
+                w(|ui| ui.set_page(4));
+            }
+            244 => {
+                shot("pill-off");
+                settings_window::close();
+            }
+            246 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

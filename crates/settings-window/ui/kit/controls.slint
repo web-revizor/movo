@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit d7b9df2cfb; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -58,12 +58,17 @@ export component Btn inherits Rectangle {
     accessible-label: root.spoken;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
+    // on the root, so that a program can set them
+    border-top-left-radius: joined >= 2 ? 0 : root.corner;
+    border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
+    border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+    border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
     // not on the root: see «Weight» in README.md
     Rectangle {
-        border-top-left-radius: joined >= 2 ? 0 : root.corner;
-        border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
-        border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
-        border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+        border-top-left-radius: root.border-top-left-radius;
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
         background: bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill;
         border-width: 1px;
         border-color: bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge;
@@ -174,7 +179,7 @@ export component IconBtn inherits Rectangle {
     property <ButtonLook> look: primary ? Theme.button-primary : Theme.button-plain;
     width: small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
     height: self.width;
-    property <length> corner: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
+    border-radius: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -195,7 +200,7 @@ export component IconBtn inherits Rectangle {
     }
     // not on the root: see «Weight» in README.md
     Rectangle {
-        border-radius: corner;
+        border-radius: root.border-radius;
         background: grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
             : !enabled ? transparent
             : active ? (ta.pressed ? Theme.chosen-down : ta.has-hover ? Theme.chosen-hot : Look.chosen)
@@ -205,7 +210,7 @@ export component IconBtn inherits Rectangle {
         opacity: grounded && !enabled ? look.faded : 1;
         animate background { duration: Theme.fast; easing: Theme.standard; }
         if root.grounded: Rectangle {
-            border-radius: root.corner;
+            border-radius: root.border-radius;
             background: !root.enabled ? transparent : ta.has-hover ? root.look.sheen-hot : root.look.sheen;
         }
         Icon {
@@ -259,7 +264,7 @@ export component IconBtn inherits Rectangle {
         from-end: root.from-end;
         act(id) => { root.act(id); }
     }
-    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: root.corner; }
+    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: root.border-radius; }
 }
 
 // one of joined options: a usual button, the chosen one the main button, round only at the ends of the row
@@ -464,9 +469,10 @@ export component Choice inherits Rectangle {
             root.selected(i, root.model[i]);
         }
     }
+    border-radius: Look.radius;
     // not on the root: see «Weight» in README.md
     Rectangle {
-        border-radius: Look.radius;
+        border-radius: root.border-radius;
         background: ta.has-hover && root.enabled ? Theme.select-hot : Look.field;
         opacity: root.enabled ? 1 : 0.5;
         border-width: 1px;
@@ -820,9 +826,10 @@ export component TextField inherits Rectangle {
     height: tall;
     animate tall { duration: Theme.fast; easing: Theme.standard; }
     Tall { tall: root.tall; }
+    border-radius: Look.radius;
     // not on the root: see «Weight» in README.md
     Rectangle {
-        border-radius: Look.radius;
+        border-radius: root.border-radius;
         background: Look.field;
         opacity: root.enabled ? 1 : 0.5;
         border-width: input.has-focus && !under ? 2px : 1px;
@@ -1106,9 +1113,10 @@ export component ImageSlot inherits Rectangle {
             root.pick-file();
         }
     }
+    border-radius: Look.radius;
     // not on the root: see «Weight» in README.md
     Rectangle {
-        border-radius: Look.radius;
+        border-radius: root.border-radius;
         background: Look.field;
         border-width: 1px;
         border-color: missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;

@@ -2255,8 +2255,6 @@ export component SettingsWindow inherits AppWindow {
                                             }
                                             if root.emoji-ready: Choice {
                                                 width: 170px;
-                                                opacity: root.emoji ? 1 : 0.45;
-                                                animate opacity { duration: 150ms; }
                                                 enabled: root.emoji;
                                                 model: root.emoji-places;
                                                 current-index <=> root.emoji-place;
