@@ -31,6 +31,8 @@ slint = { version = "=1.19.0", default-features = false, features = [
 
 [dev-dependencies]
 changelog = { path = "../changelog" }
+# the checks find the buttons of the window by their names
+i-slint-core = { version = "=1.19.0", default-features = false, features = ["std"] }
 
 [build-dependencies]
 slint-build = "=1.19.0"

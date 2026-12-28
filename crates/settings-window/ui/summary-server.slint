@@ -2,7 +2,7 @@
 // there. The values and the answers go through the global `SummaryServer`, filled by
 // crates/settings-window/src/summary_server.rs.
 
-import { Btn, Choice, Switch, Theme, Modal, TextLine, SecretField } from "controls.slint";
+import { Btn, Choice, Switch, Theme, Dialog, TextLine, SecretField } from "controls.slint";
 import { PageText, Wear } from "look.slint";
 
 export struct FoundServer {
@@ -396,7 +396,7 @@ export component ServerPane inherits VerticalLayout {
     }
 }
 
-export component AskDialog inherits Modal {
+export component AskDialog inherits Dialog {
     close-tip: @tr("Закрити");
     shown: SummaryServer.asking;
     panel-width: 520px;

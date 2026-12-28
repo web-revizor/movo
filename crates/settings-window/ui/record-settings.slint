@@ -1,11 +1,11 @@
 // How conversations are recorded and written, in a window over the records. `edited` after each change.
 
-import { Switch, Choice, Modal } from "controls.slint";
+import { Switch, Choice, Dialog } from "controls.slint";
 import { Card, Line, Row } from "parts.slint";
 import { SummarySettings } from "summary-rules.slint";
 import { SummaryServer } from "summary-server.slint";
 
-export component RecordSettings inherits Modal {
+export component RecordSettings inherits Dialog {
     close-tip: @tr("Закрити");
     in-out property <bool> offer;
     in-out property <bool> speakers;

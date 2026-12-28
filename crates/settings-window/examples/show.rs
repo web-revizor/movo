@@ -17,6 +17,8 @@
 //! cargo run --release -p settings-window --example show -- --screen <folder>
 //!   for screenshots from the screen (tools/screen_shots.py): the window on screen at 200,150 and active; shows each
 //!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
+//! cargo run --release -p settings-window --example show -- --keys
+//!   real clicks, then real keys: see examples/show/after_click.rs
 //! --lang en   the window in English (pictures named <name>-en)
 //! --look brand   the window in the brand's look (without this: as Windows)
 //! --theme light|dark   the window in that theme (as Windows has it without this)
@@ -32,6 +34,9 @@ use settings_window::{DataAction, DataFolder, DataState, DataView, Dictations, S
 use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
+
+#[path = "show/after_click.rs"]
+mod after_click;
 
 /// The messages Windows sends when its accent colour or a setting changes, and what the window shows after them.
 mod accent {
@@ -54,7 +59,7 @@ mod accent {
         }
     }
 
-    fn window() -> Option<HWND> {
+    pub fn window() -> Option<HWND> {
         match settings_window::with_window(|ui| ui.window().with_winit_window(|w: &slint::winit_030::winit::window::Window| w.window_handle().map(|h| h.as_raw()))) {
             Some(Some(Ok(RawWindowHandle::Win32(h)))) => Some(HWND(h.hwnd.get() as *mut _)),
             _ => None,
@@ -869,12 +874,16 @@ fn main() {
     let record: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--record").nth(1).map(Into::into);
     let screen: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--screen").nth(1).map(Into::into);
     let tour_name: String = std::env::args().skip_while(|a| a != "--tour").nth(1).unwrap_or_else(|| "settings".into());
-    let quiet = check.is_some() || record.is_some();
+    let by_keys = std::env::args().any(|a| a == "--keys");
+    let quiet = check.is_some() || record.is_some() || by_keys;
     if quiet {
         // SAFETY: set before any other thread starts.
         unsafe { std::env::set_var("MOVO_QUIET_WINDOWS", "1") };
     }
     let on_screen = screen.is_some();
+    if by_keys {
+        after_click::own_clipboard();
+    }
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
     // the brand's look instead of the one as Windows
@@ -909,7 +918,8 @@ fn main() {
     // what the Записи section asked of the program
     let asked: Rc<RefCell<Vec<String>>> = Rc::default();
     let first_run: Rc<RefCell<Vec<String>>> = Rc::default();
-    let interactive = check.is_none() && record.is_none() && screen.is_none();
+    let all_asked = first_run.clone();
+    let interactive = !quiet && screen.is_none();
     // the tour starts as on a first run: no button chosen yet
     // (the later tours, for the updates video, start from a chosen button; «text» with the text not fitted yet)
     let form = match (record.is_some(), tour_name.as_str()) {
@@ -955,6 +965,9 @@ fn main() {
     }
     if let Some(dir) = screen {
         return screen_states(dir, suffix);
+    }
+    if by_keys {
+        return after_click::run(all_asked);
     }
     let Some(dir) = check else {
         slint::run_event_loop_until_quit().unwrap();

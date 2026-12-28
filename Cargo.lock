@@ -4475,6 +4475,7 @@ name = "settings-window"
 version = "0.1.0"
 dependencies = [
  "changelog",
+ "i-slint-core",
  "slint",
  "slint-build",
  "texts",

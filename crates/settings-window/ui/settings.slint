@@ -2,7 +2,7 @@
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
 import { ScrollView } from "std-widgets.slint";
-import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Modal, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
+import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Dialog, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
 import { PageText, Wear, Wardrobe } from "look.slint";
 import { Card, Line, TitleEdit, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
@@ -1257,6 +1257,8 @@ export component SettingsWindow inherits AppWindow {
     }
     property <bool> server-asking: SummaryServer.asking;
     property <bool> data-asking: DataFolder.state > 0;
+    // a dialog lies over the page: no key reaches what is under it
+    property <bool> covered: root.deleting || root.server-asking || root.data-asking || root.records-settings;
     // a dialog has the keyboard while it is open; closed, it gives it back
     changed server-asking => { if !root.server-asking { keys.focus(); } }
     changed data-asking => { if !root.data-asking { keys.focus(); } }
@@ -1271,6 +1273,23 @@ export component SettingsWindow inherits AppWindow {
             People.pick-look(root.record-editing, "");
         }
     }
+    // set while the program asks whether a key pressed now would reach anything (`keep-keyboard` in lib.rs)
+    in-out property <bool> heard;
+    in property <string> probe;
+    // whatever had the keyboard is gone or hidden: the open dialog takes it, or the page
+    public function keep-keys() {
+        if root.deleting {
+            delete-ask.hold();
+        } else if root.data-asking {
+            data-ask.hold();
+        } else if root.server-asking {
+            ask.hold();
+        } else if root.records-settings {
+            record-settings.hold();
+        } else {
+            keys.focus();
+        }
+    }
     // Ctrl+F on Записи: to the search over the list
     public function records-find() {
         search.focus();
@@ -1282,12 +1301,19 @@ export component SettingsWindow inherits AppWindow {
         y: 0;
         width: root.width;
         height: root.height;
+        capture-key-released(e) => {
+            if e.text == root.probe {
+                root.heard = true;
+                return accept;
+            }
+            reject
+        }
         key-pressed(e) => {
             if e.text == Key.Escape && root.go-back() {
                 return accept;
             }
             // F, or the letter on its key in the Ukrainian layout
-            if e.modifiers.control && (e.text == "f" || e.text == "F" || e.text == "а" || e.text == "А") && root.page == 0 && !root.records-settings {
+            if e.modifiers.control && (e.text == "f" || e.text == "F" || e.text == "а" || e.text == "А") && root.page == 0 && !root.covered {
                 root.records-find();
                 return accept;
             }
@@ -2468,6 +2494,7 @@ export component SettingsWindow inherits AppWindow {
                                         opacity: self.enabled ? 1 : 0.5;
                                         minimum: 0;
                                         maximum: 600;
+                                        step: 10;
                                         value: root.margin;
                                         changed(v) => {
                                             root.margin = Math.round(v / 10) * 10;
@@ -2493,6 +2520,7 @@ export component SettingsWindow inherits AppWindow {
                                         opacity: self.enabled ? 1 : 0.5;
                                         minimum: 0;
                                         maximum: 600;
+                                        step: 10;
                                         value: root.side-margin;
                                         changed(v) => {
                                             root.side-margin = Math.round(v / 10) * 10;
@@ -2514,6 +2542,7 @@ export component SettingsWindow inherits AppWindow {
                                             opacity: self.enabled ? 1 : 0.5;
                                             minimum: 70;
                                             maximum: 160;
+                                            step: 10;
                                             value: root.size;
                                             changed(v) => {
                                                 root.size = Math.round(v / 10) * 10;
@@ -2970,7 +2999,7 @@ export component SettingsWindow inherits AppWindow {
                 }
             }
         }
-        Modal {
+        delete-ask := Dialog {
             shown: root.deleting;
             danger: true;
             panel-width: 420px;
@@ -2986,7 +3015,7 @@ export component SettingsWindow inherits AppWindow {
                 wrap: word-wrap;
             }
         }
-        DataFolderDialog {
+        data-ask := DataFolderDialog {
             x: 0;
             y: 0;
             width: root.width;

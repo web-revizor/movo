@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit 5261f54950; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -821,7 +821,8 @@ export component TextField inherits Rectangle {
     // the name of the cross; empty: no cross
     in property <string> clear-tip;
     in property <length> font-size: Look.font;
-    out property <bool> has-focus: input.has-focus;
+    // the menu takes the keyboard for as long as it is open, yet the field is not left
+    out property <bool> has-focus: input.has-focus || menu.is-open;
     forward-focus: input;
     callback edited(string);
     callback accepted(string);
@@ -848,8 +849,8 @@ export component TextField inherits Rectangle {
         border-radius: root.border-radius;
         background: Own.fill(root.background, Look.field);
         opacity: Own.fade(root.opacity, root.enabled ? 1 : 0.5);
-        border-width: Own.width(root.border-width, input.has-focus && !under ? 2px : 1px);
-        border-color: Own.edge(root.border-color, invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line);
+        border-width: Own.width(root.border-width, root.has-focus && !under ? 2px : 1px);
+        border-color: Own.edge(root.border-color, invalid ? Theme.error : root.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line);
         animate border-color { duration: Theme.fast; easing: Theme.standard; }
         // the field holds the text input, so the pointer over the text still counts as hovering the field
         ta := TouchArea {
@@ -916,7 +917,7 @@ export component TextField inherits Rectangle {
             vertical-alignment: root.multiline ? top : center;
             wrap: word-wrap;
         }
-        if root.under && input.has-focus: Rectangle {
+        if root.under && root.has-focus: Rectangle {
             x: Look.radius;
             y: parent.height - self.height;
             width: parent.width - 2 * Look.radius;

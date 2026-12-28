@@ -565,6 +565,36 @@ fn when_made(ui: &SettingsWindow) {
     });
 }
 
+/// A key pressed after the button that had the keyboard went away would reach nothing: Slint leaves the keyboard nowhere.
+/// Before each key the window is asked by one no keyboard has whether keys arrive; if not, the open dialog or the page gets them.
+fn keep_keyboard(ui: &SettingsWindow) {
+    use slint::platform::WindowEvent;
+    use slint::private_unstable_api::re_exports::WindowInner;
+    // an open menu has the keyboard, outside the page
+    if !WindowInner::from_pub(ui.window()).active_popups().is_empty() {
+        return;
+    }
+    ui.set_heard(false);
+    ui.window().dispatch_event(WindowEvent::KeyReleased { text: ui.get_probe() });
+    if !ui.get_heard() {
+        ui.invoke_keep_keys();
+    }
+}
+
+fn follow_keys(ui: &SettingsWindow) {
+    use winit::event::{ElementState, WindowEvent};
+    ui.set_probe("\u{E000}".into());
+    let w = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, e| {
+        if let (WindowEvent::KeyboardInput { event, is_synthetic: false, .. }, Some(ui)) = (e, w.upgrade()) {
+            if event.state == ElementState::Pressed {
+                keep_keyboard(&ui);
+            }
+        }
+        slint::winit_030::EventResult::Propagate
+    });
+}
+
 /// The Кнопка section (`page` in settings.slint: 0 Записи, 1 Кнопка, …).
 const BUTTON_PAGE: i32 = 1;
 
@@ -588,6 +618,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     let ui = SettingsWindow::new().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     select_language();
     look::settings(&ui);
+    follow_keys(&ui);
     fill(&ui, &form);
     ui.on_learn(|| {
         with(|o| {

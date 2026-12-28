@@ -1,7 +1,7 @@
 // Where Movo keeps records, models and dictations: the row in Система and the window of a move. The program fills
 // `DataFolder` (`data_folder` in Rust) and answers its callbacks.
 
-import { Btn, Theme, Modal } from "controls.slint";
+import { Btn, Theme, Dialog } from "controls.slint";
 import { PageText } from "look.slint";
 
 export global DataFolder {
@@ -123,7 +123,7 @@ component Bar inherits Rectangle {
     }
 }
 
-export component DataFolderDialog inherits Modal {
+export component DataFolderDialog inherits Dialog {
     close-tip: @tr("Закрити");
     property <int> s: DataFolder.state;
     shown: self.s > 0;

@@ -5,7 +5,20 @@ import { SplitBtn } from "kit/actions.slint";
 import { Modal, SideMenu, PageEntry } from "kit/panels.slint";
 import { RecordTrack, PlayerControls, TrackPart, TrackTip } from "kit/player.slint";
 import { SecretField } from "kit/fields.slint";
-export { Btn, IconBtn, Segmented, Switch, Slider, SecretField, Icons, Icon, MenuEntry, Theme, Look, Place, AppWindow, SplitBtn, Modal, SideMenu, PageEntry, RecordTrack, PlayerControls, TrackPart, TrackTip }
+export { Btn, IconBtn, Segmented, Switch, Slider, SecretField, Icons, Icon, MenuEntry, Theme, Look, Place, AppWindow, SplitBtn, SideMenu, PageEntry, RecordTrack, PlayerControls, TrackPart, TrackTip }
+
+// a dialog whose button may go while it stays open: `hold()` gives it the keyboard back
+export component Dialog inherits Modal {
+    public function hold() { here.focus(); }
+    here := FocusScope {
+        enabled: root.shown;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        width: 0;
+        height: 0;
+    }
+    @children
+}
 
 // one of several values; a long list is searched
 export component Choice inherits KitChoice {
