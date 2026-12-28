@@ -1,9 +1,9 @@
-//! `show --keys`: real keys (window messages) after real clicks. Every button of every state below is clicked; where it is
+//! `show --keys` (in Ukrainian: it knows parts by their names): real keys (window messages) after real clicks. Every button of every state below is clicked; where it is
 //! gone afterwards, Esc and, on Записи, Ctrl+F must still reach the window. Then the dialogs, which let no key through to
 //! the page under them (`--keys 1`, `--keys 2`: one half each, to run at the same time), the sliders by the arrows and the fields that keep what is typed when they are left.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -18,6 +18,10 @@ use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_KEYUP};
 
 use super::*;
+
+/// What is done after so many ticks of the timer.
+type Step = (u32, Box<dyn FnOnce(&mut Run)>);
+type Steps = Vec<Step>;
 
 /// A key of the keyboard: its virtual key, scan code, and whether it is one of the grey ones.
 #[derive(Clone, Copy)]
@@ -92,7 +96,7 @@ fn parts(role: AccessibleRole) -> Vec<Part> {
 
 /// What the keyboard is on is the search over the list of records.
 fn in_search() -> bool {
-    w(|ui| WindowInner::from_pub(ui.window()).focus_item.borrow().upgrade().is_some_and(|i| said(&i, Said::Label) == tr("Пошук у записах"))) == Some(true)
+    w(|ui| WindowInner::from_pub(ui.window()).focus_item.borrow().upgrade().is_some_and(|i| said(&i, Said::Label) == "Пошук у записах")) == Some(true)
 }
 
 fn menu_open() -> bool {
@@ -329,7 +333,7 @@ fn field() -> Option<((f32, f32), String)> {
 }
 
 /// The fields that keep what is typed when they are left: the right button, «Вставити», then Tab.
-fn fields(asked: &Rc<RefCell<Vec<String>>>) -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
+fn fields(asked: &Rc<RefCell<Vec<String>>>) -> Steps {
     fn named(what: &'static str) {
         w(|ui| ui.set_record_editing(what.into()));
     }
@@ -346,7 +350,7 @@ fn fields(asked: &Rc<RefCell<Vec<String>>>) -> Vec<(u32, Box<dyn FnOnce(&mut Run
             w(|ui| ui.global::<Swaps>().invoke_add());
         }, || field().is_some()),
     ];
-    let mut steps: Vec<(u32, Box<dyn FnOnce(&mut Run)>)> = vec![];
+    let mut steps: Steps = vec![];
     for (name, save, open, set, editing) in all {
         let saves = {
             let asked = asked.clone();
@@ -386,10 +390,8 @@ fn fields(asked: &Rc<RefCell<Vec<String>>>) -> Vec<(u32, Box<dyn FnOnce(&mut Run
     steps
 }
 
-type Todo = std::collections::VecDeque<(u32, Box<dyn FnOnce(&mut Run)>)>;
-
 struct Run {
-    todo: Todo,
+    todo: VecDeque<Step>,
     fails: Vec<String>,
     /// buttons looked at already, by name and place
     known: HashSet<String>,
@@ -398,7 +400,7 @@ struct Run {
 
 impl Run {
     /// `f` after `ticks` of the timer, before what is planned already.
-    fn next(&mut self, steps: Vec<(u32, Box<dyn FnOnce(&mut Run)>)>) {
+    fn next(&mut self, steps: Steps) {
         for s in steps.into_iter().rev() {
             self.todo.push_front(s);
         }
@@ -414,11 +416,11 @@ impl Run {
 
 /// Buttons that open a dialog of Windows.
 fn opens_windows(name: &str) -> bool {
-    ["Відкрити файл", "Змінити…", "Інша папка…", "Вибрати файл…", "Інший файл…"].iter().any(|n| tr(n) == name)
+    ["Відкрити файл", "Змінити…", "Інша папка…", "Вибрати файл…", "Інший файл…"].contains(&name)
 }
 
 /// One click on the `n`th button of this name in the state, then one key.
-fn click_then(state: Rc<State>, name: String, n: usize, find: bool) -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
+fn click_then(state: Rc<State>, name: String, n: usize, find: bool) -> Steps {
     let part: Rc<RefCell<Option<Part>>> = Rc::default();
     let before: Rc<RefCell<Option<String>>> = Rc::default();
     let (s1, s2, s3) = (state.clone(), state.clone(), state);
@@ -471,7 +473,7 @@ fn click_then(state: Rc<State>, name: String, n: usize, find: bool) -> Vec<(u32,
     ]
 }
 
-fn sweep(state: State) -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
+fn sweep(state: State) -> Steps {
     let state = Rc::new(state);
     let s = state.clone();
     vec![
@@ -499,14 +501,15 @@ fn sweep(state: State) -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
 }
 
 /// Ctrl+F while a dialog lies over Записи.
-fn dialogs() -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
-    let all: Vec<(&'static str, fn(), fn() -> bool)> = vec![
+fn dialogs() -> Steps {
+    type Case = (&'static str, fn(), fn() -> bool);
+    let all: Vec<Case> = vec![
         ("«Видалити запис?»", || { settings_window::record_page(Some(record_view(4))); w(|ui| ui.set_confirm_delete(true)); }, || w(|ui| ui.get_confirm_delete()) == Some(true)),
         ("the settings of recording", || { w(|ui| ui.set_records_settings(true)); }, || w(|ui| ui.get_records_settings()) == Some(true)),
         ("the question about a server", || { show_talk(); settings_window::server_question(ServerQuestion { of: "a".into(), name: "OpenAI".into(), names: false, passes: false }); }, || w(|ui| ui.global::<SummaryServer>().get_asking()) == Some(true)),
         ("the data folder", || settings_window::data_folder(data_view(DataState::Ask { cloud: false }, false)), || w(|ui| ui.global::<DataFolder>().get_state() > 0) == Some(true)),
     ];
-    let mut steps: Vec<(u32, Box<dyn FnOnce(&mut Run)>)> = vec![];
+    let mut steps: Steps = vec![];
     for (name, set, open) in all {
         steps.push((0, Box::new(|_| afresh())));
         steps.push((1, Box::new(move |_| set())));
@@ -529,11 +532,11 @@ fn dialogs() -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
 }
 
 /// The sliders of «Індикатор» by the arrows, each both ways.
-fn sliders() -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
+fn sliders() -> Steps {
     fn values() -> [f32; 4] {
         w(|ui| [ui.get_margin(), ui.get_side_margin(), ui.get_size(), ui.get_transparency()].map(|v| v as f32)).unwrap_or_default()
     }
-    let mut steps: Vec<(u32, Box<dyn FnOnce(&mut Run)>)> = vec![(0, Box::new(|_| {
+    let mut steps: Steps = vec![(0, Box::new(|_| {
         afresh();
         size(960.0, 900.0);
         page(4);
@@ -569,7 +572,7 @@ fn sliders() -> Vec<(u32, Box<dyn FnOnce(&mut Run)>)> {
 
 pub fn run(asked: Rc<RefCell<Vec<String>>>) {
     ASKED.set(asked.clone());
-    let mut run = Run { todo: Todo::new(), fails: vec![], known: HashSet::new(), gone: 0 };
+    let mut run = Run { todo: VecDeque::new(), fails: vec![], known: HashSet::new(), gone: 0 };
     let half = std::env::args().skip_while(|a| a != "--keys").nth(1).and_then(|h| h.parse::<usize>().ok());
     let mut steps = vec![];
     if half != Some(2) {

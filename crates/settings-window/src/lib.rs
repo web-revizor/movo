@@ -586,10 +586,10 @@ fn follow_keys(ui: &SettingsWindow) {
     ui.set_probe("\u{E000}".into());
     let w = ui.as_weak();
     ui.window().on_winit_window_event(move |_, e| {
-        if let (WindowEvent::KeyboardInput { event, is_synthetic: false, .. }, Some(ui)) = (e, w.upgrade()) {
-            if event.state == ElementState::Pressed {
-                keep_keyboard(&ui);
-            }
+        if let (WindowEvent::KeyboardInput { event, is_synthetic: false, .. }, Some(ui)) = (e, w.upgrade())
+            && event.state == ElementState::Pressed
+        {
+            keep_keyboard(&ui);
         }
         slint::winit_030::EventResult::Propagate
     });

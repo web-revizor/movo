@@ -884,7 +884,7 @@ fn main() {
     if by_keys {
         after_click::own_clipboard();
     }
-    let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
+    let english = !by_keys && std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
     // the brand's look instead of the one as Windows
     let brand = std::env::args().skip_while(|a| a != "--look").nth(1).is_some_and(|l| l == "brand");
