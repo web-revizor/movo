@@ -1,10 +1,10 @@
-// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // Fields beside the plain ones of controls.slint. All texts come from the program.
 
 import { Theme } from "theme.slint";
-import { Look, Find, Icons, Icon, Focus, FocusRing } from "base.slint";
+import { Look, Own, Find, Icons, Icon, Focus, FocusRing } from "base.slint";
 import { Btn, IconBtn, TextField, Scroll, FieldMenu } from "controls.slint";
 
 // a key or a token of an outside service. The stored one is shown by its end (`tail`) or not at all and is replaced, not
@@ -142,12 +142,16 @@ export component TickBox inherits Rectangle {
     width: 18px;
     height: 18px;
     border-radius: 4px;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: on ? Theme.primary-container : Look.field;
-        border-width: 1px;
-        border-color: hot ? Theme.primary : on ? Theme.primary-container : Theme.box-line;
+        background: Own.fill(root.background, on ? Theme.primary-container : Look.field);
+        border-width: Own.width(root.border-width, 1px);
+        border-color: Own.edge(root.border-color, hot ? Theme.primary : on ? Theme.primary-container : Theme.box-line);
         animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
         Path {
             width: 12px;
@@ -465,12 +469,16 @@ export component EditableText inherits Rectangle {
         }
     }
     border-radius: Look.radius;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: root.editing ? Look.field : transparent;
-        border-width: 1px;
-        border-color: root.editing ? Theme.primary : root.enabled && (ta.has-hover || pencil.seen) ? Theme.field-line-hot : transparent;
+        background: Own.fill(root.background, root.editing ? Look.field : transparent);
+        border-width: Own.width(root.border-width, 1px);
+        border-color: Own.edge(root.border-color, root.editing ? Theme.primary : root.enabled && (ta.has-hover || pencil.seen) ? Theme.field-line-hot : transparent);
         animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
         shown := Text {
             visible: !root.editing;

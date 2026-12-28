@@ -1,13 +1,13 @@
-// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // A recording: where it is heard, who speaks when, and its buttons. All texts come from the program.
 
 import { Theme, Distinct } from "theme.slint";
-import { Look, Icons, Focus } from "base.slint";
+import { Look, Own, Icons, Focus } from "base.slint";
 import { Btn, IconBtn } from "controls.slint";
 
-// someone speaking, seconds; `who`: the number of the voice, its colour follows the look (`Distinct.of(who)`); `color`: another one
+// someone speaking, seconds; `color`: `Distinct.of(n)`, or `who` with `RecordTrack.by-voice`
 export struct TrackPart {
     start: float,
     end: float,
@@ -15,7 +15,7 @@ export struct TrackPart {
     color: color,
 }
 
-// what is said at a place: who, in their colour (as in `TrackPart`; `who` below 0: as text), and the line
+// what is said at a place: who, in their colour (as in `TrackPart`; none, or `who` below 0: as text), and the line
 export struct TrackTip {
     name: string,
     who: int,
@@ -46,6 +46,8 @@ export component RecordTrack inherits Rectangle {
     in property <float> duration;
     in property <float> position;
     in property <[TrackPart]> parts;
+    // where no `color` is set, `who` of parts and tips is the number of the voice: its colour follows the look (`Distinct.of(who)`)
+    in property <bool> by-voice;
     // what lies under it: the parts not heard yet are mixed into it
     in property <color> ground: Theme.card;
     in property <bool> enabled: true;
@@ -91,7 +93,7 @@ export component RecordTrack inherits Rectangle {
     changed hovered => { root.look-at(); }
     // not on the root: see «Weight» in README.md
     Rectangle {
-        opacity: root.alive ? 1 : 0.5;
+        opacity: Own.fade(root.opacity, root.alive ? 1 : 0.5);
         Rectangle {
             height: 2px;
             border-radius: 1px;
@@ -111,7 +113,7 @@ export component RecordTrack inherits Rectangle {
             border-radius: 3px;
             clip: true;
             // not see-through: the rail goes under it
-            property <color> paint: part.color.alpha == 0 ? Distinct.of(part.who) : part.color;
+            property <color> paint: part.color.alpha == 0 && root.by-voice ? Distinct.of(part.who) : part.color;
             background: self.paint.mix(root.ground, 0.4);
             Rectangle {
                 x: 0;
@@ -201,7 +203,7 @@ export component RecordTrack inherits Rectangle {
                         font-size: Look.small-font;
                         font-weight: 600;
                         color: root.said.color.alpha > 0 ? Theme.readable(root.said.color)
-                            : root.said.who < 0 ? Look.text : Theme.readable(Distinct.of(root.said.who));
+                            : !root.by-voice || root.said.who < 0 ? Look.text : Theme.readable(Distinct.of(root.said.who));
                         overflow: elide;
                     }
                 }

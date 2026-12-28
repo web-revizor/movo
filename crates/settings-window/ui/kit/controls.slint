@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -7,7 +7,7 @@
 // IconAction, Select, SegmentedControl, Toggle, Input, Tabs); the default sizes come from the admin tokens.
 
 import { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics } from "theme.slint";
-import { Look, Find, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow, Tall } from "base.slint";
+import { Look, Own, Find, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow, Tall } from "base.slint";
 import { ActionMenu, MenuEntry, MenuHolder } from "menu.slint";
 export { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics, Look, Icons, Icon, Place, AppWindow, ActionMenu, MenuEntry }
 
@@ -63,18 +63,22 @@ export component Btn inherits Rectangle {
     border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
     border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
     border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-top-left-radius: root.border-top-left-radius;
         border-bottom-left-radius: root.border-bottom-left-radius;
         border-top-right-radius: root.border-top-right-radius;
         border-bottom-right-radius: root.border-bottom-right-radius;
-        background: bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill;
-        border-width: 1px;
-        border-color: bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge;
+        background: Own.fill(root.background, bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill);
+        border-width: Own.width(root.border-width, 1px);
+        border-color: Own.edge(root.border-color, bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge);
         drop-shadow-blur: !enabled || bare ? 0 : hot ? look.glow-size-hot : look.glow-size;
         drop-shadow-color: !enabled || bare ? transparent : hot ? look.glow-hot : look.glow;
-        opacity: enabled ? 1 : look.faded;
+        opacity: Own.fade(root.opacity, enabled ? 1 : look.faded);
         animate background, border-color, drop-shadow-blur, drop-shadow-color { duration: Theme.slow; easing: Theme.standard; }
         // the light over the fill
         Rectangle {
@@ -198,16 +202,20 @@ export component IconBtn inherits Rectangle {
             root.clicked();
         }
     }
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
+        background: Own.fill(root.background, grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
             : !enabled ? transparent
             : active ? (ta.pressed ? Theme.chosen-down : ta.has-hover ? Theme.chosen-hot : Look.chosen)
-            : ta.pressed ? Theme.icon-ground-down : ta.has-hover ? Theme.icon-ground : transparent;
-        border-width: grounded ? 1px : 0;
-        border-color: !grounded ? transparent : !enabled ? look.edge-off : ta.has-hover ? look.edge-hot : look.edge;
-        opacity: grounded && !enabled ? look.faded : 1;
+            : ta.pressed ? Theme.icon-ground-down : ta.has-hover ? Theme.icon-ground : transparent);
+        border-width: Own.width(root.border-width, grounded ? 1px : 0);
+        border-color: Own.edge(root.border-color, !grounded ? transparent : !enabled ? look.edge-off : ta.has-hover ? look.edge-hot : look.edge);
+        opacity: Own.fade(root.opacity, grounded && !enabled ? look.faded : 1);
         animate background { duration: Theme.fast; easing: Theme.standard; }
         if root.grounded: Rectangle {
             border-radius: root.border-radius;
@@ -470,13 +478,17 @@ export component Choice inherits Rectangle {
         }
     }
     border-radius: Look.radius;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: ta.has-hover && root.enabled ? Theme.select-hot : Look.field;
-        opacity: root.enabled ? 1 : 0.5;
-        border-width: 1px;
-        border-color: fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line;
+        background: Own.fill(root.background, ta.has-hover && root.enabled ? Theme.select-hot : Look.field);
+        opacity: Own.fade(root.opacity, root.enabled ? 1 : 0.5);
+        border-width: Own.width(root.border-width, 1px);
+        border-color: Own.edge(root.border-color, fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line);
         animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
         Text {
             x: Theme.shapes.select-side;
@@ -827,13 +839,17 @@ export component TextField inherits Rectangle {
     animate tall { duration: Theme.fast; easing: Theme.standard; }
     Tall { tall: root.tall; }
     border-radius: Look.radius;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: Look.field;
-        opacity: root.enabled ? 1 : 0.5;
-        border-width: input.has-focus && !under ? 2px : 1px;
-        border-color: invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+        background: Own.fill(root.background, Look.field);
+        opacity: Own.fade(root.opacity, root.enabled ? 1 : 0.5);
+        border-width: Own.width(root.border-width, input.has-focus && !under ? 2px : 1px);
+        border-color: Own.edge(root.border-color, invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line);
         animate border-color { duration: Theme.fast; easing: Theme.standard; }
         // the field holds the text input, so the pointer over the text still counts as hovering the field
         ta := TouchArea {
@@ -1114,12 +1130,16 @@ export component ImageSlot inherits Rectangle {
         }
     }
     border-radius: Look.radius;
+    // what a program sets here goes before what is drawn inside
+    background: Own.none;
+    border-width: Own.line;
+    border-color: Own.none;
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
-        background: Look.field;
-        border-width: 1px;
-        border-color: missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+        background: Own.fill(root.background, Look.field);
+        border-width: Own.width(root.border-width, 1px);
+        border-color: Own.edge(root.border-color, missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line);
         animate border-color { duration: Theme.fast; }
         clip: true;
         if root.has-picture: Image {
@@ -1176,11 +1196,9 @@ export component ImageSlot inherits Rectangle {
 }
 
 // tabs over a block, as the kit's page tabs: pills, the open one tinted; `current-index` is the open one, the arrows open the next one
-export component Tabs inherits Rectangle {
+export component Tabs inherits HorizontalLayout {
     in property <[string]> model;
     in-out property <int> current-index;
-    in property <length> spacing: Theme.shapes.joined ? 0px : 8px;
-    in property <LayoutAlignment> alignment: start;
     callback selected(int);
     accessible-role: tab-list;
     function choose(i: int) {
@@ -1189,71 +1207,101 @@ export component Tabs inherits Rectangle {
             root.selected(i);
         }
     }
-    fs := Focus {
-        enabled: root.model.length > 0;
-        key-pressed(e) => {
-            if self.enabled && (e.text == Key.RightArrow || e.text == Key.DownArrow) {
-                root.choose(root.current-index >= root.model.length - 1 ? 0 : root.current-index + 1);
-                return accept;
+    // the tab that has the keyboard, the one that shows it (-1: none), and where the first one begins
+    property <int> held: -1;
+    property <int> marked: -1;
+    property <length> from;
+    spacing: Theme.shapes.joined ? 0px : 8px;
+    alignment: start;
+    for item[i] in root.model: pill := Rectangle {
+        property <bool> on: i == root.current-index;
+        property <bool> hot: tta.has-hover;
+        // the keyboard goes to the one that is opened
+        changed on => {
+            if self.on && root.held >= 0 && !fs.has-focus {
+                fs.focus();
             }
-            if self.enabled && (e.text == Key.LeftArrow || e.text == Key.UpArrow) {
-                root.choose(root.current-index <= 0 ? root.model.length - 1 : root.current-index - 1);
-                return accept;
-            }
-            reject
         }
-    }
-    row := HorizontalLayout {
-        spacing: root.spacing;
-        alignment: root.alignment;
-        for item[i] in root.model: pill := Rectangle {
-            property <bool> on: i == root.current-index;
-            property <bool> hot: tta.has-hover;
-            height: Look.tab-height;
-            min-width: label.preferred-width + (Theme.shapes.joined ? 2 * Theme.shapes.button-side-small : 38px);
-            border-radius: Look.round(Theme.shapes.button-radius, self.height);
-            border-width: Theme.shapes.joined ? 0px : 1px;
-            border-color: self.on || self.hot ? Theme.tab-line-on : Theme.segment-line;
-            background: self.on && !Theme.shapes.joined ? Theme.tab-chosen : transparent;
-            animate background, border-color { duration: Theme.slow; easing: Theme.standard; }
-            accessible-role: tab;
-            accessible-label: item;
-            accessible-item-selected: self.on;
-            accessible-action-default => {
-                root.current-index = i;
-                root.selected(i);
-            }
-            if Theme.shapes.joined: JoinedGround {
-                on: pill.on;
-                hot: pill.hot;
-                pressed: tta.pressed;
-                first: i == 0;
-                last: i == root.model.length - 1;
-            }
-            label := Text {
-                y: Theme.shapes.joined ? -Theme.shapes.text-lift : 0px;
-                text: item;
-                font-size: Theme.shapes.joined ? Look.button-font(true) : Look.font;
-                color: Theme.shapes.joined ? (pill.on ? Theme.button-primary.text : Look.text) : pill.on || pill.hot ? Theme.primary : Look.text;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                width: parent.width;
-                height: parent.height;
-                animate color { duration: Theme.fast; }
-            }
-            tta := TouchArea {
-                mouse-cursor: pointer;
-                clicked => {
-                    fs.take();
-                    root.current-index = i;
-                    root.selected(i);
+        init => { if i == 0 { root.from = self.x; } }
+        changed x => { if i == 0 { root.from = self.x; } }
+        height: Look.tab-height;
+        min-width: label.preferred-width + (Theme.shapes.joined ? 2 * Theme.shapes.button-side-small : 38px);
+        border-radius: Look.round(Theme.shapes.button-radius, self.height);
+        border-width: Theme.shapes.joined ? 0px : 1px;
+        border-color: self.on || self.hot ? Theme.tab-line-on : Theme.segment-line;
+        background: self.on && !Theme.shapes.joined ? Theme.tab-chosen : transparent;
+        animate background, border-color { duration: Theme.slow; easing: Theme.standard; }
+        accessible-role: tab;
+        accessible-label: item;
+        accessible-item-selected: self.on;
+        accessible-action-default => {
+            root.current-index = i;
+            root.selected(i);
+        }
+        if Theme.shapes.joined: JoinedGround {
+            on: pill.on;
+            hot: pill.hot;
+            pressed: tta.pressed;
+            first: i == 0;
+            last: i == root.model.length - 1;
+        }
+        label := Text {
+            y: Theme.shapes.joined ? -Theme.shapes.text-lift : 0px;
+            text: item;
+            font-size: Theme.shapes.joined ? Look.button-font(true) : Look.font;
+            color: Theme.shapes.joined ? (pill.on ? Theme.button-primary.text : Look.text) : pill.on || pill.hot ? Theme.primary : Look.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+            animate color { duration: Theme.fast; }
+        }
+        fs := Focus {
+            enabled: pill.on;
+            changed has-focus => {
+                if self.has-focus {
+                    root.held = i;
+                } else if root.held == i {
+                    root.held = -1;
                 }
             }
-            FocusRing { shown: fs.seen && pill.on && !Theme.shapes.joined; w: pill.width; h: pill.height; r: pill.border-radius; }
+            changed seen => {
+                if self.seen {
+                    root.marked = i;
+                } else if root.marked == i {
+                    root.marked = -1;
+                }
+            }
+            key-pressed(e) => {
+                if (e.text == Key.RightArrow || e.text == Key.DownArrow) {
+                    root.choose(root.current-index >= root.model.length - 1 ? 0 : root.current-index + 1);
+                    return accept;
+                }
+                if (e.text == Key.LeftArrow || e.text == Key.UpArrow) {
+                    root.choose(root.current-index <= 0 ? root.model.length - 1 : root.current-index - 1);
+                    return accept;
+                }
+                reject
+            }
         }
+        tta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.current-index = i;
+                fs.take();
+                root.selected(i);
+            }
+        }
+        // joined ones cover the frame of one: the last of them draws it round them all
+        if Theme.shapes.joined && i == root.model.length - 1: FocusRing {
+            x: root.from - pill.x - 3px;
+            shown: root.marked >= 0;
+            w: pill.x + pill.width - root.from;
+            h: pill.height;
+            r: Look.round(Theme.shapes.button-radius, pill.height);
+        }
+        FocusRing { shown: fs.seen && pill.on && !Theme.shapes.joined; w: pill.width; h: pill.height; r: pill.border-radius; }
     }
-    // joined ones cover the frame of one
-    FocusRing { shown: fs.seen && Theme.shapes.joined; w: min(root.width, row.preferred-width); h: root.height; r: Look.round(Theme.shapes.button-radius, root.height); }
 }
 
 // a short message at the bottom of the window that leaves by itself; `kind`: 0 info, 1 error

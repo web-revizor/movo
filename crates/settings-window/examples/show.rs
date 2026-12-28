@@ -2478,9 +2478,21 @@ fn main() {
             }
             244 => {
                 shot("pill-off");
+                size(960.0, 600.0);
+                w(|ui| ui.set_page(0));
+            }
+            // a change of the page closes the dialog
+            245 => { w(|ui| ui.set_records_settings(true)); }
+            247 => keys(&[&key(Key::Tab)]),
+            248 => {
+                shot("records-settings-keys-1");
+                keys(&[&key(Key::Tab)]);
+            }
+            250 => {
+                shot("records-settings-keys-2");
                 settings_window::close();
             }
-            246 => {
+            252 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

@@ -1,10 +1,10 @@
-// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // Buttons that open a menu, give way to their neighbours or answer by themselves. All texts come from the program.
 
 import { Theme, ButtonLook } from "theme.slint";
-import { Look, Icons, Icon, Focus, FocusRing, Hint } from "base.slint";
+import { Look, Own, Icons, Icon, Focus, FocusRing, Hint } from "base.slint";
 import { MenuEntry, MenuHolder } from "menu.slint";
 import { Btn, IconBtn } from "controls.slint";
 
@@ -409,7 +409,7 @@ export component IconToggle inherits Rectangle {
     }
     // not on the root: see «Weight» in README.md
     Rectangle {
-        opacity: root.enabled ? 1 : 0.45;
+        opacity: Own.fade(root.opacity, root.enabled ? 1 : 0.45);
         plate := Rectangle {
             width: root.width - root.less;
             height: self.width;

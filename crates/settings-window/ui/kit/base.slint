@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit e74af79890; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit f7785adfcb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // What every part of the kit's Slint side stands on: sizes and colours by role, the focus ring, the outline icons, the
@@ -65,6 +65,20 @@ export component FocusRing inherits Rectangle {
     border-radius: r + 3px;
     border-width: shown ? 2px : 0;
     border-color: Theme.focus;
+}
+
+// what a program sets on a part from outside goes before the part's own look, though that is drawn inside of it: the root of the part
+// holds `none` and `line`, which show nothing, until something else is set. A shadow cannot be told so
+export global Own {
+    // seen by nobody and told apart from `transparent` and `0px`, which a program may well set
+    out property <color> none: rgba(1, 2, 3, 0);
+    out property <length> line: 0.0078125px;
+    // a ground that is set is painted by the root
+    public pure function fill(set: brush, own: brush) -> brush { return set == self.none ? own : transparent; }
+    public pure function edge(set: brush, own: brush) -> brush { return set == self.none ? own : set; }
+    public pure function width(set: length, own: length) -> length { return set == self.line ? own : set; }
+    // the two are not multiplied: the paler one counts
+    public pure function fade(set: float, own: float) -> float { return min(1, own / max(0.01, set)); }
 }
 
 // tells the height of a part that holds a wrapping text input: a `FlexboxLayout` asks what such a part holds, not the `height` of its

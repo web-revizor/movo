@@ -64,6 +64,7 @@ export component RecordPlayer inherits Rectangle {
             duration: root.duration;
             position: root.position;
             parts: root.parts;
+            by-voice: true;
             ground: Wear.brand ? Theme.card : Theme.background;
             seek(at) => { root.seek(at); }
             toggle => { root.toggle(); }
