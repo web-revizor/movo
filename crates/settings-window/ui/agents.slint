@@ -1,8 +1,9 @@
 // The section «Агенти»: which records agents may open. The values and the answers go through the global `Agents`, filled
 // by crates/settings-window/src/agents.rs.
 
-import { Palette, ScrollView } from "std-widgets.slint";
-import { Btn, Toggle } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Btn, Switch, Theme } from "controls.slint";
+import { PageText } from "look.slint";
 import { Card } from "parts.slint";
 import { Cats, Note, Title } from "people.slint";
 
@@ -57,7 +58,7 @@ component RuleRow inherits HorizontalLayout {
             background: Cats.of(root.rule.id);
         }
     }
-    Text {
+    PageText {
         horizontal-stretch: 1;
         text: root.rule.name;
         overflow: elide;
@@ -126,12 +127,12 @@ component Rules inherits VerticalLayout {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
-                Text { text: @tr("Доступ для агентів"); }
+                PageText { text: @tr("Доступ для агентів"); }
                 Note { text: @tr("Агенти бачать текст лише тих записів, які ви відкриєте нижче. Аудіо недоступне, видалити нічого не можна."); }
             }
             VerticalLayout {
                 alignment: center;
-                Toggle {
+                Switch {
                     checked <=> Agents.on;
                     toggled => { Agents.switch(self.checked); }
                 }
@@ -187,7 +188,7 @@ component CopyRow inherits HorizontalLayout {
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        Text {
+        PageText {
             text: root.title;
             wrap: word-wrap;
         }
@@ -259,7 +260,7 @@ component Opened inherits VerticalLayout {
                 spacing: 10px;
                 VerticalLayout {
                     horizontal-stretch: 1;
-                    Text {
+                    PageText {
                         text: r.title;
                         overflow: elide;
                     }
@@ -292,9 +293,9 @@ export component AgentsPage inherits VerticalLayout {
     HorizontalLayout {
         padding-left: 4px;
         height: 26px;
-        Text {
+        PageText {
             text: @tr("Агенти");
-            font-size: 17px;
+            font-size: Theme.font-title;
             font-weight: 600;
             vertical-alignment: center;
         }

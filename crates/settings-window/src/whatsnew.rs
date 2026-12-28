@@ -93,6 +93,7 @@ pub fn open(w: WhatsNew, hooks: Hooks, focus: bool) -> Result<(), String> {
         Some(ui) => ui,
         None => {
             let ui = WhatsNewWindow::new().map_err(|e| texts::trf("Що нового: {}", &[&e]))?;
+            crate::look::whats_new(&ui);
             ui.on_dismiss(close);
             ui.on_update(|| {
                 // not borrowed while the program answers: it may close the window
@@ -140,6 +141,7 @@ fn when_made(ui: &WhatsNewWindow, focus: bool) {
             let made = w.upgrade().and_then(|ui| {
                 ui.window().with_winit_window(|w: &winit::window::Window| {
                     crate::accent::follow(w);
+                    crate::look::frame(w, ui.global::<crate::Wear>().get_dark());
                     if let Some(i) = &icon {
                         w.set_taskbar_icon(Some(i.clone()));
                     }
@@ -153,6 +155,13 @@ fn when_made(ui: &WhatsNewWindow, focus: bool) {
             }
         });
     });
+}
+
+/// For the look: the window, when it is open.
+pub(crate) fn on_open(f: impl FnOnce(&WhatsNewWindow)) {
+    if let Some(ui) = with(|o| o.ui.as_weak()).and_then(|w| w.upgrade()) {
+        f(&ui);
+    }
 }
 
 /// Closes the window (Пізніше, Гаразд, the close button, or the program ending).

@@ -5,7 +5,7 @@ use settings_window::Form;
 use texts::{tr, trf};
 
 use crate::text_edges::{TEXT_ENDS, TEXT_STARTS};
-use crate::settings::{AUTO_THREADS, MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
+use crate::settings::{AUTO_THREADS, LOOKS, MARGIN_MAX, POSITIONS, RECORD_FORMATS, SIZE_MAX, SIZE_MIN, Settings, THEMES, UI_LANGUAGES};
 
 /// The pill's places in the window's order (top row left to right, then the bottom row).
 const SCREEN_ORDER: [&str; 6] = ["top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
@@ -100,6 +100,11 @@ fn with_current(mut values: Vec<usize>, mut labels: Vec<String>, current: usize)
     (values, labels, i)
 }
 
+/// The place of its look in `LOOKS`, as the windows take it (`settings_window::look::wear`).
+pub fn look(s: &Settings) -> usize {
+    LOOKS.iter().position(|l| *l == s.look).unwrap_or(settings_window::look::WINDOWS)
+}
+
 /// The form for `s`; `model`: the languages the model knows; `devices`: microphone names now; `autostart`: whether
 /// this copy starts with Windows.
 pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool) -> (Form, Lists) {
@@ -179,6 +184,7 @@ pub fn form(s: &Settings, model: &[String], devices: &[String], autostart: bool)
         side_margin: s.overlay_side_margin,
         transparency: s.overlay_transparency,
         ui_lang: UI_LANGUAGES.iter().position(|l| *l == s.ui_language).unwrap_or(0),
+        look: look(s),
         autostart,
         // the caller fills in the screen the pill shows on
         screen_w: 0.0,
@@ -256,6 +262,9 @@ pub fn apply(f: &Form, lists: &Lists, s: &mut Settings) {
     s.overlay_transparency = f.transparency.min(100);
     if let Some(l) = UI_LANGUAGES.get(f.ui_lang) {
         s.ui_language = l.to_string();
+    }
+    if let Some(l) = LOOKS.get(f.look) {
+        s.look = l.to_string();
     }
     s.records_offer = f.records_offer;
     s.records_speakers = f.records_speakers;
@@ -386,6 +395,22 @@ mod tests {
         apply(&f, &lists, &mut back);
         assert_eq!((back.overlay_size, back.overlay_margin, back.overlay_side_margin, back.overlay_transparency), (SIZE_MAX, MARGIN_MAX, MARGIN_MAX, 70));
         assert_eq!(back.ui_language, "en");
+    }
+
+    #[test]
+    fn the_look_goes_to_the_window_and_back() {
+        assert_eq!((LOOKS[settings_window::look::BRAND], LOOKS[settings_window::look::WINDOWS]), ("brand", "windows"));
+        for (i, l) in LOOKS.iter().enumerate() {
+            let s = settings(|s| s.look = l.to_string());
+            let (mut f, lists) = form(&s, &model(), &[], false);
+            assert_eq!(f.look, i);
+            let mut back = s.clone();
+            apply(&f, &lists, &mut back);
+            assert_eq!(back.look, *l, "another setting saved keeps it");
+            f.look = 1 - i;
+            apply(&f, &lists, &mut back);
+            assert_eq!(back.look, LOOKS[1 - i]);
+        }
     }
 
     #[test]

@@ -530,9 +530,6 @@ msgstr "Previous line"
 msgid "Наступна репліка"
 msgstr "Next line"
 
-msgid "Швидкість {}"
-msgstr "Speed {}"
-
 msgid "Порівняйте тексти"
 msgstr "Compare the texts"
 
@@ -1243,3 +1240,57 @@ msgstr "Movo will update and restart as soon as it finishes what it is doing."
 
 msgid "Версія {} встановиться, щойно Movo закінчить поточну роботу"
 msgstr "Version {} will be installed as soon as Movo finishes what it is doing"
+
+msgid "Картинку вибрано"
+msgstr "Picture chosen"
+
+msgid "Картинки вже немає"
+msgstr "The picture is gone"
+
+msgid "Вибрати файл"
+msgstr "Choose a file"
+
+msgid "З історії"
+msgstr "From history"
+
+msgid "Прибрати"
+msgstr "Remove"
+
+msgid "Вигляд"
+msgstr "Appearance"
+
+msgid "Фірмовий"
+msgstr "Movo"
+
+msgid "Розділи"
+msgstr "Sections"
+
+msgid "Швидкість"
+msgstr "Speed"
+
+msgid "Зберегти в іншому форматі"
+msgstr "Save in another format"
+
+msgid "Видалити запис?"
+msgstr "Delete this recording?"
+
+msgid "Текст, підсумок і аудіо буде видалено. Повернути їх не можна."
+msgstr "Its text, summary and audio will be deleted. They cannot be brought back."
+
+msgid "Очистити"
+msgstr "Clear"
+
+msgid "Вирізати"
+msgstr "Cut"
+
+msgid "Вставити"
+msgstr "Paste"
+
+msgid "Вибрати все"
+msgstr "Select all"
+
+msgid "Показати ключ"
+msgstr "Show the key"
+
+msgid "Сховати ключ"
+msgstr "Hide the key"

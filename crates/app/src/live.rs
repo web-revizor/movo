@@ -549,6 +549,8 @@ fn control(
     // started to finish a data move: whether its old folder is still there
     moved: Option<bool>,
 ) -> Result<(), String> {
+    let look = settings_form::look(&s);
+    pill::on_ui(move || settings_window::look::wear(look));
     let done = Mutex::new(tx.clone());
     let p2 = pill.clone();
     let model = s.model_path(&dir, exe.parent().unwrap_or(Path::new(".")));
@@ -1840,6 +1842,10 @@ fn events(c: &mut Controller<Live>, rx: Receiver<Event>, tx: Sender<Event>, path
                         let on = rv.is_on(cmd);
                         pill::on_ui(move || settings_window::autostart(on));
                     }
+                }
+                if new.look != c.parts.s.look {
+                    let look = settings_form::look(&new);
+                    pill::on_ui(move || settings_window::look::wear(look));
                 }
                 let relabel = new.ui_language != c.parts.s.ui_language;
                 // the first button saved starts dictation, so it gets the notice a start with a button gets

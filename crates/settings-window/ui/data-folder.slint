@@ -1,9 +1,8 @@
 // Where Movo keeps records, models and dictations: the row in Система and the window of a move. The program fills
 // `DataFolder` (`data_folder` in Rust) and answers its callbacks.
 
-import { Palette } from "std-widgets.slint";
-import { Btn } from "controls.slint";
-import { Dialog } from "dialog.slint";
+import { Btn, Theme, Modal } from "controls.slint";
+import { PageText } from "look.slint";
 
 export global DataFolder {
     in property <string> path;
@@ -42,17 +41,17 @@ export component DataFolderRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text {
+            PageText {
                 text: @tr("Де зберігаються дані");
                 wrap: word-wrap;
             }
-            Text {
+            PageText {
                 text: @tr("Записи, моделі й диктовки");
-                color: Palette.foreground.with-alpha(0.65);
+                color: Theme.on-surface.with-alpha(0.65);
                 font-size: 12px;
                 wrap: word-wrap;
             }
-            Text {
+            PageText {
                 text: DataFolder.path;
                 font-family: "Cascadia Mono";
                 font-size: 12px;
@@ -76,35 +75,35 @@ export component DataFolderRow inherits Rectangle {
     }
 }
 
-component Dim inherits Text {
+component Dim inherits PageText {
     wrap: word-wrap;
     font-size: 12px;
-    color: Palette.foreground.with-alpha(0.65);
+    color: Theme.on-surface.with-alpha(0.65);
 }
 
 component Sizes inherits Rectangle {
     in property <bool> found;
-    background: Palette.foreground.with-alpha(0.05);
+    background: Theme.on-surface.with-alpha(0.05);
     border-radius: 6px;
     GridLayout {
         padding: 10px;
         spacing-horizontal: 14px;
         spacing-vertical: 4px;
         Row {
-            Text { text: @tr("Записи ({})", DataFolder.records); horizontal-stretch: 1; }
-            Text { text: DataFolder.sizes[0]; horizontal-alignment: right; }
+            PageText { text: @tr("Записи ({})", DataFolder.records); horizontal-stretch: 1; }
+            PageText { text: DataFolder.sizes[0]; horizontal-alignment: right; }
         }
         Row {
-            Text { text: @tr("Моделі"); }
-            Text { text: DataFolder.sizes[1]; horizontal-alignment: right; }
+            PageText { text: @tr("Моделі"); }
+            PageText { text: DataFolder.sizes[1]; horizontal-alignment: right; }
         }
         if !root.found: Row {
-            Text { text: @tr("Диктовки"); }
-            Text { text: DataFolder.sizes[2]; horizontal-alignment: right; }
+            PageText { text: @tr("Диктовки"); }
+            PageText { text: DataFolder.sizes[2]; horizontal-alignment: right; }
         }
         if !root.found: Row {
-            Text { text: @tr("Разом"); font-weight: 600; }
-            Text { text: DataFolder.sizes[3]; horizontal-alignment: right; font-weight: 600; }
+            PageText { text: @tr("Разом"); font-weight: 600; }
+            PageText { text: DataFolder.sizes[3]; horizontal-alignment: right; font-weight: 600; }
         }
     }
 }
@@ -114,21 +113,21 @@ component Bar inherits Rectangle {
     height: 6px;
     border-radius: 3px;
     clip: true;
-    background: Palette.foreground.with-alpha(0.12);
+    background: Theme.on-surface.with-alpha(0.12);
     Rectangle {
         x: 0px;
         width: parent.width * clamp(root.percent / 100, 0, 1);
         border-radius: 3px;
-        background: Palette.accent-background;
+        background: Theme.primary;
         animate width { duration: 250ms; easing: ease-out; }
     }
 }
 
-export component DataFolderDialog inherits Dialog {
+export component DataFolderDialog inherits Modal {
+    close-tip: @tr("Закрити");
     property <int> s: DataFolder.state;
     shown: self.s > 0;
     panel-width: 560px;
-    fit: true;
     title: self.s == 1 || self.s == 2 ? @tr("Перенести дані сюди?")
         : self.s == 3 ? @tr("У цій папці вже є дані Movo")
         : self.s == 4 ? @tr("Замало місця")
@@ -148,7 +147,7 @@ export component DataFolderDialog inherits Dialog {
     }
     VerticalLayout {
         spacing: 10px;
-        if (root.s >= 1 && root.s <= 7) || root.s == 9: Text {
+        if (root.s >= 1 && root.s <= 7) || root.s == 9: PageText {
             text: root.s == 9 ? DataFolder.path : DataFolder.to;
             font-family: "Cascadia Mono";
             font-size: 12px;
@@ -165,34 +164,34 @@ export component DataFolderDialog inherits Dialog {
             border-radius: 6px;
             HorizontalLayout {
                 padding: 10px;
-                Text {
+                PageText {
                     text: @tr("Ця папка синхронізується з OneDrive. Синхронізація посеред запису може пошкодити файли, а моделі займуть місце в хмарі. Краще вибрати папку поза OneDrive.");
                     wrap: word-wrap;
                 }
             }
         }
-        if root.s == 1 || root.s == 2: Text {
+        if root.s == 1 || root.s == 2: PageText {
             text: @tr("Стара папка видалиться, коли все буде перевірено на новому місці. Поки дані переносяться, запис і диктування недоступні, потім Movo перезапуститься.");
             wrap: word-wrap;
         }
         if root.s == 3: Sizes { found: true; }
-        if root.s == 3: Text {
+        if root.s == 3: PageText {
             text: @tr("Movo перезапуститься й працюватиме з ними. Ваші теперішні дані лишаться там, де й зараз.");
             wrap: word-wrap;
         }
-        if root.s == 4: Text {
+        if root.s == 4: PageText {
             text: @tr("Для даних потрібно {}, а на цьому диску вільно {}.", DataFolder.sizes[3], DataFolder.free);
             wrap: word-wrap;
         }
-        if root.s == 5: Text {
+        if root.s == 5: PageText {
             text: @tr("Ця папка всередині теперішньої папки даних.");
             wrap: word-wrap;
         }
-        if root.s == 6: Text {
+        if root.s == 6: PageText {
             text: @tr("Зараз іде запис, обробка або завантаження моделі. Дані перенесуться, щойно все закінчиться.");
             wrap: word-wrap;
         }
-        if root.s == 7: Text {
+        if root.s == 7: PageText {
             text: @tr("Скопійовано {} %", Math.round(DataFolder.percent));
             accessible-role: text;
         }
@@ -200,15 +199,15 @@ export component DataFolderDialog inherits Dialog {
         if root.s == 7: Dim {
             text: @tr("Якщо скасувати, усе лишиться в старій папці.");
         }
-        if root.s == 8: Text {
+        if root.s == 8: PageText {
             text: DataFolder.why;
             wrap: word-wrap;
         }
-        if root.s == 8: Text {
+        if root.s == 8: PageText {
             text: @tr("Усе лишилося в старій папці, Movo працює як раніше.");
             wrap: word-wrap;
         }
-        if root.s == 9: Text {
+        if root.s == 9: PageText {
             text: DataFolder.left
                 ? @tr("Тепер вони тут. Стару папку буде видалено під час наступного запуску.")
                 : @tr("Тепер вони тут. Стару папку видалено.");

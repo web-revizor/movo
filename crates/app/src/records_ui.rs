@@ -263,7 +263,6 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book, known:
         retry: r.can_retry(),
         audio: !r.unfinished() && r.has_audio(),
         playback_duration: if r.can_play() { r.meta.duration_s as f32 } else { 0.0 },
-        playback_length: records::clock(r.meta.duration_s),
         imported: r.meta.file.is_some(),
         voices: r.meta.voices,
         details: details(r, heard.len()),

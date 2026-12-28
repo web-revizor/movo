@@ -1,8 +1,9 @@
 // The last dictations with the switch that keeps them, all of the section «Диктовки». The texts and the copying go
 // through the global `Dictations`, filled by crates/settings-window/src/dictations.rs.
 
-import { Palette, ScrollView } from "std-widgets.slint";
-import { Btn, Toggle } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Btn, Switch, Theme } from "controls.slint";
+import { PageText } from "look.slint";
 import { Card, Line, Row } from "parts.slint";
 
 export struct DictationRow {
@@ -64,10 +65,10 @@ component DictationLine inherits Rectangle {
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
-                Text {
+                PageText {
                     height: min(self.preferred-height, root.three-lines);
                     text: root.said.text;
-                    color: Palette.foreground;
+                    color: Theme.on-surface;
                     wrap: word-wrap;
                     overflow: elide;
                 }
@@ -93,7 +94,7 @@ export component DictationsPage inherits ScrollView {
     init => { Dictations.room = self.room; }
     property <float> open: root.remember ? 1 : 0;
     animate open { duration: 180ms; easing: ease-out; }
-    lines := Text {
+    lines := PageText {
         visible: false;
         text: "А\nА\nА";
     }
@@ -114,7 +115,7 @@ export component DictationsPage inherits ScrollView {
             Row {
                 title: @tr("Запам'ятовувати диктовки");
                 note: @tr("Остання лишається для Ctrl+V замість того, що ви скопіювали раніше. П'ять останніх нижче, доки Movo не закрито");
-                Toggle {
+                Switch {
                     checked <=> root.remember;
                     toggled => { root.switched(); }
                 }
@@ -136,14 +137,14 @@ export component DictationsPage inherits ScrollView {
                         height: 52px * self.open;
                         opacity: self.open;
                         clip: true;
-                        Text {
+                        PageText {
                             x: 14px;
                             width: parent.width - 28px;
                             y: 0;
                             height: 52px;
                             vertical-alignment: center;
                             text: @tr("Ще нічого не надиктовано");
-                            color: Palette.foreground.with-alpha(0.65);
+                            color: Theme.on-surface.with-alpha(0.65);
                             overflow: elide;
                         }
                     }

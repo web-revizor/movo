@@ -1,5 +1,7 @@
-import { Palette } from "std-widgets.slint";
-import { Btn, IconBtn, Icons } from "controls.slint";
+import { RecordTrack, PlayerControls, TrackPart, Theme } from "controls.slint";
+import { Distinct } from "kit/theme.slint";
+import { PageText, Wear } from "look.slint";
+export { TrackPart }
 
 // one line of a record's text; `color`: 0 the user, 1.. the speakers, -1 the other side as one voice; `speaker`: the
 // key of its RecordSpeaker
@@ -27,207 +29,9 @@ export struct RecordLine {
     words: [WordPiece],
 }
 
-// someone speaking from `start` to `end`, seconds
-export struct TrackPart {
-    start: float,
-    end: float,
-    color: int,
-}
-
-export global Voices {
-    out property <[color]> speakers: [#d9822b, #2a9d78, #a45fd0, #d1495b, #2f8fc0, #8f9d2a];
-    public pure function of(i: int) -> color {
-        if (i == 0) {
-            return Palette.accent-background;
-        }
-        if (i < 0) {
-            return Palette.foreground.with-alpha(0.7);
-        }
-        return speakers[Math.mod(i - 1, speakers.length)];
-    }
-}
-
-// who speaks when, with the place heard now: a click, a drag or the arrow keys move it
-component Timeline inherits Rectangle {
-    in property <float> duration;
-    in property <float> position;
-    in property <[TrackPart]> parts;
-    in property <[RecordLine]> lines;
-    callback seek(float);
-    callback toggle();
-    callback skip(int);
-    pure callback line-at(float) -> int;
-    property <float> hover-time: Math.clamp(pointer.mouse-x / max(1px, self.width), 0, 1) * root.duration;
-    property <float> shown: pointer.pressed ? root.hover-time : root.position;
-    property <float> fraction: Math.clamp(root.shown / max(0.001, root.duration), 0, 1);
-    // the focus came with a click: its frame waits for a key
-    property <bool> by-pointer;
-    property <bool> preview: pointer.has-hover || pointer.pressed;
-    property <int> hover-line: root.preview ? root.line-at(root.hover-time) : -1;
-    property <bool> hover-speech: root.hover-line >= 0 && root.hover-time < root.lines[root.hover-line].end;
-    height: 30px;
-    horizontal-stretch: 1;
-    accessible-role: slider;
-    accessible-label: @tr("Позиція відтворення");
-    accessible-value: root.position;
-    accessible-value-minimum: 0;
-    accessible-value-maximum: root.duration;
-    accessible-value-step: 5.0;
-    accessible-action-set-value(value) => {
-        if value.is-float() {
-            root.seek(Math.clamp(value.to-float(), 0, root.duration));
-        }
-    }
-    accessible-action-increment => { root.skip(5); }
-    accessible-action-decrement => { root.skip(-5); }
-
-    pure function two(n: int) -> string {
-        return n < 10 ? "0" + n : "" + n;
-    }
-    pure function timestamp(seconds: float) -> string {
-        let whole = Math.floor(seconds);
-        let minutes = Math.floor(whole / 60);
-        return root.two(Math.floor(minutes / 60)) + ":" + root.two(Math.mod(minutes, 60)) + ":" + root.two(Math.mod(whole, 60));
-    }
-    Rectangle {
-        height: 2px;
-        border-radius: 1px;
-        background: Palette.foreground.with-alpha(0.2);
-    }
-    Rectangle {
-        x: 0px;
-        width: parent.width * root.fraction;
-        height: 2px;
-        border-radius: 1px;
-        background: Palette.foreground.with-alpha(0.6);
-    }
-    for part in root.parts: Rectangle {
-        x: parent.width * (part.start / root.duration);
-        width: max(2px, parent.width * ((part.end - part.start) / root.duration) - 1px);
-        height: 12px;
-        border-radius: 3px;
-        clip: true;
-        // opaque, so the rail does not show through
-        background: Palette.background.mix(Voices.of(part.color), 0.6);
-        Rectangle {
-            x: 0px;
-            width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
-            background: Voices.of(part.color);
-        }
-    }
-    Rectangle {
-        x: Math.clamp(parent.width * root.fraction - 1.5px, 0px, max(0px, parent.width - 3px));
-        width: 3px;
-        height: 24px;
-        border-radius: 1.5px;
-        background: Palette.foreground;
-    }
-    Rectangle {
-        border-radius: 4px;
-        border-width: keys.has-focus && !root.by-pointer ? 1px : 0px;
-        border-color: Palette.foreground.with-alpha(0.6);
-    }
-    keys := FocusScope {
-        changed has-focus => {
-            if !self.has-focus {
-                root.by-pointer = false;
-            }
-        }
-        key-pressed(event) => {
-            root.by-pointer = false;
-            if event.text == " " || event.text == "\n" {
-                root.toggle();
-                return accept;
-            }
-            if event.text == Key.LeftArrow {
-                root.skip(-5);
-                return accept;
-            }
-            if event.text == Key.RightArrow {
-                root.skip(5);
-                return accept;
-            }
-            if event.text == Key.Home {
-                root.seek(0);
-                return accept;
-            }
-            if event.text == Key.End {
-                root.seek(root.duration);
-                return accept;
-            }
-            reject
-        }
-    }
-    pointer := TouchArea {
-        mouse-cursor: MouseCursor.pointer;
-        pointer-event(event) => {
-            if event.button == PointerEventButton.left {
-                if event.kind == PointerEventKind.down {
-                    root.by-pointer = true;
-                    keys.focus();
-                } else if event.kind == PointerEventKind.up {
-                    root.seek(root.hover-time);
-                }
-            }
-        }
-    }
-    // what is said under the pointer
-    Rectangle {
-        x: Math.clamp(pointer.mouse-x - self.width / 2, 0px, max(0px, parent.width - self.width));
-        y: -self.height - 2px;
-        width: root.hover-speech ? min(260px, parent.width) : stamp.preferred-width + 18px;
-        height: tip.preferred-height;
-        border-radius: 6px;
-        border-width: 1px;
-        border-color: Palette.border;
-        background: Palette.background;
-        drop-shadow-blur: 6px;
-        drop-shadow-color: #0004;
-        opacity: root.preview ? 1 : 0;
-        visible: self.opacity > 0.01;
-        animate opacity { duration: 120ms; }
-        tip := VerticalLayout {
-            padding-left: 9px;
-            padding-right: 9px;
-            padding-top: 5px;
-            padding-bottom: 5px;
-            spacing: 2px;
-            HorizontalLayout {
-                spacing: 8px;
-                stamp := Text {
-                    text: root.timestamp(root.hover-time);
-                    font-size: 12px;
-                    color: Palette.foreground;
-                }
-                if root.hover-speech: Text {
-                    horizontal-stretch: 1;
-                    text: root.lines[root.hover-line].who;
-                    font-size: 12px;
-                    font-weight: 600;
-                    overflow: elide;
-                    color: Voices.of(root.lines[root.hover-line].color);
-                }
-            }
-            if root.hover-speech: Text {
-                text: root.lines[root.hover-line].text;
-                font-size: 12px;
-                overflow: elide;
-                color: Palette.foreground.with-alpha(0.85);
-            }
-        }
-    }
-}
-
-component Centred inherits VerticalLayout {
-    alignment: center;
-    @children
-}
-
 export component RecordPlayer inherits Rectangle {
     in property <float> duration;
-    in property <string> length;
     in property <float> position;
-    in property <string> time;
     in property <bool> playing;
     in property <int> rate;
     in property <string> error;
@@ -241,114 +45,55 @@ export component RecordPlayer inherits Rectangle {
     callback speed(int);
     pure callback line-at(float) -> int;
     vertical-stretch: 0;
-    background: Palette.foreground.with-alpha(0.03);
-    border-bottom-left-radius: 8px;
-    border-bottom-right-radius: 8px;
+    background: Theme.on-surface.with-alpha(0.03);
+    border-bottom-left-radius: Theme.card-radius;
+    border-bottom-right-radius: Theme.card-radius;
     VerticalLayout {
         padding-left: 14px;
         padding-right: 14px;
         padding-top: 8px;
         padding-bottom: 8px;
         spacing: 4px;
-        if root.error != "": Text {
+        if root.error != "": PageText {
             text: root.error;
             font-size: 12px;
             wrap: word-wrap;
-            color: Palette.foreground;
+            color: Theme.on-surface;
         }
-        Timeline {
+        RecordTrack {
+            label: @tr("Позиція відтворення");
             duration: root.duration;
             position: root.position;
             parts: root.parts;
-            lines: root.lines;
+            ground: Wear.brand ? Theme.card : Theme.background;
             seek(at) => { root.seek(at); }
             toggle => { root.toggle(); }
-            skip(by) => { root.skip(by); }
-            line-at(at) => { root.line-at(at) }
+            tip-at(at) => {
+                let i = root.line-at(at);
+                if i >= 0 && at < root.lines[i].end {
+                    return { name: root.lines[i].who, color: Distinct.of(root.lines[i].color), text: root.lines[i].text };
+                }
+                return { name: "", color: transparent, text: "" };
+            }
         }
-        Rectangle {
-            height: 40px;
-            Text {
-                x: 0px;
-                text: root.time + " / " + root.length;
-                font-size: 12px;
-                color: Palette.foreground.with-alpha(0.84);
-                vertical-alignment: center;
-            }
-            HorizontalLayout {
-                x: (parent.width - self.width) / 2;
-                width: self.preferred-width;
-                spacing: 6px;
-                if root.parts.length > 0: Centred {
-                    IconBtn {
-                        width: 32px;
-                        height: 32px;
-                        flat: true;
-                        tip-above: true;
-                        icon: Icons.line-back;
-                        tip: @tr("Попередня репліка");
-                        clicked => { root.step(-1); }
-                    }
-                }
-                Centred {
-                    IconBtn {
-                        width: 32px;
-                        height: 32px;
-                        flat: true;
-                        tip-above: true;
-                        icon: Icons.skip-back;
-                        tip: @tr("Назад на 10 секунд");
-                        clicked => { root.skip(-10); }
-                    }
-                }
-                Centred {
-                    IconBtn {
-                        width: 40px;
-                        height: 40px;
-                        primary: true;
-                        round: true;
-                        tip-above: true;
-                        icon: root.playing ? Icons.pause : Icons.play;
-                        tip: root.playing ? @tr("Пауза") : @tr("Відтворити");
-                        clicked => { root.toggle(); }
-                    }
-                }
-                Centred {
-                    IconBtn {
-                        width: 32px;
-                        height: 32px;
-                        flat: true;
-                        tip-above: true;
-                        icon: Icons.skip-forward;
-                        tip: @tr("Уперед на 10 секунд");
-                        clicked => { root.skip(10); }
-                    }
-                }
-                if root.parts.length > 0: Centred {
-                    IconBtn {
-                        width: 32px;
-                        height: 32px;
-                        flat: true;
-                        tip-above: true;
-                        icon: Icons.line-forward;
-                        tip: @tr("Наступна репліка");
-                        clicked => { root.step(1); }
-                    }
-                }
-            }
-            // a click takes the next speed
-            Btn {
-                property <[string]> speeds: ["1×", @tr("1,5×"), "2×"];
-                x: parent.width - self.width;
-                width: 48px;
-                height: 32px;
-                flat: true;
-                text: self.speeds[root.rate];
-                accessible-role: button;
-                accessible-label: @tr("Швидкість {}", self.text);
-                accessible-action-default => { self.clicked(); }
-                clicked => { root.speed(Math.mod(root.rate + 1, self.speeds.length)); }
-            }
+        PlayerControls {
+            playing: root.playing;
+            position: root.position;
+            duration: root.duration;
+            lines: root.parts.length > 0;
+            rates: ["1×", @tr("1,5×"), "2×"];
+            rate: root.rate;
+            play-tip: @tr("Відтворити");
+            pause-tip: @tr("Пауза");
+            back-tip: @tr("Назад на 10 секунд");
+            forward-tip: @tr("Уперед на 10 секунд");
+            previous-tip: @tr("Попередня репліка");
+            next-tip: @tr("Наступна репліка");
+            speed-tip: @tr("Швидкість");
+            toggle => { root.toggle(); }
+            skip(by) => { root.skip(by); }
+            line(by) => { root.step(by); }
+            rated(i) => { root.speed(i); }
         }
     }
 }

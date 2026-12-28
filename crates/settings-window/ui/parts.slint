@@ -1,7 +1,8 @@
 // Parts shared by the window's sections.
 
-import { Palette, LineEdit } from "std-widgets.slint";
-import { IconBtn, Icons } from "controls.slint";
+import { IconBtn, Theme, Icons, TextLine } from "controls.slint";
+import { Card as Ground } from "kit/controls.slint";
+import { PageText, Wear } from "look.slint";
 
 // A name with a pencil; a click opens a field in its place. `small`: in a row of a list
 export component TitleEdit inherits Rectangle {
@@ -13,15 +14,15 @@ export component TitleEdit inherits Rectangle {
     callback commit();
     callback cancel();
     callback typed(string);
-    height: small ? 28px : 32px;
+    height: small ? max(28px, Theme.control-row) : Theme.control-field;
     HorizontalLayout {
         spacing: 4px;
         opacity: root.editing ? 0 : 1;
         visible: self.opacity > 0;
         animate opacity { duration: 120ms; }
-        name := Text {
+        name := PageText {
             text: root.title;
-            font-size: root.small ? 14px : 17px;
+            font-size: root.small ? 14px : Theme.font-title;
             font-weight: root.small ? 400 : 600;
             overflow: elide;
             vertical-alignment: center;
@@ -43,9 +44,8 @@ export component TitleEdit inherits Rectangle {
     }
     if root.editing: HorizontalLayout {
         spacing: 2px;
-        field := LineEdit {
+        field := TextLine {
             horizontal-stretch: 1;
-            font-size: root.small ? 14px : 15px;
             init => {
                 self.text = root.title;
                 root.typed(self.text);
@@ -69,36 +69,18 @@ export component TitleEdit inherits Rectangle {
         }
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 26px;
-                height: 26px;
-                border-radius: 4px;
-                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
-                animate background { duration: 120ms; }
-                Path {
-                    width: 16px;
-                    height: 16px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
-                    stroke: Palette.accent-background;
-                    stroke-width: 2.2px;
-                    fill: transparent;
-                }
-                tick := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.commit(); }
-                }
+            IconBtn {
+                flat: true;
+                icon: Icons.check;
+                icon-color: Theme.primary;
+                tip: @tr("Зберегти");
+                clicked => { root.commit(); }
             }
         }
     }
 }
 
-export component Card inherits Rectangle {
-    background: Palette.control-background;
-    border-color: Palette.border;
-    border-width: 1px;
-    border-radius: 8px;
+export component Card inherits Ground {
     VerticalLayout {
         @children
     }
@@ -106,7 +88,7 @@ export component Card inherits Rectangle {
 
 export component Line inherits Rectangle {
     height: 1px;
-    background: Palette.border;
+    background: Wear.rule;
 }
 
 // half of a page: beside the other half in a wide window, under it in a narrow one
@@ -141,14 +123,14 @@ export component Row inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
-            Text {
+            PageText {
                 text: root.title;
-                color: Palette.foreground;
+                color: Theme.on-surface;
                 wrap: word-wrap;
             }
-            if root.note != "": Text {
+            if root.note != "": PageText {
                 text: root.note;
-                color: Palette.foreground.with-alpha(0.65);
+                color: Theme.on-surface.with-alpha(0.65);
                 font-size: 12px;
                 wrap: word-wrap;
             }

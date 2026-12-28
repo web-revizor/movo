@@ -216,6 +216,7 @@ def steps(exe: Path, model: Path, folder: Path, proc: list):
     pid = proc[3].pid
     check(bool(until(lambda: windows_of(pid, "Window Class", SETTINGS_TITLE), 20)), "after an update «Що нового» opens by itself")
     check(bool(until(lambda: setting(folder, "last_seen_version") == VERSION, 5)), "and the version is marked seen")
+    check(setting(folder, "look") == "windows", "whoever updates keeps the look as Windows")
     tray = windows_of(pid, "movo-tray")
     if tray:
         u.PostMessageW(tray[0], 0x0111, 3, 0)

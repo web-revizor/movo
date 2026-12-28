@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +37,9 @@ CHECKED = ROOT / "dist" / "check"
 VERSION = re.search(r'^version = "([^"]+)"', (ROOT / "crates" / "app" / "Cargo.toml").read_text(encoding="utf-8"), re.M).group(1)
 APP = CHECKED / f"movo-{VERSION}"
 SNAPSHOTS = Path(tempfile.gettempdir()) / "tinyasr-checks-settings"
+BRAND_SNAPSHOTS = SNAPSHOTS.with_name("tinyasr-checks-settings-brand")
+# windows with sample values, each on a desktop of its own and with nothing shared: these run at the same time
+TOGETHER = "settings window"
 
 
 def dev_model() -> str | None:
@@ -69,6 +73,7 @@ MUSIC = ["--skip", "a_real_program_fades", "--skip", "a_real_player_is_paused"]
 
 FAST = [
     ("lint (pyflakes, tools)", guarded(1024, 120, "uvx", "pyflakes", ROOT / "tools")),
+    ("UI Kit parts as brought (kit_slint --check)", py(ROOT / "tools" / "kit_slint.py", "--check")),
     ("clippy", low("cargo", "clippy", "--release", "--workspace", "--all-targets", "--", "-D", "warnings")),
     ("unit tests", low("cargo", "test", "--release", "--workspace", "--no-fail-fast")),
     ("recognizer tests (model and a recording)", low("cargo", "test", "--release", "-p", "movo", "--", "--ignored", *MUSIC,
@@ -81,6 +86,8 @@ FULL = [
                                               "--check", SNAPSHOTS)),
     ("settings window in English (show --check --lang en)", hidden(1024, 150, ROOT / "target" / "release" / "examples" / "show.exe",
                                                                  "--check", SNAPSHOTS, "--lang", "en")),
+    ("settings window, brand look (show --check --look brand)", hidden(1024, 150, ROOT / "target" / "release" / "examples" / "show.exe",
+                                                                       "--check", BRAND_SNAPSHOTS, "--look", "brand")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("music during dictation", low(*py(ROOT / "tools" / "check_music.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
@@ -89,6 +96,12 @@ FULL = [
     ("a person's walk: records, player, agents, a call", hidden(8192, 1500, *py(ROOT / "tools" / "check_live.py", "--app", APP))),
     ("installer and updates", guarded(4096, 900, *py(ROOT / "tools" / "check_release.py", "--app", APP))),
 ]
+
+
+def run(cmd):
+    t0 = time.perf_counter()
+    out = subprocess.run(list(map(str, cmd)), capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=ROOT)
+    return out, time.perf_counter() - t0
 
 
 def main():
@@ -105,12 +118,14 @@ def main():
     if m := dev_model():
         os.environ.setdefault("MOVO_TEST_MODEL", m)
     rows, failed = [], []
-    for name, cmd in FAST + ([] if a.fast else FULL):
+    checks = FAST + ([] if a.fast else FULL)
+    pool = ThreadPoolExecutor()
+    begun = {}
+    for name, cmd in checks:
         print(f"\n=== {name}", flush=True)
-        t0 = time.perf_counter()
-        out = subprocess.run(list(map(str, cmd)), capture_output=True, text=True, encoding="utf-8", errors="replace",
-                             cwd=ROOT)
-        took = time.perf_counter() - t0
+        if name.startswith(TOGETHER) and name not in begun:
+            begun = {n: pool.submit(run, c) for n, c in checks if n.startswith(TOGETHER)}
+        out, took = begun[name].result() if name in begun else run(cmd)
         text = out.stdout + out.stderr
         if EMOJI in cmd:
             text += "\nSKIP the emoji model against its cases: no MOOD_MODEL"

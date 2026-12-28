@@ -1,12 +1,13 @@
 // The settings window: sections in a sidebar, each change saved by itself. All values come from and go back to the
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
-import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
-import { Btn, SplitBtn, IconBtn, Icons, MenuEntry, Toggle, Choice, Range } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Modal, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
+import { PageText, Wear, Wardrobe } from "look.slint";
 import { Card, Line, TitleEdit, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
-import { RecordPlayer, RecordLine, WordPiece, TrackPart, Voices } from "record-player.slint";
+import { RecordPlayer, RecordLine, WordPiece, TrackPart } from "record-player.slint";
 import { RecordCompare, CompareRow } from "record-compare.slint";
 import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
 import { Dictations, DictationRow, DictationsPage } from "dictations.slint";
@@ -17,6 +18,7 @@ import { SummaryRules } from "summary-rules.slint";
 import { SummaryServer, FoundServer, ServerPane, AskDialog } from "summary-server.slint";
 import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
 export { RecordLine, WordPiece, TrackPart, CompareRow, People, Agents, AgentRule, AgentRecord, Dictations, DictationRow, Swaps, SwapRow, Unsure, WordQuestion, Summary, SummaryRow, SummaryChangeRow, SummaryRules, SummaryServer, FoundServer, DataFolder }
+export { Wear, MenuEntry }
 export { WhatsNewWindow, WhatsNewVersion } from "whatsnew.slint";
 
 // a record in the list; `state`: 0 done, 1 recording, 2 processing, 3 failed, 4 stopped, 5 waiting for its
@@ -79,8 +81,8 @@ component RecordItem inherits Rectangle {
     in property <bool> selected;
     callback clicked();
     min-height: 52px;
-    border-radius: 6px;
-    background: root.selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    border-radius: Theme.shapes.page-radius;
+    background: root.selected ? Theme.tab-chosen : ta.has-hover ? Theme.page-hover : transparent;
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -95,10 +97,10 @@ component RecordItem inherits Rectangle {
         alignment: center;
         HorizontalLayout {
             spacing: 6px;
-            Text {
+            PageText {
                 horizontal-stretch: 1;
                 text: root.item.title;
-                color: Palette.foreground;
+                color: Theme.on-surface;
                 font-weight: root.selected ? 600 : 400;
                 overflow: elide;
                 vertical-alignment: center;
@@ -109,28 +111,28 @@ component RecordItem inherits Rectangle {
                     height: 18px;
                     width: tag.preferred-width + 12px;
                     border-radius: 9px;
-                    background: root.item.state == 1 ? #d1495b : root.item.state >= 3 ? Palette.foreground.with-alpha(0.12) : Palette.accent-background.with-alpha(0.18);
+                    background: root.item.state == 1 ? Wear.bad : root.item.state >= 3 ? Theme.on-surface.with-alpha(0.12) : Theme.primary.with-alpha(0.18);
                     animate width { duration: 150ms; }
-                    tag := Text {
+                    tag := PageText {
                         // the line box keeps room below for descenders: 1px up centres the letters themselves
                         y: (parent.height - self.height) / 2 - 1px;
                         text: root.item.state == 1 ? @tr("Запис") : root.item.state == 2 && root.item.percent >= 0 ? @tr("{}%", root.item.percent) : root.item.state == 2 ? @tr("Обробляється") : root.item.state == 4 ? @tr("Зупинено") : root.item.state == 5 ? @tr("Чекає") : @tr("Не вдався");
                         font-size: 11px;
-                        color: root.item.state == 1 ? white : Palette.foreground;
+                        color: root.item.state == 1 ? white : Theme.on-surface;
                     }
                 }
             }
         }
-        Text {
+        PageText {
             text: root.item.meta == "" ? root.item.when : root.item.when + " · " + root.item.meta;
             font-size: 12px;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
             overflow: elide;
         }
-        if root.item.people != "": Text {
+        if root.item.people != "": PageText {
             text: root.item.people;
             font-size: 12px;
-            color: Palette.foreground.with-alpha(0.85);
+            color: Theme.on-surface.with-alpha(0.85);
             overflow: elide;
         }
         if root.item.tags.length > 0: TagLine { tags: root.item.tags; }
@@ -148,8 +150,8 @@ component ModelItem inherits Rectangle {
     in property <bool> for-summaries;
     callback clicked();
     min-height: 52px;
-    border-radius: 6px;
-    background: root.selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    border-radius: Theme.shapes.page-radius;
+    background: root.selected ? Theme.tab-chosen : ta.has-hover ? Theme.page-hover : transparent;
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -162,13 +164,13 @@ component ModelItem inherits Rectangle {
         padding-bottom: 7px;
         spacing: 2px;
         alignment: center;
-        Text {
+        PageText {
             text: root.item.name;
-            color: Palette.foreground;
+            color: Theme.on-surface;
             font-weight: root.selected ? 600 : 400;
             overflow: elide;
         }
-        Text {
+        PageText {
             text: root.note != "" ? root.note : (root.item.state == 0 ? @tr("Вбудована")
                 : root.item.state == 2 ? @tr("Завантажується, {}%", "\{Math.round(root.item.percent)}")
                 : root.item.state == 3 ? @tr("Завантажена")
@@ -176,7 +178,7 @@ component ModelItem inherits Rectangle {
                 : root.item.percent > 0 ? @tr("Завантажено {}%", "\{Math.round(root.item.percent)}")
                 : @tr("Не завантажена")) + (root.for-records ? " · " + @tr("для записів") : "") + (root.for-summaries ? " · " + @tr("для підсумків") : "");
             font-size: 12px;
-            color: root.item.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.65);
+            color: root.item.state == 4 ? Wear.bad : Theme.on-surface.with-alpha(0.65);
             overflow: elide;
         }
     }
@@ -187,13 +189,13 @@ component Fact inherits HorizontalLayout {
     in property <string> title;
     in property <string> value;
     spacing: 12px;
-    Text {
+    PageText {
         width: 130px;
         text: root.title;
         font-size: 12px;
-        color: Palette.foreground.with-alpha(0.65);
+        color: Theme.on-surface.with-alpha(0.65);
     }
-    Text {
+    PageText {
         horizontal-stretch: 1;
         text: root.value;
         font-size: 12px;
@@ -226,8 +228,8 @@ component TranscriptLine inherits Rectangle {
     callback word(string, length, length);
     // a marked word, by its number in the line
     callback marked-word(int, length, length);
-    background: root.current ? Palette.accent-background.with-alpha(0.24) : root.line.hit ? Palette.accent-background.with-alpha(0.1)
-        : root.speaking ? Palette.foreground.with-alpha(0.08) : row-pointer.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+    background: root.current ? Theme.primary.with-alpha(0.24) : root.line.hit ? Theme.primary.with-alpha(0.1)
+        : root.speaking ? Theme.on-surface.with-alpha(0.08) : row-pointer.has-hover ? Theme.on-surface.with-alpha(0.05) : transparent;
     animate background { duration: 150ms; }
     changed jump => {
         if root.current {
@@ -249,7 +251,7 @@ component TranscriptLine inherits Rectangle {
         y: 0px;
         width: 3px;
         height: parent.height;
-        background: Voices.of(root.line.color);
+        background: Wear.voice(root.line.color);
         border-radius: 1px;
     }
     row-focus := FocusScope {
@@ -289,19 +291,19 @@ component TranscriptLine inherits Rectangle {
         padding-right: 8px + root.gutter;
         padding-top: 5px;
         padding-bottom: 5px;
-        Text {
+        PageText {
             width: 62px;
             text: root.line.time;
             font-size: 12px;
-            color: !root.playable ? Palette.foreground.with-alpha(0.5)
-                : row-pointer.has-hover || row-focus.has-focus || root.speaking ? Palette.foreground : Palette.foreground.with-alpha(0.7);
+            color: !root.playable ? Theme.on-surface.with-alpha(0.5)
+                : row-pointer.has-hover || row-focus.has-focus || root.speaking ? Theme.on-surface : Theme.on-surface.with-alpha(0.7);
             vertical-alignment: top;
         }
-        Text {
+        PageText {
             width: 104px;
             text: root.line.who;
             font-weight: 600;
-            color: Voices.of(root.line.color);
+            color: Wear.voice(root.line.color);
             overflow: elide;
             vertical-alignment: top;
         }
@@ -314,15 +316,15 @@ component TranscriptLine inherits Rectangle {
                     root.marked-word(n, x, root.absolute-position.y + root.height);
                 }
             }
-            if !root.fixing && root.line.words.length == 0: Text {
+            if !root.fixing && root.line.words.length == 0: PageText {
                 text: root.line.text;
-                color: Palette.foreground;
+                color: Theme.on-surface;
                 wrap: word-wrap;
             }
             if root.fixing: StyledText {
                 text: Swaps.linked(root.line.text);
-                default-color: Palette.foreground;
-                link-color: Palette.foreground;
+                default-color: Theme.on-surface;
+                link-color: Theme.on-surface;
                 link-clicked(n) => {
                     root.word(Swaps.word(root.line.text, n), self.absolute-position.x, root.absolute-position.y + root.height);
                 }
@@ -337,7 +339,7 @@ component TranscriptLine inherits Rectangle {
                 tip: root.fixing ? @tr("Виберіть слово") : @tr("Виправити слово");
                 flat: true;
                 active: root.fixing;
-                opacity: root.fixing || row-pointer.has-hover || self.has-hover || self.focused ? 1 : 0;
+                opacity: root.fixing || row-pointer.has-hover || self.has-hover || self.focus-seen ? 1 : 0;
                 animate opacity { duration: 120ms; }
                 clicked => { root.fix(); }
             }
@@ -370,11 +372,11 @@ component SpeakerChip inherits Rectangle {
     callback typed(string);
     property <length> label-width: min(200px, name.preferred-width) + 40px;
     width: root.editing ? 218px : root.label-width;
-    height: root.editing ? 32px : 26px;
-    border-radius: root.editing ? 4px : 13px;
-    background: root.editing ? transparent : Voices.of(root.speaker.color).with-alpha(ta.has-hover || root.open ? 0.24 : 0.14);
+    height: root.editing ? Theme.control-field : 26px;
+    border-radius: root.editing ? Look.radius : 13px;
+    background: root.editing ? transparent : Wear.voice(root.speaker.color).with-alpha(ta.has-hover || root.open ? 0.24 : 0.14);
     border-width: root.editing ? 0 : 1px;
-    border-color: Voices.of(root.speaker.color).with-alpha(0.45);
+    border-color: Wear.voice(root.speaker.color).with-alpha(0.45);
     opacity: 0;
     init => { self.opacity = 1; }
     animate width, height, background { duration: 150ms; easing: ease-out; }
@@ -385,10 +387,10 @@ component SpeakerChip inherits Rectangle {
         spacing: 6px;
         opacity: root.editing ? 0 : 1;
         animate opacity { duration: 120ms; }
-        name := Text {
+        name := PageText {
             text: root.speaker.name;
             font-weight: 600;
-            color: Voices.of(root.speaker.color);
+            color: Wear.voice(root.speaker.color);
             overflow: elide;
             vertical-alignment: center;
         }
@@ -401,7 +403,7 @@ component SpeakerChip inherits Rectangle {
                 viewbox-width: 24;
                 viewbox-height: 24;
                 commands: "M 4 20 h 4 l 11 -11 l -4 -4 l -11 11 z M 13 7 l 4 4";
-                stroke: Voices.of(root.speaker.color);
+                stroke: Wear.voice(root.speaker.color);
                 stroke-width: 1.6px;
                 fill: transparent;
                 opacity: ta.has-hover ? 1 : 0.6;
@@ -417,7 +419,7 @@ component SpeakerChip inherits Rectangle {
     // the field and a tick beside it (Enter and leaving the field keep the name too)
     if root.editing: HorizontalLayout {
         spacing: 2px;
-        field := LineEdit {
+        field := TextLine {
             horizontal-stretch: 1;
             init => {
                 self.text = root.speaker.name;
@@ -443,26 +445,12 @@ component SpeakerChip inherits Rectangle {
         // a tick beside the field's own clear cross
         VerticalLayout {
             alignment: center;
-            Rectangle {
-                width: 26px;
-                height: 26px;
-                border-radius: 4px;
-                background: tick.has-hover ? Palette.accent-background.with-alpha(0.22) : transparent;
-                animate background { duration: 120ms; }
-                Path {
-                    width: 16px;
-                    height: 16px;
-                    viewbox-width: 24;
-                    viewbox-height: 24;
-                    commands: "M 5 12.5 l 4.5 4.5 l 9.5 -10";
-                    stroke: Palette.accent-background;
-                    stroke-width: 2.2px;
-                    fill: transparent;
-                }
-                tick := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.commit(); }
-                }
+            IconBtn {
+                flat: true;
+                icon: Icons.check;
+                icon-color: Theme.primary;
+                tip: @tr("Зберегти");
+                clicked => { root.commit(); }
             }
         }
     }
@@ -513,35 +501,25 @@ component Details inherits VerticalLayout {
     in property <[RecordDetail]> rows;
     in property <length> label-width: 150px;
     spacing: 4px;
-    if root.rows.length == 0: Text {
+    if root.rows.length == 0: PageText {
         text: @tr("Про обробку цього запису ще нічого не відомо.");
-        color: Palette.foreground.with-alpha(0.65);
+        color: Theme.on-surface.with-alpha(0.65);
         wrap: word-wrap;
     }
     for d in root.rows: HorizontalLayout {
         spacing: 12px;
-        Text {
+        PageText {
             width: root.label-width;
             text: d.label;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
             overflow: elide;
         }
-        Text {
+        PageText {
             horizontal-stretch: 1;
             text: d.value;
             wrap: word-wrap;
         }
     }
-}
-
-component Icon inherits Path {
-    width: 18px;
-    height: 18px;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    stroke: Palette.foreground;
-    stroke-width: 1.6px;
-    fill: transparent;
 }
 
 // the record being processed, under the sections: its title, how far it is and the time left; a click opens it
@@ -551,10 +529,10 @@ component PassCard inherits Rectangle {
     in property <string> left;
     in property <int> waiting;
     callback clicked();
-    border-radius: 8px;
+    border-radius: Theme.shapes.page-radius + 2px;
     border-width: 1px;
-    border-color: Palette.border;
-    background: ta.has-hover ? Palette.foreground.with-alpha(0.04) : Palette.control-background;
+    border-color: Theme.card-line;
+    background: ta.has-hover ? Theme.page-hover : Theme.card;
     animate background { duration: 120ms; }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -563,101 +541,50 @@ component PassCard inherits Rectangle {
     VerticalLayout {
         padding: 10px;
         spacing: 6px;
-        Text {
+        PageText {
             text: @tr("Обробляється");
             font-size: 11px;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
         }
-        Text {
+        PageText {
             text: root.title;
             font-weight: 600;
-            color: Palette.foreground;
+            color: Theme.on-surface;
             overflow: elide;
         }
         Rectangle {
             height: 4px;
             border-radius: 2px;
-            background: Palette.foreground.with-alpha(0.12);
+            background: Theme.on-surface.with-alpha(0.12);
             Rectangle {
                 x: 0;
                 width: parent.width * clamp(root.percent, 0, 100) / 100;
                 border-radius: 2px;
-                background: Palette.accent-background;
+                background: Theme.primary;
                 animate width { duration: 250ms; easing: ease-out; }
             }
         }
         HorizontalLayout {
             spacing: 6px;
-            Text {
+            PageText {
                 text: @tr("{}%", root.percent);
                 font-size: 12px;
-                color: Palette.foreground;
+                color: Theme.on-surface;
             }
-            Text {
+            PageText {
                 horizontal-stretch: 1;
                 horizontal-alignment: right;
                 text: root.left;
                 font-size: 12px;
-                color: Palette.foreground.with-alpha(0.65);
+                color: Theme.on-surface.with-alpha(0.65);
                 overflow: elide;
             }
         }
-        if root.waiting > 0: Text {
+        if root.waiting > 0: PageText {
             text: @tr("У черзі: {}", root.waiting);
             font-size: 11px;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
         }
-    }
-}
-
-component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <string> icon;
-    in property <bool> selected;
-    callback clicked();
-    height: 33px;
-    border-radius: 6px;
-    background: selected ? Palette.foreground.with-alpha(0.08) : ta.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
-    animate background { duration: 120ms; }
-    // the selected section's mark
-    Rectangle {
-        x: 0;
-        width: 3px;
-        height: root.selected ? 16px : 0;
-        border-radius: 1.5px;
-        background: Palette.accent-background;
-        animate height { duration: 150ms; easing: ease-out; }
-    }
-    HorizontalLayout {
-        padding-left: 12px;
-        spacing: 10px;
-        alignment: start;
-        cross-axis-alignment: center;
-        Icon {
-            commands: root.icon;
-        }
-        Text {
-            text: root.text;
-            vertical-alignment: center;
-            color: Palette.foreground;
-        }
-    }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-// the name of a group of sections
-component NavGroup inherits HorizontalLayout {
-    in property <string> text;
-    height: 26px;
-    padding-left: 12px;
-    Text {
-        text: root.text;
-        font-size: 12px;
-        color: Palette.foreground.with-alpha(0.6);
-        vertical-alignment: bottom;
     }
 }
 
@@ -690,7 +617,7 @@ component Keycap inherits Rectangle {
         width: parent.width + 8px;
         height: parent.height + 8px;
         border-radius: 12px;
-        background: Palette.accent-background;
+        background: Theme.primary;
         opacity: root.listening ? 0.18 + 0.14 * Math.sin(animation-tick() / 1.4s * 360deg) : 0;
         animate opacity { duration: 200ms; }
     }
@@ -699,21 +626,21 @@ component Keycap inherits Rectangle {
         y: 3px;
         height: parent.height - 3px;
         border-radius: 8px;
-        background: Palette.foreground.with-alpha(0.22);
+        background: Theme.on-surface.with-alpha(0.22);
     }
     face := Rectangle {
         y: root.down ? 3px : 0;
         height: parent.height - 3px;
         border-radius: 8px;
-        background: Palette.control-background;
+        background: Theme.button-plain.fill;
         border-width: 1px;
-        border-color: root.listening ? Palette.accent-background : Palette.foreground.with-alpha(0.18);
+        border-color: root.listening ? Theme.primary : Theme.on-surface.with-alpha(0.18);
         animate y { duration: 80ms; easing: ease-out; }
         animate border-color { duration: 200ms; }
-        label := Text {
+        label := PageText {
             text: root.text;
             font-weight: 600;
-            color: Palette.foreground;
+            color: Theme.on-surface;
         }
     }
 }
@@ -838,7 +765,7 @@ component Stage inherits Rectangle {
     }
 }
 
-export component SettingsWindow inherits Window {
+export component SettingsWindow inherits AppWindow {
     title: "Movo";
     icon: @image-url("icon.png");
     // everything in view at the smallest size, in either language; larger, or full screen, at the user's wish
@@ -846,11 +773,13 @@ export component SettingsWindow inherits Window {
     min-height: 600px;
     preferred-width: 960px;
     preferred-height: 600px;
-    background: Palette.background;
     default-font-family: "Segoe UI";
     default-font-size: 14px;
+    Wardrobe { }
 
     in-out property <int> page: 0;
+    // the same for the menu of sections
+    property <string> section: "0";
 
     // Записи: the list, the recording now (0 none, 1 recording, 2 processing), the record page open
     in property <[RecordRow]> records;
@@ -912,9 +841,8 @@ export component SettingsWindow inherits Window {
     in property <bool> record-note-news;
     callback record-note-seen(string);
     in property <float> playback-duration;
-    in property <string> playback-length;
-    in property <float> playback-position;
-    in property <string> playback-time: "00:00:00";
+    // where it is heard; set here too, so keys pressed one after another go on from each other
+    in-out property <float> playback-position;
     in property <bool> playback-playing;
     in property <int> playback-rate;
     in property <string> playback-error;
@@ -1106,7 +1034,7 @@ export component SettingsWindow inherits Window {
         root.record-scroll = root.record-end;
     }
     in-out property <bool> confirm-delete;
-    property <bool> asking: root.confirm-audio || (!root.record-busy && root.confirm-delete);
+    property <bool> deleting: !root.record-busy && root.confirm-delete;
     // the rarer things done with a record, from its menu
     public function record-act(what: string) {
         if what == "copy" {
@@ -1148,7 +1076,8 @@ export component SettingsWindow inherits Window {
     callback open-link(string);
     changed model-open => { root.confirm-model-delete = false; }
     // what a record can be saved as (names in the menu, extensions), and the one «Зберегти» uses now
-    in property <[string]> record-formats;
+    // `id`: its number
+    in property <[MenuEntry]> record-formats;
     in property <[string]> record-format-exts;
     in-out property <int> record-format;
     // the open record's key
@@ -1218,6 +1147,8 @@ export component SettingsWindow inherits Window {
     in-out property <bool> autostart;
     // the program's language: 0 as Windows, 1 Ukrainian, 2 English
     in-out property <int> ui-lang;
+    // 0 the brand's look, 1 as Windows
+    in-out property <int> look <=> Wear.look;
     in property <[string]> threads-list;
     in-out property <int> threads;
     in property <[string]> speeds;
@@ -1253,6 +1184,7 @@ export component SettingsWindow inherits Window {
     // anything the pill preview shows changed (section, place, look)
     callback pill-look();
     changed page => {
+        root.section = "\{root.page}";
         root.pill-look();
         root.drop = "";
         root.records-settings = false;
@@ -1318,19 +1250,17 @@ export component SettingsWindow inherits Window {
     changed records-settings => {
         if root.records-settings {
             root.drop = "";
-            record-settings.focus();
+            record-settings.tab = 0;
         } else {
             keys.focus();
         }
     }
     property <bool> server-asking: SummaryServer.asking;
-    changed server-asking => {
-        if root.server-asking {
-            ask.focus();
-        } else {
-            keys.focus();
-        }
-    }
+    property <bool> data-asking: DataFolder.state > 0;
+    // a dialog has the keyboard while it is open; closed, it gives it back
+    changed server-asking => { if !root.server-asking { keys.focus(); } }
+    changed data-asking => { if !root.data-asking { keys.focus(); } }
+    changed deleting => { if !root.deleting { keys.focus(); } }
     changed record-editing => {
         if root.record-editing == "" {
             keys.focus();
@@ -1367,95 +1297,39 @@ export component SettingsWindow inherits Window {
             // sections
             VerticalLayout {
                 width: 180px;
-                padding: 8px;
-                padding-top: 12px;
-                spacing: 2px;
-                NavGroup { text: @tr("Розмови"); }
-                NavItem {
-                    text: @tr("Записи");
-                    icon: "M 4 5 h 16 v 10 h -11 l -5 4 z";
-                    selected: root.page == 0;
-                    clicked => { root.page = 0; }
-                }
-                NavItem {
-                    text: @tr("Люди");
-                    icon: "M 9 5 m -3.5 3 a 3.5 3.5 0 1 0 7 0 a 3.5 3.5 0 1 0 -7 0 M 2.5 20 a 6.5 6.5 0 0 1 13 0 M 16 4.8 a 3.5 3.5 0 0 1 0 6.4 M 18 14 a 6.5 6.5 0 0 1 3.5 6";
-                    selected: root.page == 8;
-                    clicked => { root.page = 8; }
-                }
-                NavItem {
-                    text: @tr("Агенти");
-                    icon: "M 4 5 h 16 a 1 1 0 0 1 1 1 v 12 a 1 1 0 0 1 -1 1 h -16 a 1 1 0 0 1 -1 -1 v -12 a 1 1 0 0 1 1 -1 z M 7 9.5 l 3 2.5 l -3 2.5 M 12.5 15 h 4.5";
-                    selected: root.page == 9;
-                    clicked => { root.page = 9; }
-                }
-                NavGroup { text: @tr("Диктування"); }
-                NavItem {
-                    text: @tr("Кнопка");
-                    icon: "M 9 3 h 6 a 3 3 0 0 1 3 3 v 9 a 6 6 0 0 1 -12 0 v -9 a 3 3 0 0 1 3 -3 z M 12 7 v 4";
-                    selected: root.page == 1;
-                    clicked => { root.page = 1; }
-                }
-                NavItem {
-                    text: @tr("Текст");
-                    icon: "M 4 6 h 16 M 4 12 h 10 M 4 18 h 13";
-                    selected: root.page == 2;
-                    clicked => { root.page = 2; }
-                }
-                NavItem {
-                    text: @tr("Диктовки");
-                    icon: "M 4 12 a 8 8 0 1 0 2.6 -5.9 L 4 8.5 M 4 4 v 4.5 h 4.5 M 12 8 v 4.5 l 3 1.8";
-                    selected: root.page == 11;
-                    clicked => { root.page = 11; }
-                }
-                NavItem {
-                    text: @tr("Заміни");
-                    icon: "M 4 8 h 14 M 15 4.5 l 3.5 3.5 l -3.5 3.5 M 20 16 h -14 M 9 12.5 l -3.5 3.5 l 3.5 3.5";
-                    selected: root.page == 10;
-                    clicked => { root.page = 10; }
-                }
-                NavItem {
-                    text: @tr("Мікрофон");
-                    icon: "M 12 3 a 3 3 0 0 1 3 3 v 5 a 3 3 0 0 1 -6 0 v -5 a 3 3 0 0 1 3 -3 z M 5 11 a 7 7 0 0 0 14 0 M 12 18 v 3";
-                    selected: root.page == 3;
-                    clicked => { root.page = 3; }
-                }
-                NavItem {
-                    text: @tr("Індикатор");
-                    icon: "M 6 14 h 12 a 3 3 0 0 1 0 6 h -12 a 3 3 0 0 1 0 -6 z M 8 17 h 0.01";
-                    selected: root.page == 4;
-                    clicked => { root.page = 4; }
-                }
-                NavGroup { text: @tr("Програма"); }
-                NavItem {
-                    text: @tr("Моделі");
-                    icon: "M 12 3 l 8 4.5 v 9 l -8 4.5 l -8 -4.5 v -9 z M 4 7.5 l 8 4.5 l 8 -4.5 M 12 12 v 9";
-                    selected: root.page == 7;
-                    clicked => { root.page = 7; }
-                }
-                NavItem {
-                    text: @tr("Система");
-                    icon: "M 5 4 h 14 a 2 2 0 0 1 2 2 v 9 a 2 2 0 0 1 -2 2 h -14 a 2 2 0 0 1 -2 -2 v -9 a 2 2 0 0 1 2 -2 z M 8 21 h 8";
-                    selected: root.page == 5;
-                    clicked => { root.page = 5; }
-                }
-                NavItem {
-                    text: @tr("Про програму");
-                    icon: "M 12 3 a 9 9 0 1 0 0.01 0 z M 12 11 v 6 M 12 7.5 v 0.01";
-                    selected: root.page == 6;
-                    clicked => { root.page = 6; }
-                }
-                Rectangle {
+                // the menu has 4 px of its own around it
+                padding: 4px;
+                padding-top: 8px;
+                SideMenu {
                     vertical-stretch: 1;
+                    spoken: @tr("Розділи");
+                    pages: [
+                        { id: "0", text: @tr("Записи"), icon: OwnIcons.records, group: @tr("Розмови") },
+                        { id: "8", text: @tr("Люди"), icon: OwnIcons.people, group: @tr("Розмови") },
+                        { id: "9", text: @tr("Агенти"), icon: OwnIcons.agents, group: @tr("Розмови") },
+                        { id: "1", text: @tr("Кнопка"), icon: OwnIcons.button, group: @tr("Диктування") },
+                        { id: "2", text: @tr("Текст"), icon: OwnIcons.text, group: @tr("Диктування") },
+                        { id: "11", text: @tr("Диктовки"), icon: Icons.history, group: @tr("Диктування"), icon-size: 20px },
+                        { id: "10", text: @tr("Заміни"), icon: OwnIcons.swaps, group: @tr("Диктування") },
+                        { id: "3", text: @tr("Мікрофон"), icon: OwnIcons.microphone, group: @tr("Диктування") },
+                        { id: "4", text: @tr("Індикатор"), icon: OwnIcons.pill, group: @tr("Диктування") },
+                        { id: "7", text: @tr("Моделі"), icon: OwnIcons.models, group: @tr("Програма") },
+                        { id: "5", text: @tr("Система"), icon: OwnIcons.system, group: @tr("Програма") },
+                        { id: "6", text: @tr("Про програму"), icon: OwnIcons.info, group: @tr("Програма") },
+                    ];
+                    current <=> root.section;
+                    selected(id) => { root.page = id.to-float(); }
                 }
                 // shown from every section while a record is processed; it unfolds and folds
                 Rectangle {
-                    height: root.pass-key != "" ? pass.preferred-height : 0;
+                    height: root.pass-key != "" ? pass.preferred-height + 4px : 0;
                     opacity: root.pass-key != "" ? 1 : 0;
                     clip: true;
                     animate height, opacity { duration: 200ms; easing: ease-out; }
                     pass := PassCard {
+                        x: 4px;
                         y: 0;
+                        width: parent.width - 8px;
                         height: self.preferred-height;
                         title: root.pass-title;
                         percent: root.pass-percent;
@@ -1481,21 +1355,21 @@ export component SettingsWindow inherits Window {
                             HorizontalLayout {
                                 padding-left: 4px;
                                 spacing: 8px;
-                                Text {
+                                PageText {
                                     text: @tr("Записи");
-                                    font-size: 17px;
+                                    font-size: Theme.font-title;
                                     font-weight: 600;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
                                 Btn {
                                     small: true;
-                                    icon: Icons.import;
+                                    icon: OwnIcons.file;
                                     text: @tr("Відкрити файл");
                                     clicked => { root.record-import(); }
                                 }
                                 IconBtn {
-                                    icon: Icons.sliders;
+                                    icon: OwnIcons.sliders;
                                     tip: @tr("Налаштування запису");
                                     clicked => { root.records-settings = true; }
                                 }
@@ -1516,9 +1390,9 @@ export component SettingsWindow inherits Window {
                                     HorizontalLayout {
                                         padding: 6px;
                                         padding-bottom: 2px;
-                                        search := LineEdit {
+                                        search := TextLine {
                                             horizontal-stretch: 1;
-                                            placeholder-text: @tr("Пошук у записах");
+                                            placeholder: @tr("Пошук у записах");
                                             edited => {
                                                 search-pause.start();
                                                 search-pause.restart();
@@ -1583,11 +1457,11 @@ export component SettingsWindow inherits Window {
                                             spacing: 2px;
                                             if root.records.length == 0: HorizontalLayout {
                                                 padding-left: 10px;
-                                                Text {
+                                                PageText {
                                                     height: 52px;
                                                     text: root.records-hidden > 0 ? @tr("Нічого не знайдено") : @tr("Записів ще немає");
                                                     vertical-alignment: center;
-                                                    color: Palette.foreground.with-alpha(0.7);
+                                                    color: Theme.on-surface.with-alpha(0.7);
                                                 }
                                             }
                                             for r in root.records: RecordItem {
@@ -1615,12 +1489,12 @@ export component SettingsWindow inherits Window {
                                             visible: !root.record-open;
                                             HorizontalLayout {
                                                 padding: 24px;
-                                                Text {
+                                                PageText {
                                                     text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або змініть фільтри.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
                                                     wrap: word-wrap;
                                                     horizontal-alignment: center;
                                                     vertical-alignment: center;
-                                                    color: Palette.foreground.with-alpha(0.7);
+                                                    color: Theme.on-surface.with-alpha(0.7);
                                                 }
                                             }
                                         }
@@ -1661,23 +1535,23 @@ export component SettingsWindow inherits Window {
                                                     // row of buttons it would take their room
                                                     Rectangle {
                                                         height: meta.preferred-height;
-                                                        meta := Text {
+                                                        meta := PageText {
                                                             x: 0;
                                                             width: parent.width;
                                                             text: root.record-meta;
                                                             font-size: 12px;
                                                             overflow: elide;
-                                                            color: Palette.foreground.with-alpha(0.65);
+                                                            color: Theme.on-surface.with-alpha(0.65);
                                                             opacity: root.record-done ? 0 : 1;
                                                             animate opacity { duration: 250ms; }
                                                         }
-                                                        Text {
+                                                        PageText {
                                                             x: 0;
                                                             width: parent.width;
                                                             text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
                                                             font-size: 12px;
                                                             overflow: elide;
-                                                            color: Palette.foreground.with-alpha(0.85);
+                                                            color: Theme.on-surface.with-alpha(0.85);
                                                             opacity: root.record-done ? 1 : 0;
                                                             animate opacity { duration: 250ms; }
                                                         }
@@ -1695,11 +1569,11 @@ export component SettingsWindow inherits Window {
                                                             width: self.preferred-width;
                                                             height: self.preferred-height;
                                                             spacing: 8px;
-                                                            Text {
+                                                            PageText {
                                                                 text: @tr("Назву дав агент");
                                                                 font-size: 12px;
                                                                 vertical-alignment: center;
-                                                                color: Palette.foreground.with-alpha(0.65);
+                                                                color: Theme.on-surface.with-alpha(0.65);
                                                             }
                                                             Btn {
                                                                 small: true;
@@ -1710,9 +1584,10 @@ export component SettingsWindow inherits Window {
                                                     }
                                                 }
                                                 // a question takes the place of the buttons
-                                                if !root.asking && root.record-can-retry: Btn {
+                                                if !root.confirm-audio && root.record-can-retry: Btn {
                                                     small: true;
-                                                    icon: Icons.again;
+                                                    icon: Icons.again-sound;
+                                                    icon-size: 20px;
                                                     text: @tr("Обробити ще раз");
                                                     clicked => {
                                                         if root.confirm-retry {
@@ -1722,44 +1597,36 @@ export component SettingsWindow inherits Window {
                                                         }
                                                     }
                                                 }
-                                                if !root.asking && root.record-stoppable: Btn {
+                                                if !root.confirm-audio && root.record-stoppable: Btn {
                                                     small: true;
                                                     text: @tr("Зупинити обробку");
                                                     clicked => { root.record-stop(root.record-key); }
                                                 }
-                                                if !root.asking: SplitBtn {
+                                                if !root.confirm-audio: SplitBtn {
                                                     small: true;
                                                     icon: Icons.save;
                                                     text: @tr("Зберегти");
                                                     enabled: root.record-lines.length > 0 && !root.comparing;
-                                                    items: root.record-formats;
-                                                    current: root.record-format;
+                                                    more-tip: @tr("Зберегти в іншому форматі");
+                                                    entries: root.record-formats;
                                                     clicked => { root.record-save(root.record-key, root.record-format); }
-                                                    pick(i) => { root.record-save(root.record-key, i); }
+                                                    act(i) => { root.record-save(root.record-key, i.to-float()); }
                                                 }
                                                 if root.confirm-audio: Btn {
                                                     small: true;
                                                     text: @tr("Так, видалити аудіо");
                                                     clicked => { root.record-delete-audio(root.record-key); }
                                                 }
-                                                if !root.record-busy && root.confirm-delete: Btn {
-                                                    small: true;
-                                                    text: @tr("Так, видалити");
-                                                    clicked => { root.record-delete(root.record-key); }
-                                                }
-                                                if root.asking: Btn {
+                                                if root.confirm-audio: Btn {
                                                     small: true;
                                                     text: @tr("Ні");
-                                                    clicked => {
-                                                        root.confirm-delete = false;
-                                                        root.confirm-audio = false;
-                                                    }
+                                                    clicked => { root.confirm-audio = false; }
                                                 }
-                                                if !root.asking: IconBtn {
-                                                    property <MenuEntry> copy: { id: "copy", text: @tr("Копіювати текст"), icon: Icons.copy, enabled: root.record-lines.length > 0 && !root.comparing };
-                                                    property <MenuEntry> details: { id: "details", text: @tr("Відомості"), icon: Icons.info, enabled: true };
-                                                    property <MenuEntry> delete: { id: "delete", text: @tr("Видалити запис"), icon: Icons.trash, enabled: !root.record-busy };
-                                                    property <MenuEntry> audio: { id: "audio", text: @tr("Видалити лише аудіо"), icon: Icons.trash, enabled: !root.record-busy && root.record-has-audio };
+                                                if !root.confirm-audio: IconBtn {
+                                                    property <MenuEntry> copy: { id: "copy", text: @tr("Копіювати текст"), icon: Icons.copy, disabled: root.record-lines.length == 0 || root.comparing };
+                                                    property <MenuEntry> details: { id: "details", text: @tr("Відомості"), icon: OwnIcons.info };
+                                                    property <MenuEntry> delete: { id: "delete", text: @tr("Видалити запис"), icon: Icons.trash, disabled: root.record-busy, danger: Wear.brand };
+                                                    property <MenuEntry> audio: { id: "audio", text: @tr("Видалити лише аудіо"), icon: Icons.trash, disabled: root.record-busy || !root.record-has-audio, danger: Wear.brand };
                                                     icon: Icons.more;
                                                     tip: @tr("Ще");
                                                     entries: root.side ? [self.copy, self.delete, self.audio] : [self.copy, self.details, self.delete, self.audio];
@@ -1777,7 +1644,7 @@ export component SettingsWindow inherits Window {
                                                     height: self.preferred-height;
                                                     padding-left: 4px;
                                                     spacing: 6px;
-                                                    Text {
+                                                    PageText {
                                                         text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
                                                         vertical-alignment: center;
                                                     }
@@ -1820,9 +1687,9 @@ export component SettingsWindow inherits Window {
                                                 Rectangle {
                                                     y: 4px;
                                                     height: details.height;
-                                                    border-radius: 6px;
+                                                    border-radius: Theme.shapes.menu-radius;
                                                     border-width: 1px;
-                                                    border-color: Palette.border;
+                                                    border-color: Theme.outline-variant;
                                                 }
                                                 details := VerticalLayout {
                                                     y: 4px;
@@ -1832,7 +1699,7 @@ export component SettingsWindow inherits Window {
                                                         padding-top: 6px;
                                                         spacing: 4px;
                                                         HorizontalLayout {
-                                                            Text {
+                                                            PageText {
                                                                 text: @tr("Відомості");
                                                                 font-weight: 600;
                                                                 vertical-alignment: center;
@@ -1898,14 +1765,14 @@ export component SettingsWindow inherits Window {
                                                         padding-top: 8px;
                                                         padding-bottom: 8px;
                                                         // beside the list a longer note takes two lines
-                                                        Text {
+                                                        PageText {
                                                             min-height: 18px;
                                                             wrap: word-wrap;
                                                             horizontal-stretch: 1;
                                                             text: root.record-note;
                                                             font-size: 12px;
                                                             vertical-alignment: center;
-                                                            color: Palette.foreground.with-alpha(0.75);
+                                                            color: Theme.on-surface.with-alpha(0.75);
                                                         }
                                                         if root.record-note-news: VerticalLayout {
                                                             padding-left: 10px;
@@ -1933,13 +1800,13 @@ export component SettingsWindow inherits Window {
                                                                 padding-top: 4px;
                                                                 padding-bottom: 4px;
                                                                 spacing: 4px;
-                                                                Text {
+                                                                PageText {
                                                                     horizontal-stretch: 1;
                                                                     text: root.record-hits.length == 0 ? @tr("У тексті цього запису збігів немає") : @tr("Збіг {} з {}", root.record-hit-at + 1, root.record-hits.length);
                                                                     font-size: 12px;
                                                                     overflow: elide;
                                                                     vertical-alignment: center;
-                                                                    color: Palette.foreground.with-alpha(0.75);
+                                                                    color: Theme.on-surface.with-alpha(0.75);
                                                                 }
                                                                 IconBtn {
                                                                     icon: Icons.up;
@@ -1948,7 +1815,7 @@ export component SettingsWindow inherits Window {
                                                                     clicked => { root.record-step-hit(-1); }
                                                                 }
                                                                 IconBtn {
-                                                                    icon: Icons.down;
+                                                                    icon: Icons.chevron;
                                                                     tip: @tr("Наступний збіг");
                                                                     enabled: root.record-hits.length > 0;
                                                                     clicked => { root.record-step-hit(1); }
@@ -2035,7 +1902,7 @@ export component SettingsWindow inherits Window {
                                                             width: back-btn.preferred-width;
                                                             height: back-btn.height;
                                                             border-radius: self.height / 2;
-                                                            background: Palette.background;
+                                                            background: Theme.menu;
                                                             drop-shadow-blur: 8px;
                                                             drop-shadow-color: #0005;
                                                             opacity: root.playback-back-shown ? 1 : 0;
@@ -2043,7 +1910,10 @@ export component SettingsWindow inherits Window {
                                                             animate opacity, y { duration: 180ms; easing: ease-out; }
                                                             back-btn := Btn {
                                                                 width: parent.width;
-                                                                corner-radius: self.height / 2;
+                                                                border-top-left-radius: self.height / 2;
+                                                                border-top-right-radius: self.height / 2;
+                                                                border-bottom-left-radius: self.height / 2;
+                                                                border-bottom-right-radius: self.height / 2;
                                                                 text: @tr("До поточної репліки");
                                                                 enabled: root.playback-back-shown;
                                                                 clicked => { root.playback-away = false; }
@@ -2055,9 +1925,7 @@ export component SettingsWindow inherits Window {
                                                         Line { }
                                                         RecordPlayer {
                                                             duration: root.playback-duration;
-                                                            length: root.playback-length;
                                                             position: root.playback-position;
-                                                            time: root.playback-time;
                                                             playing: root.playback-playing;
                                                             rate: root.playback-rate;
                                                             error: root.playback-error;
@@ -2067,6 +1935,7 @@ export component SettingsWindow inherits Window {
                                                             toggle => { root.playback-toggle(); }
                                                             seek(at) => {
                                                                 root.playback-away = false;
+                                                                root.playback-position = at;
                                                                 root.playback-seek(at);
                                                             }
                                                             skip(by) => {
@@ -2144,7 +2013,7 @@ export component SettingsWindow inherits Window {
                                                     spacing: 20px;
                                                     if root.record-speakers.length > 0 && !root.comparing: VerticalLayout {
                                                         spacing: 8px;
-                                                        Text {
+                                                        PageText {
                                                             text: @tr("Хто говорить");
                                                             font-weight: 600;
                                                         }
@@ -2159,7 +2028,7 @@ export component SettingsWindow inherits Window {
                                                     }
                                                     VerticalLayout {
                                                         spacing: 8px;
-                                                        Text {
+                                                        PageText {
                                                             text: @tr("Категорії");
                                                             font-weight: 600;
                                                         }
@@ -2173,7 +2042,7 @@ export component SettingsWindow inherits Window {
                                                     }
                                                     VerticalLayout {
                                                         spacing: 8px;
-                                                        Text {
+                                                        PageText {
                                                             text: @tr("Відомості");
                                                             font-weight: 600;
                                                         }
@@ -2265,16 +2134,16 @@ export component SettingsWindow inherits Window {
                                                         height: 22px;
                                                         border-radius: 11px;
                                                         border-width: 1.5px;
-                                                        border-color: i < root.presses ? Palette.accent-background : i == root.presses ? Palette.accent-background : Palette.foreground.with-alpha(0.25);
-                                                        background: i < root.presses ? Palette.accent-background : transparent;
+                                                        border-color: i < root.presses ? Theme.primary : i == root.presses ? Theme.primary : Theme.on-surface.with-alpha(0.25);
+                                                        background: i < root.presses ? Theme.primary : transparent;
                                                         animate background, border-color { duration: 150ms; }
-                                                        Text {
+                                                        PageText {
                                                             text: i < root.presses ? "✓" : "\{i + 1}";
                                                             font-size: 12px;
                                                             font-weight: 600;
                                                             horizontal-alignment: center;
                                                             vertical-alignment: center;
-                                                            color: i < root.presses ? Palette.accent-foreground : i == root.presses ? Palette.foreground : Palette.foreground.with-alpha(0.45);
+                                                            color: i < root.presses ? Theme.on-accent : i == root.presses ? Theme.on-surface : Theme.on-surface.with-alpha(0.45);
                                                         }
                                                     }
                                                 }
@@ -2302,12 +2171,12 @@ export component SettingsWindow inherits Window {
                                                 padding-right: 14px;
                                                 spacing: 10px;
                                                 cross-axis-alignment: center;
-                                                Text {
+                                                PageText {
                                                     horizontal-stretch: 1;
                                                     text: root.learn-text;
                                                     vertical-alignment: center;
                                                     wrap: word-wrap;
-                                                    color: Palette.foreground.with-alpha(0.8);
+                                                    color: Theme.on-surface.with-alpha(0.8);
                                                 }
                                                 Btn {
                                                     text: @tr("Скасувати");
@@ -2319,7 +2188,7 @@ export component SettingsWindow inherits Window {
                                         Row {
                                             title: @tr("Esc скасовує запис");
                                             note: @tr("Нічого не вставляється");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.esc-cancels;
                                                 toggled => { root.edited(); }
                                             }
@@ -2393,7 +2262,7 @@ export component SettingsWindow inherits Window {
                                                 current-index <=> root.emoji-place;
                                                 selected => { root.edited(); }
                                             }
-                                            if root.emoji-ready: Toggle {
+                                            if root.emoji-ready: Switch {
                                                 checked <=> root.emoji;
                                                 toggled => { root.edited(); }
                                             }
@@ -2402,7 +2271,7 @@ export component SettingsWindow inherits Window {
                                         Row {
                                             title: @tr("Підлаштовувати текст під поле");
                                             note: @tr("Велика чи маленька літера, пробіли й крапка — як у тексті навколо курсора");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.fit-text;
                                                 toggled => { root.edited(); }
                                             }
@@ -2442,7 +2311,7 @@ export component SettingsWindow inherits Window {
                                                 Line { }
                                                 Row {
                                                     title: @tr("Пробіл після тексту");
-                                                    Toggle {
+                                                    Switch {
                                                         enabled: !root.fit-text;
                                                         checked <=> root.trailing-space;
                                                         toggled => { root.edited(); }
@@ -2458,7 +2327,7 @@ export component SettingsWindow inherits Window {
                                     Card {
                                         Row {
                                             title: @tr("Довгий текст ділити на абзаци");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.paragraphs;
                                                 toggled => { root.edited(); }
                                             }
@@ -2466,7 +2335,7 @@ export component SettingsWindow inherits Window {
                                         Line { }
                                         Row {
                                             title: @tr("Підсилювати тихий голос");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.auto-gain;
                                                 toggled => { root.edited(); }
                                             }
@@ -2513,7 +2382,7 @@ export component SettingsWindow inherits Window {
                                         Row {
                                             title: @tr("Вмикати мікрофон лише під час запису");
                                             note: @tr("Перше слово може трохи обрізатися");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.mic-only;
                                                 toggled => { root.edited(); }
                                             }
@@ -2521,7 +2390,7 @@ export component SettingsWindow inherits Window {
                                         Line { }
                                         Row {
                                             title: @tr("Звук на початку й у кінці запису");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.beep;
                                                 toggled => { root.edited(); }
                                             }
@@ -2538,7 +2407,7 @@ export component SettingsWindow inherits Window {
                             Card {
                                 Row {
                                     title: @tr("Показувати індикатор запису");
-                                    Toggle {
+                                    Switch {
                                         checked <=> root.overlay;
                                         toggled => { root.edited(); }
                                     }
@@ -2560,7 +2429,7 @@ export component SettingsWindow inherits Window {
                                     side: root.side-margin;
                                     size: root.size;
                                     transparency: root.transparency;
-                                    light: root.theme == 1 || (root.theme == 0 && Palette.color-scheme == ColorScheme.light);
+                                    light: root.theme == 1 || (root.theme == 0 && Wear.light);
                                     enabled: root.overlay;
                                     picked(i) => { root.pick(i); }
                                 }
@@ -2572,9 +2441,9 @@ export component SettingsWindow inherits Window {
                                     alignment: start;
                                     spacing: 4px;
                                     opacity: root.overlay ? 1 : 0.45;
-                                    Text {
+                                    PageText {
                                         text: @tr("Тема");
-                                        color: Palette.foreground;
+                                        color: Theme.on-surface;
                                     }
                                     Choice {
                                         enabled: root.overlay;
@@ -2584,17 +2453,17 @@ export component SettingsWindow inherits Window {
                                     }
                                     Rectangle { height: 8px; }
                                     HorizontalLayout {
-                                        Text {
+                                        PageText {
                                             text: root.position < 3 ? @tr("Відступ згори") : @tr("Відступ знизу");
-                                            color: Palette.foreground;
+                                            color: Theme.on-surface;
                                         }
-                                        Text {
+                                        PageText {
                                             horizontal-alignment: right;
                                             text: @tr("{} пкс", root.margin);
-                                            color: Palette.foreground.with-alpha(0.75);
+                                            color: Theme.on-surface.with-alpha(0.75);
                                         }
                                     }
-                                    Range {
+                                    Slider {
                                         enabled: root.overlay;
                                         minimum: 0;
                                         maximum: 600;
@@ -2608,17 +2477,17 @@ export component SettingsWindow inherits Window {
                                     HorizontalLayout {
                                         opacity: Math.mod(root.position, 3) == 1 ? 0.45 : 1;
                                         animate opacity { duration: 150ms; }
-                                        Text {
+                                        PageText {
                                             text: @tr("Відступ збоку");
-                                            color: Palette.foreground;
+                                            color: Theme.on-surface;
                                         }
-                                        Text {
+                                        PageText {
                                             horizontal-alignment: right;
                                             text: @tr("{} пкс", root.side-margin);
-                                            color: Palette.foreground.with-alpha(0.75);
+                                            color: Theme.on-surface.with-alpha(0.75);
                                         }
                                     }
-                                    Range {
+                                    Slider {
                                         enabled: root.overlay && Math.mod(root.position, 3) != 1;
                                         minimum: 0;
                                         maximum: 600;
@@ -2637,7 +2506,7 @@ export component SettingsWindow inherits Window {
                                     Row {
                                         title: @tr("Розмір");
                                         enabled: root.overlay;
-                                        Range {
+                                        Slider {
                                             width: root.width >= 1200px ? 130px : 200px;
                                             enabled: root.overlay;
                                             minimum: 70;
@@ -2648,7 +2517,7 @@ export component SettingsWindow inherits Window {
                                                 root.edited();
                                             }
                                         }
-                                        Text {
+                                        PageText {
                                             width: 56px;
                                             horizontal-alignment: right;
                                             text: root.size + " %";
@@ -2658,7 +2527,7 @@ export component SettingsWindow inherits Window {
                                     Row {
                                         title: @tr("Прозорість фону");
                                         enabled: root.overlay;
-                                        Range {
+                                        Slider {
                                             width: root.width >= 1200px ? 130px : 200px;
                                             enabled: root.overlay;
                                             minimum: 0;
@@ -2670,7 +2539,7 @@ export component SettingsWindow inherits Window {
                                                 root.edited();
                                             }
                                         }
-                                        Text {
+                                        PageText {
                                             width: 56px;
                                             horizontal-alignment: right;
                                             text: root.transparency + " %";
@@ -2689,6 +2558,16 @@ export component SettingsWindow inherits Window {
                                     wide: root.wide;
                                     Card {
                                         Row {
+                                            title: @tr("Вигляд");
+                                            Segmented {
+                                                horizontal-stretch: 0;
+                                                model: [@tr("Фірмовий"), @tr("Як у Windows")];
+                                                current-index <=> root.look;
+                                                selected => { root.edited(); }
+                                            }
+                                        }
+                                        Line { }
+                                        Row {
                                             title: @tr("Мова програми");
                                             Choice {
                                                 width: 230px;
@@ -2701,7 +2580,7 @@ export component SettingsWindow inherits Window {
                                         Line { }
                                         Row {
                                             title: @tr("Запускати разом із Windows");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.autostart;
                                                 toggled => { root.edited(); }
                                             }
@@ -2710,7 +2589,7 @@ export component SettingsWindow inherits Window {
                                         Row {
                                             title: @tr("Автоматично перевіряти оновлення");
                                             note: @tr("Покаже, що нового, а встановлювати чи ні, вирішите ви");
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.check-updates;
                                                 toggled => { root.edited(); }
                                             }
@@ -2719,7 +2598,7 @@ export component SettingsWindow inherits Window {
                                         Row {
                                             title: @tr("Автоматично встановлювати оновлення");
                                             note: @tr("Нова версія встановиться сама, коли ви не користуєтеся Movo");
-                                            Toggle {
+                                            Switch {
                                                 enabled: root.check-updates;
                                                 checked <=> root.auto-update;
                                                 toggled => { root.edited(); }
@@ -2733,10 +2612,10 @@ export component SettingsWindow inherits Window {
                                 Half {
                                     second: true;
                                     wide: root.wide;
-                                    if !root.wide: Text {
+                                    if !root.wide: PageText {
                                         text: @tr("Швидкодія");
                                         font-size: 12px;
-                                        color: Palette.foreground.with-alpha(0.65);
+                                        color: Theme.on-surface.with-alpha(0.65);
                                     }
                                     Card {
                                         Row {
@@ -2772,18 +2651,18 @@ export component SettingsWindow inherits Window {
                             fill: true;
                             HorizontalLayout {
                                 padding-left: 4px;
-                                Text {
+                                PageText {
                                     text: @tr("Моделі");
-                                    font-size: 17px;
+                                    font-size: Theme.font-title;
                                     font-weight: 600;
                                     vertical-alignment: center;
                                     horizontal-stretch: 1;
                                 }
-                                Text {
+                                PageText {
                                     text: @tr("Моделі займають {}", root.models-total);
                                     font-size: 12px;
                                     vertical-alignment: center;
-                                    color: Palette.foreground.with-alpha(0.65);
+                                    color: Theme.on-surface.with-alpha(0.65);
                                 }
                             }
                             HorizontalLayout {
@@ -2826,16 +2705,16 @@ export component SettingsWindow inherits Window {
                                                 if root.model-open == m.id: VerticalLayout {
                                                     padding: 16px;
                                                     spacing: 10px;
-                                                    Text {
+                                                    PageText {
                                                         text: m.name;
                                                         font-size: 15px;
                                                         font-weight: 600;
                                                         wrap: word-wrap;
                                                     }
-                                                    Text {
+                                                    PageText {
                                                         text: m.about;
                                                         wrap: word-wrap;
-                                                        color: Palette.foreground.with-alpha(0.85);
+                                                        color: Theme.on-surface.with-alpha(0.85);
                                                     }
                                                     VerticalLayout {
                                                         spacing: 6px;
@@ -2853,17 +2732,17 @@ export component SettingsWindow inherits Window {
                                                         }
                                                         HorizontalLayout {
                                                             spacing: 12px;
-                                                            Text {
+                                                            PageText {
                                                                 width: 130px;
                                                                 text: @tr("Ліцензія");
                                                                 font-size: 12px;
-                                                                color: Palette.foreground.with-alpha(0.65);
+                                                                color: Theme.on-surface.with-alpha(0.65);
                                                             }
-                                                            Text {
+                                                            PageText {
                                                                 horizontal-stretch: 1;
                                                                 text: m.license;
                                                                 font-size: 12px;
-                                                                color: m.license-url != "" ? Palette.accent-background : Palette.foreground;
+                                                                color: m.license-url != "" ? Theme.primary : Theme.on-surface;
                                                                 TouchArea {
                                                                     enabled: m.license-url != "";
                                                                     mouse-cursor: self.enabled ? pointer : default;
@@ -2878,11 +2757,11 @@ export component SettingsWindow inherits Window {
                                                     }
                                                     if m.credits.length > 0: VerticalLayout {
                                                         spacing: 2px;
-                                                        for c in m.credits: Text {
+                                                        for c in m.credits: PageText {
                                                             text: c;
                                                             font-size: 12px;
                                                             wrap: word-wrap;
-                                                            color: Palette.foreground.with-alpha(0.75);
+                                                            color: Theme.on-surface.with-alpha(0.75);
                                                         }
                                                     }
                                                     Line { }
@@ -2894,42 +2773,42 @@ export component SettingsWindow inherits Window {
                                                             height: 6px;
                                                             y: (parent.height - self.height) / 2;
                                                             border-radius: 3px;
-                                                            background: Palette.foreground.with-alpha(0.12);
+                                                            background: Theme.on-surface.with-alpha(0.12);
                                                             Rectangle {
                                                                 x: 0;
                                                                 width: parent.width * clamp(m.percent, 0, 100) / 100;
                                                                 border-radius: 3px;
-                                                                background: Palette.accent-background;
+                                                                background: Theme.primary;
                                                                 animate width { duration: 200ms; }
                                                             }
                                                         }
-                                                        Text {
+                                                        PageText {
                                                             text: "\{Math.round(m.percent)}%";
                                                             font-size: 12px;
                                                             vertical-alignment: center;
                                                         }
                                                     }
-                                                    if m.state == 0 || m.state == 4 || m.in-use || m.problem != "": Text {
+                                                    if m.state == 0 || m.state == 4 || m.in-use || m.problem != "": PageText {
                                                         text: m.problem != "" ? m.problem
                                                             : m.state == 0 ? @tr("Вбудована в програму, видалити її не можна.")
                                                             : m.state == 4 ? @tr("Файли моделі пошкоджено або видалено. Завантажте її ще раз.")
                                                             : @tr("Зараз ця модель працює із записом, тому видалити її не можна.");
                                                         font-size: 12px;
                                                         wrap: word-wrap;
-                                                        color: m.problem != "" || m.state == 4 ? #d1495b : Palette.foreground.with-alpha(0.75);
+                                                        color: m.problem != "" || m.state == 4 ? Wear.bad : Theme.on-surface.with-alpha(0.75);
                                                     }
-                                                    if m.records && root.records-model == m.id: Text {
+                                                    if m.records && root.records-model == m.id: PageText {
                                                         text: m.state == 0 || m.state == 3 ? @tr("Цією моделлю розпізнається текст записів.")
                                                             : @tr("Вибрана для записів. Поки вона не готова, текст розпізнає вбудована модель.");
                                                         font-size: 12px;
                                                         wrap: word-wrap;
-                                                        color: Palette.foreground.with-alpha(0.75);
+                                                        color: Theme.on-surface.with-alpha(0.75);
                                                     }
-                                                    if m.summaries && root.summary-model == m.id && m.state == 3: Text {
+                                                    if m.summaries && root.summary-model == m.id && m.state == 3: PageText {
                                                         text: @tr("Цією моделлю робляться підсумки записів.");
                                                         font-size: 12px;
                                                         wrap: word-wrap;
-                                                        color: Palette.foreground.with-alpha(0.75);
+                                                        color: Theme.on-surface.with-alpha(0.75);
                                                     }
                                                     HorizontalLayout {
                                                         spacing: 8px;
@@ -3045,7 +2924,7 @@ export component SettingsWindow inherits Window {
                                                 text: @tr("Відкрити папку");
                                                 clicked => { root.open-dictations(); }
                                             }
-                                            Toggle {
+                                            Switch {
                                                 checked <=> root.keep-dictations;
                                                 toggled => { root.edited(); }
                                             }
@@ -3070,10 +2949,10 @@ export component SettingsWindow inherits Window {
                         // a new version is there: said on every section but Про програму, which says it itself
                         HorizontalLayout {
                             spacing: 8px;
-                            Text {
+                            PageText {
                                 text: @tr("Є нова версія {}", root.update-version);
                                 vertical-alignment: center;
-                                color: Palette.accent-background;
+                                color: Theme.primary;
                             }
                             Btn {
                                 text: @tr("Оновити…");
@@ -3083,6 +2962,22 @@ export component SettingsWindow inherits Window {
                         Rectangle { horizontal-stretch: 1; }
                     }
                 }
+            }
+        }
+        Modal {
+            shown: root.deleting;
+            danger: true;
+            panel-width: 420px;
+            title: @tr("Видалити запис?");
+            close-tip: @tr("Закрити");
+            cancel-text: @tr("Скасувати");
+            accept-text: @tr("Видалити");
+            close => { root.confirm-delete = false; }
+            accepted => { root.record-delete(root.record-key); }
+            PageText {
+                text: @tr("Текст, підсумок і аудіо буде видалено. Повернути їх не можна.");
+                color: Theme.on-surface-variant;
+                wrap: word-wrap;
             }
         }
         DataFolderDialog {

@@ -1,12 +1,12 @@
 // How conversations are recorded and written, in a window over the records. `edited` after each change.
 
-import { Toggle, Choice } from "controls.slint";
+import { Switch, Choice, Modal } from "controls.slint";
 import { Card, Line, Row } from "parts.slint";
-import { Dialog } from "dialog.slint";
 import { SummarySettings } from "summary-rules.slint";
 import { SummaryServer } from "summary-server.slint";
 
-export component RecordSettings inherits Dialog {
+export component RecordSettings inherits Modal {
+    close-tip: @tr("Закрити");
     in-out property <bool> offer;
     in-out property <bool> speakers;
     in-out property <bool> drop-echo;
@@ -18,13 +18,15 @@ export component RecordSettings inherits Dialog {
     callback edited();
     callback models();
     title: @tr("Налаштування запису");
+    panel-width: 640px;
+    panel-height: 440px;
     // a server makes no summaries by itself
     tabs: SummaryServer.used ? [@tr("Запис"), @tr("Текст")] : [@tr("Запис"), @tr("Текст"), @tr("Підсумки")];
     if root.tab == 0: Card {
         Row {
             title: @tr("Пропонувати запис, коли програма починає дзвінок");
             note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
-            Toggle {
+            Switch {
                 checked <=> root.offer;
                 toggled => { root.edited(); }
             }
@@ -33,7 +35,7 @@ export component RecordSettings inherits Dialog {
         Row {
             title: @tr("Прибирати луну з колонок");
             note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
-            Toggle {
+            Switch {
                 checked <=> root.drop-echo;
                 toggled => { root.edited(); }
             }
@@ -42,7 +44,7 @@ export component RecordSettings inherits Dialog {
         Row {
             title: @tr("Зберігати аудіо");
             note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
-            Toggle {
+            Switch {
                 checked <=> root.keep-audio;
                 toggled => { root.edited(); }
             }
@@ -51,7 +53,7 @@ export component RecordSettings inherits Dialog {
         Row {
             title: @tr("Видаляти записи разом із програмою");
             note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
-            Toggle {
+            Switch {
                 checked <=> root.delete-on-uninstall;
                 toggled => { root.edited(); }
             }
@@ -64,7 +66,7 @@ export component RecordSettings inherits Dialog {
         Row {
             title: @tr("Розрізняти співрозмовників");
             note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
-            Toggle {
+            Switch {
                 checked <=> root.speakers;
                 toggled => { root.edited(); }
             }
@@ -84,7 +86,7 @@ export component RecordSettings inherits Dialog {
         Row {
             title: @tr("Показувати текст під час запису");
             note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
-            Toggle {
+            Switch {
                 checked <=> root.live-text;
                 toggled => { root.edited(); }
             }

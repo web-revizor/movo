@@ -1,8 +1,9 @@
 // The summary of a record: the tab beside its text. The values and the answers go through the global `Summary`, filled by
 // crates/settings-window/src/summary.rs.
 
-import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
-import { Btn, Choice, IconBtn, Icons, MenuEntry, Toggle } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Btn, Choice, IconBtn, MenuEntry, Switch, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
+import { PageText, Wear } from "look.slint";
 import { ChooseBar, PickBtns } from "record-compare.slint";
 import { SummaryServer } from "summary-server.slint";
 
@@ -113,12 +114,12 @@ export component SummaryTabs inherits HorizontalLayout {
         tools := HorizontalLayout {
             spacing: 6px;
             IconBtn {
-                icon: "M 12 5 v 14 M 5 12 h 14";
+                icon: OwnIcons.add;
                 tip: @tr("Додати пункт");
                 entries: [
-                    { id: "1", text: @tr("Рішення"), icon: "", enabled: true },
-                    { id: "2", text: @tr("Завдання"), icon: "", enabled: true },
-                    { id: "3", text: @tr("Відкрите питання"), icon: "", enabled: true },
+                    { id: "1", text: @tr("Рішення") },
+                    { id: "2", text: @tr("Завдання") },
+                    { id: "3", text: @tr("Відкрите питання") },
                 ];
                 act(id) => { Summary.edit(id.to-float(), -1); }
             }
@@ -128,12 +129,13 @@ export component SummaryTabs inherits HorizontalLayout {
                 clicked => { Summary.copy(); }
             }
             IconBtn {
-                icon: Icons.again;
+                icon: Icons.again-sound;
+                icon-size: 20px;
                 tip: @tr("Зробити ще раз");
                 enabled: Summary.state != 3;
                 entries: [
-                    { id: "quick", text: @tr("Швидко"), icon: "", enabled: true },
-                    { id: "detailed", text: @tr("Докладно, довше"), icon: "", enabled: true },
+                    { id: "quick", text: @tr("Швидко") },
+                    { id: "detailed", text: @tr("Докладно, довше") },
                 ];
                 act(id) => { Summary.make-as(id == "detailed"); }
             }
@@ -147,26 +149,26 @@ component Progress inherits Rectangle {
     height: 4px;
     border-radius: 2px;
     clip: true;
-    background: Palette.foreground.with-alpha(0.12);
+    background: Theme.on-surface.with-alpha(0.12);
     if root.percent >= 0: Rectangle {
         x: 0px;
         width: parent.width * clamp(root.percent / 100, 0, 1);
         border-radius: 2px;
-        background: Palette.accent-background;
+        background: Theme.primary;
         animate width { duration: 250ms; easing: ease-out; }
     }
     if root.percent < 0: Rectangle {
         x: -self.width + (parent.width + self.width) * root.pass;
         width: parent.width * 0.3;
         border-radius: 2px;
-        background: Palette.accent-background;
+        background: Theme.primary;
     }
 }
 
-component Dim inherits Text {
+component Dim inherits PageText {
     wrap: word-wrap;
     font-size: 12px;
-    color: Palette.foreground.with-alpha(0.65);
+    color: Theme.on-surface.with-alpha(0.65);
 }
 
 // a point's words, and for a task who and when. Enter keeps, Esc leaves it as it was
@@ -194,18 +196,18 @@ component PointEditor inherits Rectangle {
         padding-bottom: 8px;
         spacing: 8px;
         Rectangle {
-            border-radius: 5px;
+            border-radius: Look.radius + 1px;
             border-width: 1px;
-            border-color: words.has-focus ? Palette.accent-background : Palette.border;
-            background: Palette.control-background;
+            border-color: words.has-focus ? Theme.primary : Theme.select-line;
+            background: Theme.field;
             VerticalLayout {
                 padding: 8px;
                 words := TextInput {
                     wrap: word-wrap;
                     single-line: false;
-                    color: Palette.foreground;
-                    selection-background-color: Palette.selection-background;
-                    selection-foreground-color: Palette.selection-foreground;
+                    color: Theme.on-surface;
+                    selection-background-color: Theme.primary-container;
+                    selection-foreground-color: Theme.on-accent;
                     accessible-role: text-input;
                     accessible-label: @tr("Текст пункту");
                     key-pressed(e) => {
@@ -232,9 +234,9 @@ component PointEditor inherits Rectangle {
                 horizontal-stretch: 1;
                 model: Summary.speakers;
             }
-            due := LineEdit {
+            due := TextLine {
                 horizontal-stretch: 1;
-                placeholder-text: @tr("Коли");
+                placeholder: @tr("Коли");
                 accepted => {
                     if words.text != "" {
                         root.keep(words.text);
@@ -283,7 +285,7 @@ component SummaryItem inherits Rectangle {
     init => { root.here = true; }
     opacity: root.here ? 1 : 0;
     animate opacity { duration: 250ms; easing: ease-out; }
-    background: root.links && touch.has-hover ? Palette.foreground.with-alpha(0.05) : transparent;
+    background: root.links && touch.has-hover ? Theme.on-surface.with-alpha(0.05) : transparent;
     animate background { duration: 120ms; }
     accessible-role: list-item;
     accessible-label: root.item.text;
@@ -310,17 +312,17 @@ component SummaryItem inherits Rectangle {
             horizontal-stretch: 1;
             alignment: start;
             spacing: 2px;
-            Text {
+            PageText {
                 text: root.item.text;
                 wrap: word-wrap;
                 font-weight: root.item.kind == 0 ? 600 : 400;
             }
             if root.item.note != "": Dim { text: root.item.note; }
         }
-        if root.item.time != "": Text {
+        if root.item.time != "": PageText {
             text: root.item.time;
             font-size: 12px;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
         }
         if root.editable: VerticalLayout {
             alignment: start;
@@ -333,7 +335,7 @@ component SummaryItem inherits Rectangle {
                     flat: true;
                     icon: Icons.pencil;
                     tip: @tr("Виправити");
-                    opacity: touch.has-hover || self.has-hover || self.focused ? 1 : 0;
+                    opacity: touch.has-hover || self.has-hover || self.focus-seen ? 1 : 0;
                     animate opacity { duration: 120ms; }
                     clicked => { Summary.edit(root.item.part, root.item.at); }
                 }
@@ -349,11 +351,11 @@ component Offer inherits VerticalLayout {
     alignment: center;
     padding: 24px;
     spacing: 14px;
-    Text {
+    PageText {
         text: root.text;
         wrap: word-wrap;
         horizontal-alignment: center;
-        color: Palette.foreground.with-alpha(0.75);
+        color: Theme.on-surface.with-alpha(0.75);
     }
     HorizontalLayout {
         alignment: center;
@@ -382,17 +384,17 @@ component Side inherits VerticalLayout {
     in property <string> note;
     in property <bool> on;
     spacing: 1px;
-    Text {
+    PageText {
         text: root.title;
         font-size: 12px;
         font-weight: root.on ? 600 : 400;
-        color: Palette.foreground.with-alpha(root.on ? 0.9 : 0.55);
+        color: Theme.on-surface.with-alpha(root.on ? 0.9 : 0.55);
     }
-    Text {
+    PageText {
         text: root.text != "" ? root.text : @tr("Немає");
         wrap: word-wrap;
         font-italic: root.text == "";
-        color: Palette.foreground.with-alpha(root.on ? 1 : 0.55);
+        color: Theme.on-surface.with-alpha(root.on ? 1 : 0.55);
         animate color { duration: 150ms; }
     }
     if root.note != "": Dim { text: root.note; }
@@ -404,17 +406,17 @@ component ChangeItem inherits VerticalLayout {
         padding-left: 14px;
         padding-top: 10px;
         padding-bottom: 4px;
-        Text {
+        PageText {
             text: root.item.heading;
             font-weight: 600;
         }
     }
     Rectangle {
-        background: root.item.same ? transparent : Palette.foreground.with-alpha(0.04);
+        background: root.item.same ? transparent : Theme.on-surface.with-alpha(0.04);
         if !root.item.same: Rectangle {
             x: 0px;
             width: 3px;
-            background: Palette.foreground.with-alpha(0.45);
+            background: Theme.on-surface.with-alpha(0.45);
         }
         HorizontalLayout {
             padding: 14px;
@@ -424,7 +426,7 @@ component ChangeItem inherits VerticalLayout {
             if root.item.same: VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
-                Text {
+                PageText {
                     text: root.item.new;
                     wrap: word-wrap;
                 }
@@ -466,21 +468,21 @@ component SummaryChoose inherits VerticalLayout {
         VerticalLayout {
             horizontal-stretch: 1;
             spacing: 3px;
-            Text {
+            PageText {
                 text: @tr("Порівняйте підсумки");
                 font-size: 15px;
                 font-weight: 600;
             }
             Dim { text: @tr("Ваші виправлення лишаються, доки ви не виберете нове."); }
         }
-        Text {
+        PageText {
             text: @tr("Лише зміни");
             font-size: 12px;
             vertical-alignment: center;
         }
         VerticalLayout {
             alignment: center;
-            Toggle {
+            Switch {
                 checked <=> Summary.only-changes;
                 toggled => { Summary.only-changes-toggled(); }
             }
@@ -488,7 +490,7 @@ component SummaryChoose inherits VerticalLayout {
     }
     Rectangle {
         height: 1px;
-        background: Palette.border;
+        background: Wear.rule;
     }
     ScrollView {
         vertical-stretch: 1;
@@ -527,7 +529,7 @@ export component SummaryPane inherits VerticalLayout {
             spacing: 8px;
             HorizontalLayout {
                 spacing: 10px;
-                Text {
+                PageText {
                     horizontal-stretch: 1;
                     wrap: word-wrap;
                     vertical-alignment: center;

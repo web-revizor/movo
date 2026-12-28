@@ -1,7 +1,7 @@
 // How summaries are made and which records get one by themselves: a tab of the recording settings. The values and the
 // answers go through the global `SummaryRules`, filled by crates/settings-window/src/summary_rules.rs.
 
-import { Btn, Toggle } from "controls.slint";
+import { Btn, Switch } from "controls.slint";
 import { Card, Row } from "parts.slint";
 import { AgentRule, RuleCard } from "agents.slint";
 
@@ -37,7 +37,7 @@ export component SummarySettings inherits VerticalLayout {
         Row {
             title: @tr("Докладний підсумок");
             note: @tr("Для довгих розмов: знаходить більше рішень і завдань, але працює в кілька разів довше");
-            Toggle {
+            Switch {
                 checked <=> SummaryRules.detailed;
                 toggled => { SummaryRules.detail(self.checked); }
             }

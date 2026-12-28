@@ -1,8 +1,8 @@
 // Words of a record Movo is not sure of: the question above the text and the one a click on such a word opens. The values
 // and the answers go through the global `Unsure`, filled by crates/settings-window/src/unsure.rs.
 
-import { Palette, LineEdit } from "std-widgets.slint";
-import { Btn, IconBtn, Icons } from "controls.slint";
+import { Btn, IconBtn, Theme, Icons, TextLine } from "controls.slint";
+import { PageText, Wear } from "look.slint";
 import { Line } from "parts.slint";
 import { Popover } from "people.slint";
 import { WordPiece } from "record-player.slint";
@@ -44,19 +44,19 @@ component MarkedWord inherits Rectangle {
     in property <string> text;
     in property <bool> fixed;
     callback clicked();
-    property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    property <bool> dark: Wear.dark;
     property <color> line: root.fixed ? (root.dark ? #8fd6a0 : #1d7a3a) : (root.dark ? #e8c06a : #8a5a00);
     width: name.preferred-width;
     height: name.preferred-height;
     border-radius: 2px;
-    background: Palette.foreground.with-alpha(ta.has-hover || fs.has-focus ? 0.12 : 0);
+    background: Theme.on-surface.with-alpha(ta.has-hover || fs.has-focus ? 0.12 : 0);
     animate background { duration: 120ms; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
-    name := Text {
+    name := PageText {
         text: root.text;
-        color: Palette.foreground;
+        color: Theme.on-surface;
     }
     if root.fixed: Rectangle {
         y: parent.height - 2px;
@@ -97,18 +97,18 @@ export component MarkedText inherits FlexboxLayout {
     spacing-vertical: 0px;
     alignment: start;
     for w in root.words: HorizontalLayout {
-        if w.before != "": Text {
+        if w.before != "": PageText {
             text: w.before;
-            color: Palette.foreground;
+            color: Theme.on-surface;
         }
         if w.mark > 0: MarkedWord {
             text: w.word;
             fixed: w.mark == 2;
             clicked => { root.clicked(w.n, self.absolute-position.x); }
         }
-        if w.after != "": Text {
+        if w.after != "": PageText {
             text: w.after;
-            color: Palette.foreground;
+            color: Theme.on-surface;
         }
     }
 }
@@ -121,12 +121,12 @@ component HeardChip inherits Rectangle {
     width: min(260px, name.preferred-width) + (root.removable ? 34px : 20px);
     height: 26px;
     border-radius: 13px;
-    background: Palette.foreground.with-alpha(ta.has-hover || fs.has-focus ? 0.16 : 0.09);
+    background: Theme.on-surface.with-alpha(ta.has-hover || fs.has-focus ? 0.16 : 0.09);
     animate background { duration: 120ms; }
     accessible-role: button;
     accessible-label: @tr("Писати «{}»", root.text);
     accessible-action-default => { root.taken(); }
-    name := Text {
+    name := PageText {
         x: 10px;
         width: min(260px, self.preferred-width);
         height: parent.height;
@@ -154,7 +154,7 @@ component HeardChip inherits Rectangle {
         width: 20px;
         height: 20px;
         border-radius: 10px;
-        background: x-ta.has-hover || x-fs.has-focus ? Palette.foreground.with-alpha(0.16) : transparent;
+        background: x-ta.has-hover || x-fs.has-focus ? Theme.on-surface.with-alpha(0.16) : transparent;
         animate background { duration: 120ms; }
         accessible-role: button;
         accessible-label: @tr("Прибрати «{}»", root.text);
@@ -165,7 +165,7 @@ component HeardChip inherits Rectangle {
             viewbox-width: 24;
             viewbox-height: 24;
             commands: Icons.close;
-            stroke: Palette.foreground.with-alpha(0.75);
+            stroke: Theme.on-surface.with-alpha(0.75);
             stroke-width: 1.4px;
             fill: transparent;
         }
@@ -223,17 +223,17 @@ component Ask inherits VerticalLayout {
                 }
             }
         }
-        if root.q.known == "": Text {
+        if root.q.known == "": PageText {
             height: 32px;
             text: "→";
             vertical-alignment: center;
-            color: Palette.foreground.with-alpha(0.6);
+            color: Theme.on-surface.with-alpha(0.6);
         }
         if root.q.known == "": VerticalLayout {
             alignment: start;
-            field := LineEdit {
+            field := TextLine {
                 width: root.top ? 200px : 150px;
-                placeholder-text: @tr("Писати так");
+                placeholder: @tr("Писати так");
                 text <=> root.write;
                 init => { self.focus(); }
                 accepted => { root.give(); }
@@ -289,7 +289,7 @@ export component UnsureStrip inherits Rectangle {
             spacing: 6px;
             HorizontalLayout {
                 spacing: 8px;
-                Text {
+                PageText {
                     horizontal-stretch: 1;
                     min-height: 26px;
                     text: Unsure.note != "" ? Unsure.note : !root.asking ? Unsure.left : Unsure.top.known != "" ? @tr("Можливо, це «{}»?", Unsure.top.known) : @tr("Як правильно?");
@@ -297,11 +297,11 @@ export component UnsureStrip inherits Rectangle {
                     wrap: word-wrap;
                     vertical-alignment: center;
                 }
-                if root.asking: Text {
+                if root.asking: PageText {
                     text: Unsure.number;
                     font-size: 12px;
                     vertical-alignment: center;
-                    color: Palette.foreground.with-alpha(0.7);
+                    color: Theme.on-surface.with-alpha(0.7);
                 }
                 if root.asking: VerticalLayout {
                     alignment: center;
@@ -360,7 +360,7 @@ export component UnsureWord inherits Popover {
     VerticalLayout {
         padding: 6px;
         spacing: 8px;
-        Text {
+        PageText {
             text: Unsure.word.fixed ? @tr("Movo чув «{}»", Unsure.word.heard[0]) : Unsure.word.known != "" ? @tr("Можливо, це «{}»?", Unsure.word.known) : @tr("Як правильно?");
             font-weight: 600;
             wrap: word-wrap;

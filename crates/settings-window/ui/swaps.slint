@@ -1,8 +1,9 @@
 // The section «Заміни» and the question a word of a record opens. The values and the answers go through the global
 // `Swaps`, filled by crates/settings-window/src/swaps.rs.
 
-import { Palette, ScrollView, LineEdit } from "std-widgets.slint";
-import { Btn, IconBtn, Icons, Toggle } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Btn, IconBtn, Switch, Theme, Icons, TextLine } from "controls.slint";
+import { PageText } from "look.slint";
 import { Card, Line, Half } from "parts.slint";
 import { Note, Popover, Title } from "people.slint";
 
@@ -42,7 +43,7 @@ component Switch inherits HorizontalLayout {
     callback toggled();
     spacing: 12px;
     height: 34px;
-    Text {
+    PageText {
         horizontal-stretch: 1;
         text: root.text;
         vertical-alignment: center;
@@ -50,7 +51,7 @@ component Switch inherits HorizontalLayout {
     }
     VerticalLayout {
         alignment: center;
-        Toggle {
+        Switch {
             checked <=> root.on;
             toggled => { root.toggled(); }
         }
@@ -63,11 +64,11 @@ component Chip inherits Rectangle {
     width: min(260px, name.preferred-width) + 34px;
     height: 26px;
     border-radius: 13px;
-    background: Palette.foreground.with-alpha(0.09);
+    background: Theme.on-surface.with-alpha(0.09);
     opacity: 0;
     init => { self.opacity = 1; }
     animate opacity { duration: 160ms; }
-    name := Text {
+    name := PageText {
         x: 10px;
         width: parent.width - 34px;
         height: parent.height;
@@ -82,7 +83,7 @@ component Chip inherits Rectangle {
         width: 20px;
         height: 20px;
         border-radius: 10px;
-        background: ta.has-hover || fs.has-focus ? Palette.foreground.with-alpha(0.14) : transparent;
+        background: ta.has-hover || fs.has-focus ? Theme.on-surface.with-alpha(0.14) : transparent;
         animate background { duration: 120ms; }
         accessible-role: button;
         accessible-label: @tr("Прибрати «{}»", root.text);
@@ -93,7 +94,7 @@ component Chip inherits Rectangle {
             viewbox-width: 24;
             viewbox-height: 24;
             commands: Icons.close;
-            stroke: Palette.foreground.with-alpha(0.75);
+            stroke: Theme.on-surface.with-alpha(0.75);
             stroke-width: 1.4px;
             fill: transparent;
         }
@@ -162,9 +163,9 @@ component SwapLine inherits Rectangle {
                     text: h;
                     cut => { Swaps.unhear(root.index, j); }
                 }
-                more := LineEdit {
+                more := TextLine {
                     width: 150px;
-                    placeholder-text: root.swap.heard.length == 0 ? @tr("Що чує Movo") : @tr("ще варіант");
+                    placeholder: root.swap.heard.length == 0 ? @tr("Що чує Movo") : @tr("ще варіант");
                     function give() {
                         let t = self.text;
                         self.text = "";
@@ -185,17 +186,17 @@ component SwapLine inherits Rectangle {
                     }
                 }
             }
-            Text {
+            PageText {
                 height: 32px;
                 text: "→";
                 vertical-alignment: center;
-                color: Palette.foreground.with-alpha(0.6);
+                color: Theme.on-surface.with-alpha(0.6);
             }
             VerticalLayout {
                 alignment: start;
-                LineEdit {
+                TextLine {
                     width: 220px;
-                    placeholder-text: @tr("Писати так");
+                    placeholder: @tr("Писати так");
                     init => { self.text = root.swap.write; }
                     edited(t) => { Swaps.write(root.index, t); }
                 }
@@ -223,14 +224,14 @@ component TrySwaps inherits Card {
         padding: 14px;
         spacing: 8px;
         Title { text: @tr("Перевірити"); }
-        LineEdit {
-            placeholder-text: @tr("Напишіть фразу для перевірки");
+        TextLine {
+            placeholder: @tr("Напишіть фразу для перевірки");
             text <=> Swaps.try-text;
             edited(t) => { Swaps.try(t); }
         }
         if Swaps.try-text != "": StyledText {
             text: Swaps.try-result;
-            default-color: Palette.foreground;
+            default-color: Theme.on-surface;
         }
     }
 }
@@ -243,9 +244,9 @@ export component SwapsPage inherits VerticalLayout {
         padding-left: 4px;
         padding-right: 12px;
         spacing: 8px;
-        Text {
+        PageText {
             text: @tr("Заміни");
-            font-size: 17px;
+            font-size: Theme.font-title;
             font-weight: 600;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -270,7 +271,7 @@ export component SwapsPage inherits VerticalLayout {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 4px;
-                    Text {
+                    PageText {
                         text: @tr("Не вдалося прочитати список замін. Виправте або видаліть цей файл і запустіть Movo ще раз.");
                         wrap: word-wrap;
                     }
@@ -316,7 +317,7 @@ export component SwapsPage inherits VerticalLayout {
                             if Swaps.rows.length == 0: VerticalLayout {
                                 padding-bottom: 6px;
                                 spacing: 4px;
-                                Text {
+                                PageText {
                                     text: @tr("Додайте слово, яке Movo постійно пише неправильно.");
                                     wrap: word-wrap;
                                 }
@@ -364,12 +365,12 @@ export component WordSwap inherits Popover {
     VerticalLayout {
         padding: 6px;
         spacing: 8px;
-        Text {
+        PageText {
             text: @tr("Завжди писати «{}» як", root.word);
             wrap: word-wrap;
         }
-        as := LineEdit {
-            placeholder-text: @tr("Писати так");
+        as := TextLine {
+            placeholder: @tr("Писати так");
             init => { self.focus(); }
             accepted => { root.give(); }
             key-pressed(e) => {

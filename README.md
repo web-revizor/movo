@@ -104,7 +104,7 @@ Open the tray menu, **Settings**.
 | Microphone | the device; open only while recording; music while dictating: leave it, make it quieter or pause it |
 | Indicator | show or hide it, where it sits (six places, distances from the edges), size, transparency, theme |
 | Models | download or delete Parakeet UK and the model for emoji, choose the model that writes the text of recordings, connect a server for summaries |
-| System | the program's language, start with Windows, checking for updates and installing them, the folder for the data |
+| System | the look of the window (Movo's own or as in Windows), the program's language, start with Windows, checking for updates and installing them, the folder for the data |
 
 <img src="docs/screenshots/en/text.png" alt="Settings: text" width="68%">
 

@@ -19,6 +19,7 @@ mod summary;
 mod summary_rules;
 mod summary_server;
 mod data_folder;
+pub mod look;
 mod dictations;
 mod swaps;
 mod track;
@@ -92,6 +93,8 @@ pub struct Form {
     pub screen_h: f32,
     /// the program's language: 0 as Windows, 1 Ukrainian, 2 English
     pub ui_lang: usize,
+    /// `look::BRAND` or `look::WINDOWS`
+    pub look: usize,
     pub records_offer: bool,
     pub records_speakers: bool,
     pub records_drop_echo: bool,
@@ -262,7 +265,6 @@ pub struct RecordView {
     /// its own audio is in its folder: «Видалити лише аудіо»
     pub audio: bool,
     pub playback_duration: f32,
-    pub playback_length: String,
     /// made from an imported file: no «Я», the question counts everyone
     pub imported: bool,
     /// the voices its last pass was asked for; 0: found by the pass
@@ -548,6 +550,7 @@ fn when_made(ui: &SettingsWindow) {
             let made = w.upgrade().and_then(|ui| {
                 ui.window().with_winit_window(|w: &winit::window::Window| {
                     accent::follow(w);
+                    look::frame(w, ui.global::<Wear>().get_dark());
                     if let Some(i) = &icon {
                         w.set_taskbar_icon(Some(i.clone()));
                     }
@@ -585,6 +588,7 @@ pub fn open(form: Form, hooks: Hooks, learn_now: bool) -> Result<(), String> {
     }
     let ui = SettingsWindow::new().map_err(|e| texts::trf("Налаштування: {}", &[&e]))?;
     select_language();
+    look::settings(&ui);
     fill(&ui, &form);
     ui.on_learn(|| {
         with(|o| {
@@ -856,7 +860,6 @@ pub fn record_playback(view: PlaybackView) {
     with(|o| {
         if o.record.as_deref() == Some(&view.key) {
             o.ui.set_playback_position(view.position);
-            o.ui.set_playback_time(view.time.into());
             o.ui.set_playback_playing(view.playing);
             o.ui.set_playback_rate(view.speed);
             o.ui.set_playback_error(view.error.into());
@@ -1125,7 +1128,6 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_record_done(false);
                 o.ui.set_record_scroll(0.0);
                 o.ui.set_playback_position(0.0);
-                o.ui.set_playback_time("00:00:00".into());
                 o.ui.set_playback_playing(false);
                 o.ui.set_playback_rate(0);
                 o.ui.set_playback_error("".into());
@@ -1141,7 +1143,6 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_can_retry(v.retry);
             o.ui.set_record_has_audio(v.audio);
             o.ui.set_playback_duration(v.playback_duration);
-            o.ui.set_playback_length(v.playback_length.as_str().into());
             o.ui.set_record_imported(v.imported);
             o.ui.set_record_voices(v.voices as i32);
             if !same {
@@ -1278,7 +1279,10 @@ pub fn record_saved() {
 
 /// The format «Зберегти» uses from now on (the last one a record was saved in).
 pub fn record_format(i: usize) {
-    with(|o| o.ui.set_record_format(i as i32));
+    with(|o| {
+        o.ui.set_record_format(i as i32);
+        show_formats(&o.ui, &o.form, i);
+    });
 }
 
 fn record_done(kind: i32) {
@@ -1483,6 +1487,12 @@ fn strings(v: &[String]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(v.iter().map(SharedString::from).collect::<Vec<_>>()))
 }
 
+/// What a record can be saved as, for the menu beside «Зберегти»; the one used now is marked.
+fn show_formats(ui: &SettingsWindow, f: &Form, now: usize) {
+    let entry = |(i, (_, name)): (usize, &(String, String))| MenuEntry { id: i.to_string().into(), text: name.as_str().into(), chosen: i == now, ..Default::default() };
+    ui.set_record_formats(ModelRc::new(f.record_formats.iter().enumerate().map(entry).collect::<VecModel<_>>()));
+}
+
 fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_trigger_label(f.trigger_label.as_str().into());
     ui.set_esc_cancels(f.esc_cancels);
@@ -1520,12 +1530,13 @@ fn fill(ui: &SettingsWindow, f: &Form) {
     ui.set_transparency(f.transparency as i32);
     ui.set_autostart(f.autostart);
     ui.set_ui_lang(f.ui_lang as i32);
+    ui.set_look(f.look as i32);
     ui.set_records_offer(f.records_offer);
     ui.set_records_speakers(f.records_speakers);
     ui.set_records_drop_echo(f.records_drop_echo);
     ui.set_records_keep_audio(f.records_keep_audio);
     ui.set_records_live_text(f.records_live_text);
-    ui.set_record_formats(strings(&f.record_formats.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>()));
+    show_formats(ui, f, f.record_format);
     ui.set_record_format_exts(strings(&f.record_formats.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>()));
     ui.set_record_format(f.record_format as i32);
     ui.set_records_delete_on_uninstall(f.records_delete_on_uninstall);
@@ -1582,6 +1593,7 @@ fn read(ui: &SettingsWindow, f: &Form) -> Form {
         transparency: ui.get_transparency().max(0) as usize,
         autostart: ui.get_autostart(),
         ui_lang: ui.get_ui_lang().max(0) as usize,
+        look: ui.get_look().max(0) as usize,
         records_offer: ui.get_records_offer(),
         records_speakers: ui.get_records_speakers(),
         records_drop_echo: ui.get_records_drop_echo(),

@@ -1,8 +1,9 @@
 // The «Що нового» window: what a downloaded version brings (before, with Оновити й перезапустити / Пізніше) or what
 // changed since the version seen last (after, with Гаразд). The program fills it (crates/settings-window/src/whatsnew.rs).
 
-import { Palette, ScrollView } from "std-widgets.slint";
-import { Btn } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { AppWindow, Btn, Theme } from "controls.slint";
+import { PageText, Wear, Wardrobe } from "look.slint";
 
 export struct WhatsNewVersion {
     name: string,
@@ -14,12 +15,12 @@ export struct WhatsNewVersion {
 component Bullet inherits HorizontalLayout {
     in property <string> text;
     spacing: 8px;
-    Text { text: "•"; color: Palette.foreground.with-alpha(0.55); vertical-alignment: top; }
-    Text { text: root.text; color: Palette.foreground; wrap: word-wrap; horizontal-stretch: 1; }
+    PageText { text: "•"; color: Theme.on-surface.with-alpha(0.55); vertical-alignment: top; }
+    PageText { text: root.text; color: Theme.on-surface; wrap: word-wrap; horizontal-stretch: 1; }
 }
 
-component Group inherits Text {
-    color: Palette.accent-background;
+component Group inherits PageText {
+    color: Theme.primary;
     font-weight: 600;
     font-size: 12px;
 }
@@ -31,8 +32,8 @@ component VersionBlock inherits VerticalLayout {
     HorizontalLayout {
         height: 28px;
         spacing: 8px;
-        Text { text: root.v.name; font-size: 15px; font-weight: 600; color: Palette.foreground; vertical-alignment: center; }
-        if root.v.date != "": Text { text: root.v.date; color: Palette.foreground.with-alpha(0.6); vertical-alignment: center; }
+        PageText { text: root.v.name; font-size: 15px; font-weight: 600; color: Theme.on-surface; vertical-alignment: center; }
+        if root.v.date != "": PageText { text: root.v.date; color: Theme.on-surface.with-alpha(0.6); vertical-alignment: center; }
         Rectangle {}
     }
     if root.v.new.length > 0: Group { text: @tr("Нове"); }
@@ -42,14 +43,15 @@ component VersionBlock inherits VerticalLayout {
     Rectangle { height: 4px; }
 }
 
-export component WhatsNewWindow inherits Window {
+export component WhatsNewWindow inherits AppWindow {
     title: "Movo";
     icon: @image-url("icon.png");
     preferred-width: 480px;
     preferred-height: 540px;
     min-width: 400px;
     min-height: 360px;
-    background: Palette.background;
+    default-font-size: 12px;
+    Wardrobe { }
     // before an update (its buttons) or after one
     in property <bool> before;
     // the version it is about, and the one it counts from (shown when several versions are listed)
@@ -75,20 +77,20 @@ export component WhatsNewWindow inherits Window {
             padding: 20px;
             padding-bottom: 12px;
             spacing: 4px;
-            Text {
+            PageText {
                 text: root.before ? @tr("Є нова версія Movo") : @tr("Movo оновлено до {}", root.version);
                 font-size: 20px;
                 font-weight: 600;
-                color: Palette.foreground;
+                color: Theme.on-surface;
                 wrap: word-wrap;
             }
-            Text {
+            PageText {
                 text: root.before
                     ? (root.versions.length == 0 ? @tr("Версія {}.", root.version)
                         : root.several ? @tr("Версія {}. Що зміниться порівняно з вашою версією {}:", root.version, root.from)
                         : @tr("Версія {}. Що зміниться:", root.version))
                     : (root.several ? @tr("Що змінилося від версії {}:", root.from) : @tr("Що змінилося:"));
-                color: Palette.foreground.with-alpha(0.7);
+                color: Theme.on-surface.with-alpha(0.7);
                 wrap: word-wrap;
             }
         }
@@ -104,7 +106,7 @@ export component WhatsNewWindow inherits Window {
         }
         Rectangle {
             height: 1px;
-            background: Palette.border;
+            background: Wear.rule;
         }
         VerticalLayout {
             vertical-stretch: 0;
@@ -130,14 +132,14 @@ export component WhatsNewWindow inherits Window {
                     }
                 }
             }
-            if root.before && (root.busy || root.downloading || root.waiting || root.failed || root.by-itself): Text {
+            if root.before && (root.busy || root.downloading || root.waiting || root.failed || root.by-itself): PageText {
                 text: root.downloading ? @tr("Movo перезапуститься, коли завантажить нову версію.")
                     : root.waiting ? @tr("Movo оновиться й перезапуститься, щойно закінчить поточну роботу.")
                     : root.busy ? @tr("Триває запис розмови. Оновити можна буде, коли він завершиться.")
                     : root.failed ? @tr("Не вдалося завантажити. Перевірте з'єднання з інтернетом і спробуйте ще раз.")
                     : @tr("Якщо відкласти, Movo оновиться, коли ви ним не користуватиметеся.");
                 font-size: 12px;
-                color: Palette.foreground.with-alpha(0.6);
+                color: Theme.on-surface.with-alpha(0.6);
                 horizontal-alignment: right;
                 wrap: word-wrap;
             }

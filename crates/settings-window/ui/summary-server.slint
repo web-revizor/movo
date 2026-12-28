@@ -2,9 +2,8 @@
 // there. The values and the answers go through the global `SummaryServer`, filled by
 // crates/settings-window/src/summary_server.rs.
 
-import { Palette, LineEdit } from "std-widgets.slint";
-import { Btn, Choice, Toggle } from "controls.slint";
-import { Dialog } from "dialog.slint";
+import { Btn, Choice, Switch, Theme, Modal, TextLine, SecretField } from "controls.slint";
+import { PageText, Wear } from "look.slint";
 
 export struct FoundServer {
     address: string,
@@ -75,15 +74,15 @@ component Label inherits VerticalLayout {
     width: 180px;
     alignment: center;
     spacing: 2px;
-    Text {
+    PageText {
         text: root.text;
         wrap: word-wrap;
     }
-    if root.note != "": Text {
+    if root.note != "": PageText {
         text: root.note;
         font-size: 12px;
         wrap: word-wrap;
-        color: Palette.foreground.with-alpha(0.65);
+        color: Theme.on-surface.with-alpha(0.65);
     }
 }
 
@@ -114,7 +113,7 @@ component Found inherits Rectangle {
     callback clicked();
     height: 36px;
     border-radius: 6px;
-    background: root.on ? Palette.foreground.with-alpha(0.08) : touch.has-hover ? Palette.foreground.with-alpha(0.04) : transparent;
+    background: root.on ? Theme.tab-chosen : touch.has-hover ? Theme.page-hover : transparent;
     animate background { duration: 120ms; }
     accessible-role: radio-button;
     accessible-label: root.name + ", " + root.note;
@@ -136,29 +135,33 @@ component Found inherits Rectangle {
                 height: 14px;
                 border-radius: 7px;
                 border-width: root.on ? 4px : 1px;
-                border-color: root.on ? Palette.accent-background : Palette.foreground.with-alpha(0.5);
+                border-color: root.on ? Theme.primary : Theme.on-surface.with-alpha(0.5);
                 animate border-width, border-color { duration: 120ms; }
             }
         }
-        Text {
+        PageText {
             text: root.name;
             horizontal-stretch: 1;
             overflow: elide;
             vertical-alignment: center;
         }
-        Text {
+        PageText {
             text: root.note;
             font-size: 12px;
             vertical-alignment: center;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
         }
     }
 }
 
-component KeyField inherits LineEdit {
-    input-type: password;
+component KeyField inherits SecretField {
+    horizontal-stretch: 1;
+    label: @tr("Ключ API");
     enabled: SummaryServer.busy != 1;
-    placeholder-text: @tr("Вставте ключ");
+    placeholder: @tr("Вставте ключ");
+    show-tip: @tr("Показати ключ");
+    hide-tip: @tr("Сховати ключ");
+    menu-texts: { cut: @tr("Вирізати"), copy: @tr("Копіювати"), paste: @tr("Вставити"), select-all: @tr("Вибрати все") };
     text <=> SummaryServer.key;
     accepted => { SummaryServer.check(); }
 }
@@ -167,7 +170,7 @@ component NamesField inherits Field {
     label: @tr("Приховувати імена");
     note: @tr("Сервер бачитиме «Мовець 1» замість імені");
     Rectangle { horizontal-stretch: 1; }
-    Toggle {
+    Switch {
         checked <=> SummaryServer.hide-names;
         toggled => { SummaryServer.names-toggled(self.checked); }
     }
@@ -179,7 +182,7 @@ component OwnForm inherits VerticalLayout {
     property <bool> free: SummaryServer.busy != 1;
     spacing: 4px;
     HorizontalLayout {
-        Text {
+        PageText {
             text: @tr("На цьому комп’ютері");
             font-weight: 600;
             horizontal-stretch: 1;
@@ -192,11 +195,11 @@ component OwnForm inherits VerticalLayout {
             clicked => { SummaryServer.find-now(); }
         }
     }
-    if SummaryServer.busy == 2 || (SummaryServer.searched && SummaryServer.found.length == 0): Text {
+    if SummaryServer.busy == 2 || (SummaryServer.searched && SummaryServer.found.length == 0): PageText {
         text: SummaryServer.busy == 2 ? @tr("Шукаю сервери на цьому комп’ютері…")
             : @tr("Серверів не знайдено. Запустіть LM Studio, Ollama чи інший сервер і пошукайте ще раз.");
         wrap: word-wrap;
-        color: Palette.foreground.with-alpha(0.75);
+        color: Theme.on-surface.with-alpha(0.75);
         accessible-role: text;
     }
     for f in SummaryServer.found: Found {
@@ -225,9 +228,9 @@ component OwnForm inherits VerticalLayout {
             height: self.preferred-height;
             Field {
                 label: @tr("Адреса");
-                LineEdit {
+                TextLine {
                     enabled: root.free;
-                    placeholder-text: "https://";
+                    placeholder: "https://";
                     text <=> SummaryServer.address;
                     accepted => { SummaryServer.check(); }
                 }
@@ -242,14 +245,14 @@ component OwnForm inherits VerticalLayout {
         label: @tr("Шукати автоматично");
         note: @tr("Коли відкрито цю сторінку");
         Rectangle { horizontal-stretch: 1; }
-        Toggle {
+        Switch {
             checked <=> SummaryServer.find;
             toggled => { SummaryServer.find-toggled(self.checked); }
         }
     }
     Field {
         label: @tr("На яких портах");
-        ports := LineEdit {
+        ports := TextLine {
             text <=> SummaryServer.ports;
             accepted(t) => { SummaryServer.ports-typed(t); }
             changed has-focus => {
@@ -278,17 +281,17 @@ export component ServerPane inherits VerticalLayout {
     function told() { SummaryServer.shown(root.open, root.tab, !root.ready); }
     padding: 16px;
     spacing: 10px;
-    Text {
+    PageText {
         text: @tr("Сервер для підсумків");
         font-size: 15px;
         font-weight: 600;
     }
-    Text {
+    PageText {
         text: root.own && root.ready && SummaryServer.local ? @tr("Текст розмови отримає лише вибраний сервер на вашому комп’ютері.")
             : root.own ? @tr("Текст розмови отримає вибраний сервер. Якщо він передає запити хмарним сервісам, текст піде й туди. Звук лишається на комп’ютері.")
             : @tr("Підсумки робитиме модель вибраного сервісу. Їй надсилається текст розмови, звук лишається на комп’ютері.");
         wrap: word-wrap;
-        color: Palette.foreground.with-alpha(0.85);
+        color: Theme.on-surface.with-alpha(0.85);
     }
     HorizontalLayout {
         alignment: start;
@@ -309,7 +312,7 @@ export component ServerPane inherits VerticalLayout {
     if root.ready: VerticalLayout {
         if root.own: Field {
             label: @tr("Сервер");
-            Text {
+            PageText {
                 text: SummaryServer.name;
                 horizontal-stretch: 1;
                 vertical-alignment: center;
@@ -322,11 +325,11 @@ export component ServerPane inherits VerticalLayout {
         }
         if !root.own || SummaryServer.has-key: Field {
             label: @tr("Ключ API");
-            Text {
+            PageText {
                 text: SummaryServer.has-key ? @tr("Збережено") : @tr("Немає");
                 horizontal-stretch: 1;
                 vertical-alignment: center;
-                color: Palette.foreground.with-alpha(0.75);
+                color: Theme.on-surface.with-alpha(0.75);
             }
             if !root.own: Btn {
                 text: SummaryServer.has-key ? @tr("Замінити") : @tr("Додати");
@@ -353,11 +356,11 @@ export component ServerPane inherits VerticalLayout {
     }
     if !root.ready && root.own: OwnForm { }
     // as tall as two lines: the buttons under it stay where they are
-    Text {
+    PageText {
         text: SummaryServer.busy == 1 ? @tr("Перевіряю…") : SummaryServer.said;
         min-height: 36px;
         wrap: word-wrap;
-        color: SummaryServer.wrong && SummaryServer.busy != 1 ? #d1495b : Palette.foreground.with-alpha(0.85);
+        color: SummaryServer.wrong && SummaryServer.busy != 1 ? Wear.bad : Theme.on-surface.with-alpha(0.85);
         accessible-role: text;
         accessible-label: self.text;
     }
@@ -384,39 +387,39 @@ export component ServerPane inherits VerticalLayout {
             clicked => { SummaryServer.disconnect(); }
         }
     }
-    Text {
+    PageText {
         text: root.own ? @tr("Підійде LM Studio, Ollama, llama.cpp або інший сервер, сумісний з OpenAI.")
             : @tr("Ключ створюють у своєму акаунті сервісу. Підсумки оплачуються за його тарифом, тому задайте там ліміт витрат.");
         font-size: 12px;
         wrap: word-wrap;
-        color: Palette.foreground.with-alpha(0.65);
+        color: Theme.on-surface.with-alpha(0.65);
     }
 }
 
-export component AskDialog inherits Dialog {
+export component AskDialog inherits Modal {
+    close-tip: @tr("Закрити");
     shown: SummaryServer.asking;
-    fit: true;
     panel-width: 520px;
     title: @tr("Надіслати текст цієї розмови?");
     close => { SummaryServer.asking = false; }
     VerticalLayout {
         spacing: 10px;
-        Text {
+        PageText {
             text: SummaryServer.ask-passes
                 ? @tr("{} отримає весь текст розмови й може передати його хмарному сервісу. Звук лишається на комп’ютері. Надісланий текст відкликати не можна.", SummaryServer.ask-name)
                 : @tr("{} отримає весь текст розмови. Звук лишається на комп’ютері. Надісланий текст відкликати не можна.", SummaryServer.ask-name);
             wrap: word-wrap;
         }
-        Text {
+        PageText {
             text: SummaryServer.ask-names ? @tr("Імена учасників теж буде надіслано.")
                 : @tr("Імена учасників буде замінено на «Мовець 1», але імена, сказані вголос, лишаться в тексті.");
             wrap: word-wrap;
         }
-        Text {
+        PageText {
             text: @tr("Movo питає про це один раз для кожного сервера.");
             font-size: 12px;
             wrap: word-wrap;
-            color: Palette.foreground.with-alpha(0.65);
+            color: Theme.on-surface.with-alpha(0.65);
         }
         HorizontalLayout {
             alignment: end;

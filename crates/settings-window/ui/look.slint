@@ -1,0 +1,216 @@
+// The look the window wears: the brand's (UI Kit as it is, always dark) or «as Windows» (its theme and accent, small corners).
+// Everything that depends on the choice stands here; pages take colours from `Theme` and the few inks of `Wear`.
+
+import { Palette } from "std-widgets.slint";
+import { Theme, Looks, Shapes, ShapeSet, Distinct } from "kit/controls.slint";
+
+export global Wear {
+    // 0 the brand's, 1 as Windows
+    in-out property <int> look: 1;
+    // the theme of Windows now, whatever is worn; given by the program
+    pure callback system-dark() -> bool;
+    // it can be asked
+    in property <bool> told;
+    out property <bool> light: !(self.told && self.system-dark());
+    // the frame of the window is to be dark or light
+    callback worn(bool);
+    out property <bool> brand: self.look == 0;
+    out property <bool> dark: self.brand || !self.light;
+    // between the rows of a card and the parts of a page
+    out property <color> rule: self.brand ? #e4e1e612 : Palette.border;
+    // what went wrong, a recording going on
+    out property <color> bad: self.brand ? Theme.error : #d1495b;
+    // the colour of a voice as text: 0 the user, 1.. the others, below 0 the other side as one
+    public pure function voice(n: int) -> color {
+        return self.brand ? Theme.readable(Distinct.of(n)) : Distinct.of(n);
+    }
+    // the sizes and corners of the usual Windows controls
+    out property <ShapeSet> shapes: {
+        font: 14px,
+        font-small: 12px,
+        font-title: 17px,
+        control: 32px,
+        control-small: 26px,
+        button-radius: 4px,
+        button-side: 12px,
+        button-side-small: 8px,
+        button-gap: 5px,
+        button-font: 14px,
+        button-font-small: 12px,
+        button-weight: 400,
+        text-lift: 1px,
+        arrow: 28px,
+        arrow-small: 22px,
+        seam: 2px,
+        chevron: 14px,
+        select-chevron: 16px,
+        icon-button: 26px,
+        icon-button-small: 26px,
+        icon-radius: 4px,
+        icon-framed: true,
+        icon: 16px,
+        icon-stroke: 1.6px,
+        field-radius: 4px,
+        field-side: 12px,
+        select-side: 11px,
+        field-under: 2px,
+        list-radius: 6px,
+        list-side: 4px,
+        list-row: 30px,
+        list-gap: 2px,
+        menu-radius: 6px,
+        menu-side: 4px,
+        menu-gap: 2px,
+        menu-least: 220px,
+        row-radius: 4px,
+        row-side: 10px,
+        row-pad: 6px,
+        menu-shadow: 8px,
+        bar: 3px,
+        bar-line: 14px,
+        bar-page: 16px,
+        joined: true,
+        segment-radius: 4px,
+        switch-width: 40px,
+        switch-height: 20px,
+        switch-knob: 12px,
+        switch-knob-hot: 14px,
+        switch-inset: 4px,
+        slider-thumb: 18px,
+        slider-dot: 10px,
+        card-radius: 8px,
+        card-padding: 14px,
+        dialog-radius: 10px,
+        dialog-side: 16px,
+        dialog-top: 12px,
+        dialog-head: 26px,
+        dialog-font: 17px,
+        dialog-gap: 12px,
+        dialog-lead: 12px,
+        dialog-cross: 16px,
+        dialog-cross-icon: 16px,
+        dialog-between: 8px,
+        dialog-shadow: 24px,
+        panel-radius: 8px,
+        panel-side: 6px,
+        panel-gap: 4px,
+        panel-shadow: 12px,
+        hint-radius: 4px,
+        track-hint-radius: 6px,
+        page: 33px,
+        page-radius: 6px,
+        page-side: 12px,
+        page-gap: 2px,
+        group: 26px,
+        group-first: 26px,
+        group-gap: 2px,
+        mark-radius: 999px,
+        mark: 18px,
+        mark-side: 6px,
+        mark-font: 11px,
+        chip: 26px,
+    };
+}
+
+// a text of a page; one of a control has its colour from the kit
+export component PageText inherits Text {
+    color: Theme.on-surface;
+}
+
+struct Worn {
+    brand: bool,
+    dark: bool,
+    accent: color,
+}
+
+// a child of every window: puts the look on when it opens and whenever the choice, the theme or the accent of Windows changes
+export component Wardrobe inherits Rectangle {
+    width: 0;
+    height: 0;
+    visible: false;
+    property <Worn> now: { brand: Wear.brand, dark: Wear.dark, accent: Palette.accent-background };
+    init => { root.put-on(); }
+    changed now => { root.put-on(); }
+    function put-on() {
+        // the standard parts left (scroll bars, menus of a field) go with the rest; `unknown`: as Windows
+        Palette.color-scheme = Wear.brand ? ColorScheme.dark : ColorScheme.unknown;
+        if Wear.brand {
+            Theme.colors = Looks.kit;
+            Theme.shapes = Shapes.kit;
+            // the window is small: the kit's shapes a step smaller
+            Theme.shapes.font-small = 12px;
+            Theme.shapes.control = 34px;
+            Theme.shapes.control-small = 32px;
+            Theme.shapes.button-side = 14px;
+            Theme.shapes.button-side-small = 14px;
+            Theme.shapes.button-font = 13px;
+            Theme.shapes.button-font-small = 13px;
+            Theme.shapes.button-weight = 500;
+            Theme.shapes.icon-button = 32px;
+            Theme.shapes.icon-button-small = 32px;
+            Theme.shapes.page = 34px;
+            Theme.shapes.page-side = 12px;
+            Theme.shapes.page-gap = 2px;
+            Theme.shapes.group = 26px;
+            Theme.shapes.group-first = 26px;
+            Theme.shapes.group-gap = 2px;
+            Theme.shapes.card-radius = 20px;
+        } else {
+            root.as-windows();
+            Theme.shapes = Wear.shapes;
+        }
+        Wear.worn(Wear.dark);
+    }
+    function as-windows() {
+        let text = Palette.foreground;
+        let control = Palette.control-background;
+        let hot = control.mix(text, 0.95);
+        let down = control.mix(text, 0.9);
+        let off = control.transparentize(0.5);
+        let faint = text.with-alpha(0.45);
+        let second = text.with-alpha(0.65);
+        Theme.colors = Looks.plain({
+            dark: Wear.dark,
+            quiet: true,
+            neutral: true,
+            ground: Palette.background,
+            surface: Wear.dark ? #292929 : #fdfdfd,
+            over: Palette.background,
+            control: Wear.dark ? #353535 : #fefefe,
+            text: text,
+            text-second: second,
+            line: Palette.border,
+            line-field: #8a8a8a,
+            field-line: Wear.dark ? #ffffff14 : #0000000f,
+            accent: Palette.accent-background,
+            on-accent: Palette.accent-foreground,
+            error: Wear.dark ? #ff99a4 : #c42b1c,
+            warning: Wear.dark ? #fce100 : #9d5d00,
+            success: Wear.dark ? #6ccb5f : #0f7b0f,
+        });
+        // see-through grounds, as the controls of Windows have them: they lie on the page and on a card alike
+        Theme.colors.primary = Palette.accent-background;
+        Theme.colors.card = control;
+        Theme.colors.field = control;
+        Theme.colors.select-hot = hot;
+        Theme.colors.hint-text = Wear.dark ? #ffffffc9 : #00000099;
+        Theme.colors.rail = text.with-alpha(0.35);
+        Theme.colors.box-line = text.with-alpha(0.5);
+        Theme.colors.switch-line = text.with-alpha(0.6);
+        Theme.colors.icon-off = text.with-alpha(0.35);
+        Theme.colors.icon-ground-down = text.with-alpha(0.14);
+        Theme.colors.button-plain.fill = control;
+        Theme.colors.button-plain.fill-hot = hot;
+        Theme.colors.button-plain.fill-down = down;
+        Theme.colors.button-plain.fill-off = off;
+        Theme.colors.button-plain.text-off = faint;
+        Theme.colors.button-plain.faded = 1;
+        Theme.colors.button-primary.fill-down = Palette.accent-background.darker(0.2);
+        Theme.colors.button-primary.fill-off = text.with-alpha(0.2);
+        Theme.colors.button-primary.text-off = faint;
+        Theme.colors.button-primary.faded = 1;
+        Theme.colors.button-danger.fill = control;
+        Theme.colors.button-danger.fill-hot = hot;
+        Theme.colors.button-danger.fill-down = down;
+    }
+}

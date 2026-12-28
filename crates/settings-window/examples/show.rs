@@ -18,6 +18,7 @@
 //!   for screenshots from the screen (tools/screen_shots.py): the window on screen at 200,150 and active; shows each
 //!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
 //! --lang en   the window in English (pictures named <name>-en)
+//! --look brand   the window in the brand's look (without this: as Windows)
 //! --theme light|dark   the window in that theme (as Windows has it without this)
 #![windows_subsystem = "console"]
 
@@ -32,24 +33,52 @@ use slint::platform::Key;
 use slint::{ComponentHandle, Model};
 use slint::winit_030::WinitWindowAccessor;
 
-/// The message Windows sends when its accent colour changes, and what the window shows after it.
+/// The messages Windows sends when its accent colour or a setting changes, and what the window shows after them.
 mod accent {
     use slint::ComponentHandle;
     use slint::private_unstable_api::ensure_context;
     use slint::winit_030::WinitWindowAccessor;
     use slint::winit_030::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_DWMCOLORIZATIONCOLORCHANGED};
+    use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute};
+    use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, WM_DWMCOLORIZATIONCOLORCHANGED, WM_SETTINGCHANGE};
 
     pub fn now() -> u32 {
         ensure_context().unwrap().accent_color().as_argb_encoded()
     }
 
     pub fn tell(argb: u32) {
-        let h = settings_window::with_window(|ui| ui.window().with_winit_window(|w: &slint::winit_030::winit::window::Window| w.window_handle().map(|h| h.as_raw())));
-        if let Some(Some(Ok(RawWindowHandle::Win32(h)))) = h {
+        if let Some(w) = window() {
             // SAFETY: the open window of this thread.
-            unsafe { SendMessageW(HWND(h.hwnd.get() as *mut _), WM_DWMCOLORIZATIONCOLORCHANGED, Some(WPARAM(argb as usize)), Some(LPARAM(0))) };
+            unsafe { SendMessageW(w, WM_DWMCOLORIZATIONCOLORCHANGED, Some(WPARAM(argb as usize)), Some(LPARAM(0))) };
+        }
+    }
+
+    fn window() -> Option<HWND> {
+        match settings_window::with_window(|ui| ui.window().with_winit_window(|w: &slint::winit_030::winit::window::Window| w.window_handle().map(|h| h.as_raw()))) {
+            Some(Some(Ok(RawWindowHandle::Win32(h)))) => Some(HWND(h.hwnd.get() as *mut _)),
+            _ => None,
+        }
+    }
+
+    /// Whether the title bar is dark.
+    pub fn dark_frame() -> Option<bool> {
+        let mut on = windows::core::BOOL::default();
+        // SAFETY: the open window of this thread, and a value of the size told.
+        unsafe { DwmGetWindowAttribute(window()?, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw mut on).cast(), size_of_val(&on) as u32) }.ok()?;
+        Some(on.as_bool())
+    }
+
+    /// The title bar given the other theme past the window, as winit does when a setting of Windows changes, and the
+    /// message about that change.
+    pub fn frame_changed_past_the_window() {
+        if let (Some(w), Some(dark)) = (window(), dark_frame()) {
+            let on = windows::core::BOOL::from(!dark);
+            // SAFETY: the open window of this thread, and a value of the size told.
+            unsafe {
+                let _ = DwmSetWindowAttribute(w, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const on).cast(), size_of_val(&on) as u32);
+                SendMessageW(w, WM_SETTINGCHANGE, None, None);
+            }
         }
     }
 
@@ -165,6 +194,7 @@ fn sample() -> Form {
         autostart: true,
         screen_w: 1920.0,
         screen_h: 1040.0,
+        look: LOOK.get(),
         ui_lang: 0,
         records_offer: true,
         records_speakers: true,
@@ -195,7 +225,10 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
     let (m1, m2, m3, m4, t1, s1) = (asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked.clone(), asked);
     Hooks {
         place: None,
-        save: Box::new(move |f| form.borrow_mut().push(format!("form audio {} speakers {}", f.records_keep_audio, f.records_speakers))),
+        save: Box::new(move |f| {
+            LOOK_SAVED.set(Some(f.look));
+            form.borrow_mut().push(format!("form audio {} speakers {}", f.records_keep_audio, f.records_speakers));
+        }),
         update_check: Box::new(move || u1.borrow_mut().push("update check".into())),
         update_notes: Box::new(move || u2.borrow_mut().push("update notes".into())),
         update_apply: Box::new(move || u3.borrow_mut().push("update apply".into())),
@@ -425,9 +458,6 @@ fn swap_rows() -> Vec<(Vec<String>, String)> {
 }
 
 /// The window's size in logical pixels, as the user would drag it.
-/// Where the first changed line of `compare_view` is in a window 960 × 600.
-const COMPARE_LISTEN_Y: f32 = 263.0;
-
 fn size(width: f32, height: f32) {
     settings_window::with_window(|ui| ui.window().set_size(slint::LogicalSize::new(width, height)));
 }
@@ -570,7 +600,6 @@ fn talk_view() -> settings_window::RecordView {
         lines,
         meta: format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&2])),
         playback_duration: 96.0,
-        playback_length: "00:01:36".into(),
         details: vec![(texts::tr("Обробка тривала").into(), texts::trf("{} с", &[&14])), (texts::tr("Модель").into(), "Parakeet".into()), (texts::tr("Голоси").into(), "3".into())],
         ..record_view(0)
     }
@@ -699,7 +728,6 @@ fn record_view(n: usize) -> settings_window::RecordView {
         retry: true,
         audio: true,
         playback_duration: 0.0,
-        playback_length: String::new(),
         imported: false,
         voices: 0,
         speakers: speakers.into(),
@@ -734,7 +762,6 @@ fn compare_view() -> settings_window::RecordView {
     };
     let mut v = record_view(12);
     v.playback_duration = 120.0;
-    v.playback_length = "00:02:00".into();
     v.compare = Some(settings_window::CompareView {
         how: format!("{}: tinyasr → Parakeet UK", texts::tr("Модель")),
         counts: [texts::trf("Виправлено: {}", &[&3]), texts::trf("інший мовець: {}", &[&1]), texts::trf("додано: {}", &[&1]), texts::trf("прибрано: {}", &[&1])].join(" · "),
@@ -786,6 +813,12 @@ fn renames(asked: &RefCell<Vec<String>>) -> Vec<String> {
     asked.borrow().iter().filter(|a| a.starts_with("rename")).cloned().collect()
 }
 
+thread_local! {
+    /// the look the windows here open in (`--look`), and the one last saved
+    static LOOK: std::cell::Cell<usize> = const { std::cell::Cell::new(settings_window::look::WINDOWS) };
+    static LOOK_SAVED: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
 /// Keys typed into the window's focused field, as a person would.
 fn keys(texts: &[&str]) {
     use slint::platform::WindowEvent;
@@ -795,6 +828,17 @@ fn keys(texts: &[&str]) {
             ui.window().dispatch_event(WindowEvent::KeyReleased { text: (*t).into() });
         }
     });
+}
+
+/// A place in a window 960 × 600 as each look has it.
+fn spot(windows: (f32, f32), brand: (f32, f32)) -> (f32, f32) {
+    if LOOK.get() == settings_window::look::BRAND { brand } else { windows }
+}
+
+/// A click at the place the look has.
+fn click_in(windows: (f32, f32), brand: (f32, f32)) {
+    let (x, y) = spot(windows, brand);
+    click(x, y);
 }
 
 /// A click at a place of the window.
@@ -833,6 +877,9 @@ fn main() {
     let on_screen = screen.is_some();
     let english = std::env::args().skip_while(|a| a != "--lang").nth(1).is_some_and(|l| l == "en");
     texts::set(if english { texts::Lang::En } else { texts::Lang::Uk });
+    // the brand's look instead of the one as Windows
+    let brand = std::env::args().skip_while(|a| a != "--look").nth(1).is_some_and(|l| l == "brand");
+    let look = if brand { settings_window::look::BRAND } else { settings_window::look::WINDOWS };
     let light = std::env::args().skip_while(|a| a != "--theme").nth(1).map(|t| t == "light");
     let title = |_: bool| "Movo";
     let suffix = if english { "-en" } else { "" };
@@ -852,6 +899,8 @@ fn main() {
         })
         .select()
         .unwrap();
+    settings_window::look::wear(look);
+    LOOK.set(look);
     let saved: Rc<RefCell<Vec<Form>>> = Rc::default();
     let learns = Rc::new(RefCell::new((0, 0)));
     // what the pill preview was asked: Some(position) or None
@@ -974,7 +1023,11 @@ fn main() {
                 let before = accent::orange();
                 accent::tell(0x00FF_8C00);
                 slint::Timer::single_shot(Duration::from_millis(150), move || {
-                    ok(before == 0 && accent::orange() > 50, "the open window takes the new accent colour of Windows");
+                    if brand {
+                        ok(accent::orange() == before, "the brand's look keeps its own accent");
+                    } else {
+                        ok(before == 0 && accent::orange() > 50, "the open window takes the new accent colour of Windows");
+                    }
                     accent::tell(was);
                 });
             }
@@ -1117,10 +1170,7 @@ fn main() {
                 ok(renames(&asked) == [format!("rename {OPENED} me [Богдан]")], "leaving a field keeps what was typed");
                 // a record still recording: the program refreshes its page with more lines
                 settings_window::record_page(Some(record_view(30)));
-                w(|ui| {
-                    ui.invoke_record_copy();
-                    ui.set_confirm_delete(true);
-                });
+                w(|ui| ui.invoke_record_copy());
                 settings_window::record_copied(true);
             }
             20 => {
@@ -1144,7 +1194,6 @@ fn main() {
                 settings_window::record_page(Some(record_view(34)));
             }
             22 => {
-                ok(w(|ui| ui.get_confirm_delete()) == Some(true), "a refresh keeps the delete question");
                 ok(w(|ui| ui.get_record_scroll() == -120.0) == Some(true), "a refresh keeps the place in the text");
                 ok(w(|ui| ui.get_record_editing() == "me" && ui.get_record_edit_text() == "Та") == Some(true), "a refresh keeps a name being typed");
                 keys(&[&key(Key::Escape)]);
@@ -1157,9 +1206,12 @@ fn main() {
             }
             24 => {
                 ok(w(|ui| ui.get_record_lines().row_count() == 40 && ui.get_record_at_bottom() && ui.get_record_scroll() < -120.0) == Some(true), "at the end, new lines come into view");
+                w(|ui| ui.set_confirm_delete(true));
             }
             25 => {
                 ok(w(|ui| !ui.get_record_done()) == Some(true), "Скопійовано fades after a moment");
+                settings_window::record_page(Some(record_view(40)));
+                ok(w(|ui| ui.get_confirm_delete()) == Some(true), "a refresh keeps the delete question");
                 settings_window::record_copied(false);
                 ok(w(|ui| !ui.get_record_done()) == Some(true), "a failed copy shows nothing");
                 // the page's Зберегти: the open record in the format it shows
@@ -1230,13 +1282,13 @@ fn main() {
                 shot("records-settings");
                 ok(w(|ui| ui.get_records_settings() && ui.get_records_offer() && ui.get_page() == 0) == Some(true), "Налаштування opens the recording settings over the list");
                 // the third switch, Зберігати аудіо
-                click(750.0, 300.0);
+                click_in((750.0, 300.0), (742.0, 340.0));
                 // the second tab
-                click(if english { 280.0 } else { 245.0 }, 142.0);
+                click_in((if english { 280.0 } else { 245.0 }, 142.0), (if english { 324.0 } else { 304.0 }, 162.0));
             }
             32 => {
                 shot("records-settings-text");
-                click(750.0, 194.0);
+                click_in((750.0, 194.0), (742.0, 226.0));
                 ok(asked.borrow().last().is_some_and(|a| a == "form audio true speakers true"), &format!("a switch there is saved by itself: {:?}", asked.borrow()));
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| !ui.get_records_settings() && ui.get_page() == 0) == Some(true), "Esc closes the recording settings");
@@ -1521,7 +1573,6 @@ fn main() {
                 let mut sample = record_view(16);
                 sample.meta = format!("{} · {}", texts::trf("Вчора, {}", &[&"16:30"]), texts::trf("{} хв", &[&2]));
                 sample.playback_duration = 120.0;
-                sample.playback_length = "00:02:00".into();
                 settings_window::records(&[Row {
                     key: sample.key.clone(), title: sample.title.clone(), when: sample.meta.clone(),
                     meta: String::new(), state: RowState::Done, retry: true, percent: None, people: vec![], categories: vec![],
@@ -1567,7 +1618,8 @@ fn main() {
                 let seek = captured.first().and_then(|a| a.strip_prefix(&format!("playback {OPENED} Seek(")))
                     .and_then(|s| s.strip_suffix(')')).and_then(|s| s.parse::<f32>().ok());
                 ok(seek.is_some_and(|s| (73.0..=74.5).contains(&s)), "dragging the timeline seeks to the final pointer");
-                ok(captured.get(1) == Some(&format!("playback {OPENED} Skip(-5)")), "the timeline takes keyboard focus on drag");
+                let back = captured.get(1).and_then(|a| a.strip_prefix(&format!("playback {OPENED} Seek("))).and_then(|s| s.strip_suffix(')')).and_then(|s| s.parse::<f32>().ok());
+                ok(back.zip(seek).is_some_and(|(b, s)| (s - b - 5.0).abs() < 0.01), "the timeline takes keyboard focus on drag, an arrow goes 5 s from there");
                 drop(captured);
                 settings_window::record_playback(settings_window::PlaybackView {
                     key: OPENED.into(), position: 46.5, time: "00:00:46".into(),
@@ -1640,7 +1692,6 @@ fn main() {
                 imported.audio = false;
                 imported.imported = true;
                 imported.playback_duration = 1920.0;
-                imported.playback_length = "00:32:00".into();
                 settings_window::record_page(Some(imported.clone()));
                 ok(w(|ui| ui.get_playback_visible()) == Some(true), "an available imported file can play");
                 imported.playback_duration = 0.0;
@@ -1655,16 +1706,16 @@ fn main() {
                 ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
                 asked.borrow_mut().clear();
                 // «Послухати» of the first changed line
-                click(912.0, COMPARE_LISTEN_Y);
+                click_in((912.0, 263.0), (920.0, 274.0));
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} FromLine(11.0)")], "a line can be listened to");
                 let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing, speed: 0, error: String::new() });
                 at(60.0, true);
                 at(11.2, true);
                 let row = |i: usize| w(|ui| ui.get_compare_rows().row_data(i)).flatten().unwrap();
                 // the word «перевірив», on the second row of the first changed line
-                click(825.0, COMPARE_LISTEN_Y + 17.0);
+                click_in((825.0, 280.0), (851.0, 292.0));
                 ok(row(1).picked == 2, "a click on a correction takes the other text's words");
-                click(825.0, COMPARE_LISTEN_Y + 17.0);
+                click_in((825.0, 280.0), (851.0, 292.0));
                 ok(row(1).picked == 0, "and a second one the new words again");
                 w(|ui| ui.invoke_compare_pick_part(1, "1".into()));
                 ok(row(1).picked == 2 && w(|ui| ui.get_compare_mixed()) == Some(true), "one correction of a line is taken back");
@@ -1958,10 +2009,10 @@ fn main() {
             135 => {
                 shot("record-summary");
                 ok(w(|ui| ui.global::<Summary>().get_rows().row_count()) == Some(7), "every point is there");
-                for (y, detailed) in [(205.0, false), (237.0, true)] {
+                for (y, brand_y, detailed) in [(205.0, 236.0, false), (237.0, 272.0, true)] {
                     asked.borrow_mut().clear();
-                    click(926.0, 170.0);
-                    click(830.0, y);
+                    click_in((926.0, 170.0), (923.0, 187.0));
+                    click_in((830.0, y), (830.0, brand_y));
                     let now = asked.borrow().last().cloned().unwrap_or_default();
                     ok(now == format!("summary {OPENED} {:?}", SummaryAction::Make(Some(detailed))), &format!("«Зробити ще раз» by the mouse, detailed {detailed}: {now}"));
                 }
@@ -2030,7 +2081,7 @@ fn main() {
                 settings_window::summary_rules(SummaryRulesView { detailed: false, model: false, categories: vec![1], people: vec![(4, true), (5, false)] });
                 w(|ui| ui.set_records_settings(true));
                 // the third tab
-                click(if english { 335.0 } else { 303.0 }, 142.0);
+                click_in((if english { 335.0 } else { 303.0 }, 142.0), (if english { 417.0 } else { 397.0 }, 162.0));
             }
             143 => {
                 shot("records-settings-summaries");
@@ -2141,7 +2192,7 @@ fn main() {
             }
             161 => {
                 asked.borrow_mut().clear();
-                click(MARK_AT.0, MARK_AT.1);
+                click_in(MARK_AT, (677.0, 210.0));
                 ok(w(|ui| ui.get_drop() == "unsure" && ui.global::<Unsure>().get_word().fixed) == Some(true) && asked.borrow().is_empty(), &format!("a click on a corrected word tells what was heard and plays nothing: {:?}", asked.borrow()));
                 shot("record-unsure-word");
                 w(|ui| ui.global::<Unsure>().invoke_back());
@@ -2165,7 +2216,7 @@ fn main() {
             // the question over the window has gone
             163 => {
                 asked.borrow_mut().clear();
-                click(BESIDE_MARK.0, BESIDE_MARK.1);
+                click_in(BESIDE_MARK, (720.0, 191.0));
                 ok(asked.borrow().iter().any(|a| a.contains("FromLine")), &format!("a click beside the word plays the line: {:?}", asked.borrow()));
                 w(|ui| {
                     ui.set_remember(true);
@@ -2313,7 +2364,7 @@ fn main() {
                 shot("models-server-change");
                 settings_window::summary_server(many_models());
             }
-            202 => click(775.0, 235.0),
+            202 => click_in((775.0, 235.0), (775.0, 242.0)),
             204 => {
                 shot("models-server-models");
                 keys(&["S", "o", "n", "n", "e", "t"]);
@@ -2321,7 +2372,7 @@ fn main() {
             206 => {
                 shot("models-server-models-search");
                 asked.borrow_mut().clear();
-                click(775.0, 310.0);
+                click_in((775.0, 310.0), (775.0, 334.0));
                 ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Model(SONNET))), &format!("what is typed narrows the list, a click takes the one that is left: {:?}", asked.borrow()));
             }
             208 => {
@@ -2355,9 +2406,67 @@ fn main() {
             }
             218 => {
                 shot("records-settings-no-summaries");
+                w(|ui| ui.set_records_settings(false));
+                settings_window::record_page(Some(record_view(4)));
+            }
+            // the question before a record is deleted, by the keyboard alone
+            220 => {
+                asked.borrow_mut().clear();
+                w(|ui| ui.set_confirm_delete(true));
+            }
+            222 => keys(&[&key(Key::Return)]),
+            223 => {
+                ok(w(|ui| ui.get_confirm_delete()) == Some(false) && deeds(&asked).is_empty(), "the question begins on Скасувати: Enter deletes nothing");
+                w(|ui| ui.set_confirm_delete(true));
+            }
+            225 => keys(&[&key(Key::Escape)]),
+            226 => {
+                ok(w(|ui| !ui.get_confirm_delete() && ui.get_record_open()) == Some(true) && deeds(&asked).is_empty(), "Esc closes the question alone, the record stays open");
+                w(|ui| ui.set_confirm_delete(true));
+            }
+            228 => {
+                let tab = key(Key::Tab);
+                keys(&[tab.as_str(); 23]);
+                keys(&[&key(Key::Escape)]);
+            }
+            229 => {
+                ok(w(|ui| !ui.get_confirm_delete() && ui.get_record_open()) == Some(true) && deeds(&asked).is_empty(), "Tab goes round inside the question");
+                w(|ui| ui.set_confirm_delete(true));
+            }
+            231 => keys(&[&key(Key::Tab), &key(Key::Return)]),
+            232 => {
+                ok(deeds(&asked) == [format!("delete {OPENED}")], &format!("Видалити is the next one after Скасувати: {:?}", deeds(&asked)));
+                settings_window::record_page(None);
+                LOOK_SAVED.set(None);
+                w(|ui| ui.set_page(5));
+            }
+            // the other look and back, with the window open
+            234 => {
+                shot("look-before");
+                w(|ui| {
+                    ui.set_look(1 - look as i32);
+                    ui.invoke_edited();
+                });
+            }
+            237 => {
+                shot("look-other");
+                ok(w(|ui| ui.global::<settings_window::Wear>().get_brand()) == Some(!brand), "the open window wears the other look at once");
+                let dark = w(|ui| ui.global::<settings_window::Wear>().get_dark());
+                ok(accent::dark_frame() == dark, &format!("the title bar goes with it: {:?}, dark {dark:?}", accent::dark_frame()));
+                accent::frame_changed_past_the_window();
+                ok(accent::dark_frame() == dark, "and stays when Windows changes a setting");
+                ok(LOOK_SAVED.get() == Some(1 - look), "the look chosen is saved");
+                w(|ui| {
+                    ui.set_look(look as i32);
+                    ui.invoke_edited();
+                });
+            }
+            240 => {
+                shot("look-back");
+                ok(LOOK_SAVED.get() == Some(look), "and back");
                 settings_window::close();
             }
-            220 => {
+            242 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -3217,7 +3326,6 @@ mod tour {
             retry: false,
             audio: false,
             playback_duration: 0.0,
-            playback_length: String::new(),
             imported: false,
             voices: 0,
             speakers: speakers.into(),

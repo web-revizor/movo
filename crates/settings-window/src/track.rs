@@ -29,7 +29,7 @@ pub fn parts(lines: &[RecordLine], duration: f32) -> Vec<TrackPart> {
         let end = (i + 1) as f32 * cell;
         match (now, out.last_mut()) {
             (Some(_), Some(p)) if now == before => p.end = end,
-            (Some(color), _) => out.push(TrackPart { start: i as f32 * cell, end, color }),
+            (Some(color), _) => out.push(TrackPart { start: i as f32 * cell, end, who: color, ..Default::default() }),
             _ => {}
         }
         before = now;
@@ -66,7 +66,7 @@ mod tests {
     #[test]
     fn parts_join_one_voice_and_keep_silence() {
         let l = [line(0.0, 10.0, 0), line(10.0, 20.0, 0), line(30.0, 60.0, 2), line(-1.0, -1.0, 3)];
-        let p: Vec<_> = parts(&l, 60.0).iter().map(|p| (p.start.round(), p.end.round(), p.color)).collect();
+        let p: Vec<_> = parts(&l, 60.0).iter().map(|p| (p.start.round(), p.end.round(), p.who)).collect();
         assert_eq!(p, [(0.0, 20.0, 0), (30.0, 60.0, 2)]);
         assert!(parts(&l, 0.0).is_empty());
     }
