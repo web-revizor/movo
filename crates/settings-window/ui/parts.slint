@@ -111,8 +111,6 @@ export component Row inherits Rectangle {
     in property <string> note;
     in property <bool> enabled: true;
     min-height: 52px;
-    opacity: enabled ? 1 : 0.45;
-    animate opacity { duration: 150ms; }
     HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
@@ -123,6 +121,9 @@ export component Row inherits Rectangle {
         VerticalLayout {
             alignment: center;
             horizontal-stretch: 1;
+            // only the texts: a control that is off fades by itself
+            opacity: root.enabled ? 1 : 0.5;
+            animate opacity { duration: 150ms; }
             PageText {
                 text: root.title;
                 color: Theme.on-surface;

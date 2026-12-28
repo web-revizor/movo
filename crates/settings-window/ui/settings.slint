@@ -2438,8 +2438,8 @@ export component SettingsWindow inherits AppWindow {
                                     height: self.preferred-height;
                                     alignment: start;
                                     spacing: 4px;
-                                    opacity: root.overlay ? 1 : 0.45;
                                     PageText {
+                                        opacity: root.overlay ? 1 : 0.5;
                                         text: @tr("Тема");
                                         color: Theme.on-surface;
                                     }
@@ -2451,6 +2451,7 @@ export component SettingsWindow inherits AppWindow {
                                     }
                                     Rectangle { height: 8px; }
                                     HorizontalLayout {
+                                        opacity: root.overlay ? 1 : 0.5;
                                         PageText {
                                             text: root.position < 3 ? @tr("Відступ згори") : @tr("Відступ знизу");
                                             color: Theme.on-surface;
@@ -2463,6 +2464,8 @@ export component SettingsWindow inherits AppWindow {
                                     }
                                     Slider {
                                         enabled: root.overlay;
+                                        // off, the slider only turns grey
+                                        opacity: self.enabled ? 1 : 0.5;
                                         minimum: 0;
                                         maximum: 600;
                                         value: root.margin;
@@ -2473,7 +2476,7 @@ export component SettingsWindow inherits AppWindow {
                                     }
                                     Rectangle { height: 4px; }
                                     HorizontalLayout {
-                                        opacity: Math.mod(root.position, 3) == 1 ? 0.45 : 1;
+                                        opacity: root.overlay && Math.mod(root.position, 3) != 1 ? 1 : 0.5;
                                         animate opacity { duration: 150ms; }
                                         PageText {
                                             text: @tr("Відступ збоку");
@@ -2487,6 +2490,7 @@ export component SettingsWindow inherits AppWindow {
                                     }
                                     Slider {
                                         enabled: root.overlay && Math.mod(root.position, 3) != 1;
+                                        opacity: self.enabled ? 1 : 0.5;
                                         minimum: 0;
                                         maximum: 600;
                                         value: root.side-margin;
@@ -2507,6 +2511,7 @@ export component SettingsWindow inherits AppWindow {
                                         Slider {
                                             width: root.width >= 1200px ? 130px : 200px;
                                             enabled: root.overlay;
+                                            opacity: self.enabled ? 1 : 0.5;
                                             minimum: 70;
                                             maximum: 160;
                                             value: root.size;
@@ -2518,6 +2523,7 @@ export component SettingsWindow inherits AppWindow {
                                         PageText {
                                             width: 56px;
                                             horizontal-alignment: right;
+                                            opacity: root.overlay ? 1 : 0.5;
                                             text: root.size + " %";
                                         }
                                     }
@@ -2528,6 +2534,7 @@ export component SettingsWindow inherits AppWindow {
                                         Slider {
                                             width: root.width >= 1200px ? 130px : 200px;
                                             enabled: root.overlay;
+                                            opacity: self.enabled ? 1 : 0.5;
                                             minimum: 0;
                                             maximum: 100;
                                             step: 5;
@@ -2540,6 +2547,7 @@ export component SettingsWindow inherits AppWindow {
                                         PageText {
                                             width: 56px;
                                             horizontal-alignment: right;
+                                            opacity: root.overlay ? 1 : 0.5;
                                             text: root.transparency + " %";
                                         }
                                     }
