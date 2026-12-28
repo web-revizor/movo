@@ -5,7 +5,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Btn, IconBtn, Theme, Look, Icons, TextLine } from "controls.slint";
 import { PageText } from "look.slint";
-import { Card, Line, TitleEdit } from "parts.slint";
+import { Card, TitleEdit } from "parts.slint";
 
 // a category; `on`: ticked where it can be
 export struct Tag {
@@ -794,6 +794,8 @@ export component PeoplePage inherits VerticalLayout {
                             }
                             NewField {
                                 width: 180px;
+                                // a wrapping row does not see the height a part sets itself
+                                height: Look.height;
                                 placeholder: @tr("Нова категорія");
                                 given(t) => { People.add-category(People.open, t); }
                             }

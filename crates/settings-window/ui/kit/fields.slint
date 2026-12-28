@@ -1,3 +1,6 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // Fields beside the plain ones of controls.slint. All texts come from the program.
 
 import { Theme } from "theme.slint";
@@ -138,21 +141,24 @@ export component TickBox inherits Rectangle {
     property <bool> on: checked || mixed;
     width: 18px;
     height: 18px;
-    border-radius: 4px;
-    background: on ? Theme.primary-container : Look.field;
-    border-width: 1px;
-    border-color: hot ? Theme.primary : on ? Theme.primary-container : Theme.box-line;
-    animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
-    Path {
-        width: 12px;
-        height: 12px;
-        viewbox-width: 16;
-        viewbox-height: 16;
-        commands: root.mixed ? "M 3 8 h 10" : "M 3 8.5 l 3.2 3 L 13 4.5";
-        stroke: Theme.on-accent;
-        stroke-width: 2px;
-        opacity: root.on ? 1 : 0;
-        animate opacity { duration: Theme.fast; }
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        border-radius: 4px;
+        background: on ? Theme.primary-container : Look.field;
+        border-width: 1px;
+        border-color: hot ? Theme.primary : on ? Theme.primary-container : Theme.box-line;
+        animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
+        Path {
+            width: 12px;
+            height: 12px;
+            viewbox-width: 16;
+            viewbox-height: 16;
+            commands: root.mixed ? "M 3 8 h 10" : "M 3 8.5 l 3.2 3 L 13 4.5";
+            stroke: Theme.on-accent;
+            stroke-width: 2px;
+            opacity: root.on ? 1 : 0;
+            animate opacity { duration: Theme.fast; }
+        }
     }
 }
 
@@ -191,11 +197,15 @@ export component Checkbox inherits Rectangle {
         VerticalLayout {
             alignment: start;
             padding-top: 1px;
-            TickBox {
-                checked: root.checked;
-                mixed: root.mixed;
-                hot: root.enabled && (ta.has-hover || fs.seen);
-                opacity: root.enabled ? 1 : 0.5;
+            Rectangle {
+                width: box.width;
+                height: box.height;
+                box := TickBox {
+                    checked: root.checked;
+                    mixed: root.mixed;
+                    hot: root.enabled && (ta.has-hover || fs.seen);
+                    opacity: root.enabled ? 1 : 0.5;
+                }
                 FocusRing { shown: fs.seen && root.enabled; w: parent.width; h: parent.height; r: 4px; }
             }
         }
@@ -261,9 +271,6 @@ component CheckRow inherits Rectangle {
     in property <bool> mixed;
     callback flip();
     height: item.hint == "" ? 20px + 2 * Theme.shapes.row-pad : self.min-height;
-    border-radius: Theme.shapes.row-radius;
-    background: !item.disabled && (ta.has-hover || fs.seen) ? Theme.hover : transparent;
-    animate background { duration: Theme.fast; }
     accessible-role: checkbox;
     accessible-label: item.text;
     accessible-description: item.hint;
@@ -271,6 +278,11 @@ component CheckRow inherits Rectangle {
     accessible-checked: item.on;
     accessible-enabled: !item.disabled;
     accessible-action-default => { if !root.item.disabled { root.flip(); } }
+    Rectangle {
+        border-radius: Theme.shapes.row-radius;
+        background: !item.disabled && (ta.has-hover || fs.seen) ? Theme.hover : transparent;
+        animate background { duration: Theme.fast; }
+    }
     HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
@@ -336,7 +348,7 @@ component CheckRow inherits Rectangle {
         }
     }
     Rectangle {
-        border-radius: root.border-radius;
+        border-radius: Theme.shapes.row-radius;
         border-width: fs.seen ? 2px : 0;
         border-color: Theme.focus;
     }
@@ -434,11 +446,6 @@ export component EditableText inherits Rectangle {
     property <length> size: root.title ? Theme.shapes.font-title : Look.font;
     height: small ? Look.small-height : Look.height;
     min-width: 120px;
-    border-radius: Look.radius;
-    background: root.editing ? Look.field : transparent;
-    border-width: 1px;
-    border-color: root.editing ? Theme.primary : root.enabled && (ta.has-hover || pencil.seen) ? Theme.field-line-hot : transparent;
-    animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
     public function start() {
         if root.enabled && !root.editing {
             input.text = root.text;
@@ -456,88 +463,96 @@ export component EditableText inherits Rectangle {
             root.saved(input.text);
         }
     }
-    shown := Text {
-        visible: !root.editing;
-        x: root.pad;
-        width: min(self.preferred-width, root.width - 2 * root.pad - 28px);
-        height: root.height;
-        text: root.text;
-        font-size: root.size;
-        font-weight: root.title ? 600 : 400;
-        color: Look.text;
-        vertical-alignment: center;
-        overflow: elide;
-    }
-    ta := TouchArea {
-        enabled: root.enabled && !root.editing;
-        visible: !root.editing;
-        mouse-cursor: MouseCursor.text;
-        clicked => { root.start(); }
-    }
-    pencil := Focus {
-        visible: !root.editing;
-        enabled: root.enabled && !root.editing;
-        x: shown.x + shown.width + 8px;
-        y: (root.height - self.height) / 2;
-        width: 24px;
-        height: 24px;
-        accessible-role: button;
-        accessible-label: root.edit-tip;
-        accessible-value: root.text;
-        accessible-enabled: root.enabled;
-        accessible-action-default => { root.start(); }
-        key-pressed(e) => {
-            if self.press(e) {
-                root.start();
-                return accept;
-            }
-            reject
-        }
-        Icon {
-            size: 16px;
-            icon: Icons.pencil;
-            tint: ta.has-hover || pencil.seen ? Theme.primary : Theme.on-surface-variant;
-            opacity: root.enabled ? 1 : 0;
-            animate tint { duration: Theme.fast; }
-        }
-        FocusRing { shown: pencil.seen; w: parent.width; h: parent.height; r: 8px; }
-    }
-    // long text goes under the edge of the field
+    // not on the root: see «Weight» in README.md
     Rectangle {
-        x: root.pad;
-        width: root.width - root.pad - 68px;
-        clip: true;
-        visible: root.editing;
-        input := TextInput {
-            accessible-label: root.edit-tip;
+        border-radius: Look.radius;
+        background: root.editing ? Look.field : transparent;
+        border-width: 1px;
+        border-color: root.editing ? Theme.primary : root.enabled && (ta.has-hover || pencil.seen) ? Theme.field-line-hot : transparent;
+        animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
+        shown := Text {
+            visible: !root.editing;
+            x: root.pad;
+            width: min(self.preferred-width, root.width - 2 * root.pad - 28px);
             height: root.height;
-            width: max(parent.width, self.preferred-width + 2px);
-            x: min(0px, max(parent.width - self.width, parent.width - self.at - 4px));
-            property <length> at;
-            cursor-position-changed(pos) => { self.at = pos.x; }
-            enabled: root.editing;
-            single-line: true;
+            text: root.text;
             font-size: root.size;
             font-weight: root.title ? 600 : 400;
             color: Look.text;
-            selection-background-color: Theme.primary-container;
-            selection-foreground-color: Theme.on-accent;
             vertical-alignment: center;
-            accepted => {
-                root.finish(true);
-                pencil.focus();
-            }
+            overflow: elide;
+        }
+        ta := TouchArea {
+            enabled: root.enabled && !root.editing;
+            visible: !root.editing;
+            mouse-cursor: MouseCursor.text;
+            clicked => { root.start(); }
+        }
+        pencil := Focus {
+            visible: !root.editing;
+            enabled: root.enabled && !root.editing;
+            x: shown.x + shown.width + 8px;
+            y: (root.height - self.height) / 2;
+            width: 24px;
+            height: 24px;
+            accessible-role: button;
+            accessible-label: root.edit-tip;
+            accessible-value: root.text;
+            accessible-enabled: root.enabled;
+            accessible-action-default => { root.start(); }
             key-pressed(e) => {
-                if e.text == Key.Escape {
-                    root.finish(false);
-                    pencil.focus();
+                if self.press(e) {
+                    root.start();
                     return accept;
                 }
                 reject
             }
-            changed has-focus => {
-                if !self.has-focus {
+            Icon {
+                size: 16px;
+                icon: Icons.pencil;
+                tint: ta.has-hover || pencil.seen ? Theme.primary : Theme.on-surface-variant;
+                opacity: root.enabled ? 1 : 0;
+                animate tint { duration: Theme.fast; }
+            }
+            FocusRing { shown: pencil.seen; w: parent.width; h: parent.height; r: 8px; }
+        }
+        // long text goes under the edge of the field
+        Rectangle {
+            x: root.pad;
+            width: root.width - root.pad - 68px;
+            clip: true;
+            visible: root.editing;
+            input := TextInput {
+                accessible-label: root.edit-tip;
+                height: root.height;
+                width: max(parent.width, self.preferred-width + 2px);
+                x: min(0px, max(parent.width - self.width, parent.width - self.at - 4px));
+                property <length> at;
+                cursor-position-changed(pos) => { self.at = pos.x; }
+                enabled: root.editing;
+                single-line: true;
+                font-size: root.size;
+                font-weight: root.title ? 600 : 400;
+                color: Look.text;
+                selection-background-color: Theme.primary-container;
+                selection-foreground-color: Theme.on-accent;
+                vertical-alignment: center;
+                accepted => {
                     root.finish(true);
+                    pencil.focus();
+                }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        root.finish(false);
+                        pencil.focus();
+                        return accept;
+                    }
+                    reject
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.finish(true);
+                    }
                 }
             }
         }

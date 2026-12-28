@@ -1,3 +1,6 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // The menu of actions: opened by IconBtn, MenuBtn, SplitBtn and ButtonRow, or by any control of the program.
 
 import { Theme } from "theme.slint";
@@ -212,5 +215,35 @@ export component ActionMenu inherits PopupWindow {
                 }
             }
         }
+    }
+}
+
+// an `ActionMenu` in a part that stays one component: the menu itself is copied by Slint into whatever holds it
+export component MenuHolder inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    in property <length> owner-width;
+    in property <length> owner-height;
+    in property <length> owner-top;
+    in property <bool> align-left;
+    in property <bool> from-end;
+    in property <int> since: -1;
+    in property <[[MenuEntry]]> ways;
+    callback act(string);
+    out property <bool> is-open: menu.is-open;
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+    public function show() { menu.show(); }
+    menu := ActionMenu {
+        entries: root.entries;
+        owner-width: root.owner-width;
+        owner-height: root.owner-height;
+        owner-top: root.owner-top;
+        align-left: root.align-left;
+        from-end: root.from-end;
+        since: root.since;
+        ways: root.ways;
+        act(id) => { root.act(id); }
     }
 }

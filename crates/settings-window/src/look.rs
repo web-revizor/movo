@@ -41,6 +41,7 @@ macro_rules! dress {
             g.on_worn(move |dark| {
                 if let Some(ui) = w.upgrade() {
                     ui.window().with_winit_window(|w: &Window| frame(w, dark));
+                    crate::recoloured();
                 }
             });
             g.set_look(LOOK.get() as i32);

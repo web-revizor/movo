@@ -1,8 +1,11 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // Buttons that open a menu, give way to their neighbours or answer by themselves. All texts come from the program.
 
 import { Theme, ButtonLook } from "theme.slint";
 import { Look, Icons, Icon, Focus, FocusRing, Hint } from "base.slint";
-import { MenuEntry, ActionMenu } from "menu.slint";
+import { MenuEntry, MenuHolder } from "menu.slint";
 import { Btn, IconBtn } from "controls.slint";
 
 // a button with a text that opens a menu of actions, or of values (`chosen` in its entries)
@@ -53,7 +56,7 @@ export component MenuBtn inherits Rectangle {
             clicked => { root.open(false); }
         }
     }
-    menu := ActionMenu {
+    menu := MenuHolder {
         owner-width: root.width;
         owner-height: root.height;
         owner-top: root.absolute-position.y;
@@ -166,7 +169,7 @@ export component SplitBtn inherits Rectangle {
         }
         FocusRing { shown: arrow.focus-seen && root.enabled; w: root.arrow-width; h: root.height; r: Look.round(Theme.shapes.button-radius, root.height); }
     }
-    menu := ActionMenu {
+    menu := MenuHolder {
         owner-width: main-side.width + root.arrow-width;
         owner-height: root.height;
         owner-top: root.absolute-position.y;
@@ -390,7 +393,6 @@ export component IconToggle inherits Rectangle {
     property <length> glyph: (root.small ? 16px : Theme.shapes.icon) - root.less / 2;
     width: root.small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
     height: self.width;
-    opacity: root.enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.tip;
     accessible-description: root.on ? (root.tip-on == root.tip ? "" : root.tip-on) : root.tip-off == root.tip ? "" : root.tip-off;
@@ -405,36 +407,40 @@ export component IconToggle inherits Rectangle {
             root.toggled(root.on);
         }
     }
-    plate := Rectangle {
-        width: root.width - root.less;
-        height: self.width;
-        border-radius: Look.round(Theme.shapes.icon-radius, self.width);
-        background: (root.on ? Theme.primary : Theme.on-surface).with-alpha(root.share);
-        animate background { duration: Theme.fast; easing: Theme.standard; }
-    }
-    Icon {
-        icon: root.icon;
-        size: root.glyph;
-        tint: root.mark;
-        animate tint { duration: Theme.fast; }
-    }
-    if !root.on: Path {
-        width: root.glyph;
-        height: root.glyph;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: "M 5.2 2.8 L 21.2 18.8";
-        stroke: Theme.on-surface.mix(root.ground, root.share);
-        stroke-width: 2px;
-    }
-    if !root.on: Path {
-        width: root.glyph;
-        height: root.glyph;
-        viewbox-width: 24;
-        viewbox-height: 24;
-        commands: "M 3.5 3.5 L 20.5 20.5";
-        stroke: root.mark;
-        stroke-width: Theme.shapes.icon-stroke;
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        opacity: root.enabled ? 1 : 0.45;
+        plate := Rectangle {
+            width: root.width - root.less;
+            height: self.width;
+            border-radius: Look.round(Theme.shapes.icon-radius, self.width);
+            background: (root.on ? Theme.primary : Theme.on-surface).with-alpha(root.share);
+            animate background { duration: Theme.fast; easing: Theme.standard; }
+        }
+        Icon {
+            icon: root.icon;
+            size: root.glyph;
+            tint: root.mark;
+            animate tint { duration: Theme.fast; }
+        }
+        if !root.on: Path {
+            width: root.glyph;
+            height: root.glyph;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M 5.2 2.8 L 21.2 18.8";
+            stroke: Theme.on-surface.mix(root.ground, root.share);
+            stroke-width: 2px;
+        }
+        if !root.on: Path {
+            width: root.glyph;
+            height: root.glyph;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M 3.5 3.5 L 20.5 20.5";
+            stroke: root.mark;
+            stroke-width: Theme.shapes.icon-stroke;
+        }
     }
     fs := Focus {
         enabled: root.enabled;

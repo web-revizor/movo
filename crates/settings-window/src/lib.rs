@@ -353,7 +353,6 @@ pub enum PlaybackAction {
 pub struct PlaybackView {
     pub key: String,
     pub position: f32,
-    pub time: String,
     pub playing: bool,
     pub speed: i32,
     pub error: String,
@@ -1197,7 +1196,7 @@ pub fn record_page(view: Option<RecordView>) {
                 words: unsure::pieces(&l.text, &l.words),
             });
             let lines: Vec<_> = lines.collect();
-            o.ui.set_playback_parts(ModelRc::new(VecModel::from(track::parts(&lines, v.playback_duration))));
+            show_timeline(&o.ui, &lines, v.playback_duration);
             update(&o.lines, lines, same);
             unsure::record(o, &v, same);
             // another record or another search: back to its first match; the same one refreshed keeps the match shown
@@ -1485,6 +1484,20 @@ fn with<R>(f: impl FnOnce(&mut Open) -> R) -> Option<R> {
 
 fn strings(v: &[String]) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(v.iter().map(SharedString::from).collect::<Vec<_>>()))
+}
+
+/// Who speaks when, in the colours of the look worn now.
+fn show_timeline(ui: &SettingsWindow, lines: &[RecordLine], duration: f32) {
+    let look = ui.global::<Wear>();
+    let part = |p: track::Part| TrackPart { start: p.start, end: p.end, color: look.invoke_voice_ground(p.who) };
+    ui.set_playback_parts(ModelRc::new(track::parts(lines, duration).into_iter().map(part).collect::<VecModel<_>>()));
+}
+
+/// The look or the accent of Windows changed. A little later: it is told from inside the window's own bindings.
+fn recoloured() {
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        with(|o| show_timeline(&o.ui, &o.lines.iter().collect::<Vec<_>>(), o.ui.get_playback_duration()));
+    });
 }
 
 /// What a record can be saved as, for the menu beside «Зберегти»; the one used now is marked.

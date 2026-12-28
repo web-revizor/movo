@@ -2,7 +2,7 @@
 // `Swaps`, filled by crates/settings-window/src/swaps.rs.
 
 import { ScrollView } from "std-widgets.slint";
-import { Btn, IconBtn, Switch, Theme, Icons, TextLine } from "controls.slint";
+import { Btn, IconBtn, Switch, Theme, Look, Icons, TextLine } from "controls.slint";
 import { PageText } from "look.slint";
 import { Card, Line, Half } from "parts.slint";
 import { Note, Popover, Title } from "people.slint";
@@ -165,6 +165,8 @@ component SwapLine inherits Rectangle {
                 }
                 more := TextLine {
                     width: 150px;
+                    // a wrapping row does not see the height a part sets itself
+                    height: Look.height;
                     placeholder: root.swap.heard.length == 0 ? @tr("Що чує Movo") : @tr("ще варіант");
                     function give() {
                         let t = self.text;

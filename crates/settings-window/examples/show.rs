@@ -538,7 +538,7 @@ fn summary_choice() -> SummaryView {
 
 fn show_talk() {
     settings_window::record_page(Some(talk_view()));
-    settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, time: "00:00:24".into(), playing: true, speed: 0, error: String::new() });
+    settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 24.0, playing: true, speed: 0, error: String::new() });
 }
 
 /// That record's page; its people are put into the window's list.
@@ -830,6 +830,11 @@ fn keys(texts: &[&str]) {
     });
 }
 
+/// The colour of the first part of the timeline, and the one the user's own voice has in the look worn now.
+fn first_voice() -> (Option<slint::Color>, Option<slint::Color>) {
+    settings_window::with_window(|ui| (ui.get_playback_parts().row_data(0).map(|p| p.color), Some(ui.global::<settings_window::Wear>().invoke_voice_ground(0)))).unwrap_or_default()
+}
+
 /// A place in a window 960 × 600 as each look has it.
 fn spot(windows: (f32, f32), brand: (f32, f32)) -> (f32, f32) {
     if LOOK.get() == settings_window::look::BRAND { brand } else { windows }
@@ -991,7 +996,7 @@ fn main() {
     // ticks a step waited for its condition (at most 20, 6 s; then it goes on and its checks fail)
     let waited = std::cell::Cell::new(0);
     let scrolled = std::cell::Cell::new(0.0);
-    let heard_at = |position| settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing: true, speed: 1, error: String::new() };
+    let heard_at = |position| settings_window::PlaybackView { key: OPENED.into(), position, playing: true, speed: 1, error: String::new() };
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(450), move || {
         let i = *step.borrow();
@@ -1622,7 +1627,7 @@ fn main() {
                 ok(back.zip(seek).is_some_and(|(b, s)| (s - b - 5.0).abs() < 0.01), "the timeline takes keyboard focus on drag, an arrow goes 5 s from there");
                 drop(captured);
                 settings_window::record_playback(settings_window::PlaybackView {
-                    key: OPENED.into(), position: 46.5, time: "00:00:46".into(),
+                    key: OPENED.into(), position: 46.5,
                     playing: true, speed: 2, error: String::new(),
                 });
             }
@@ -1645,7 +1650,7 @@ fn main() {
             84 => {
                 ok(w(|ui| ui.get_playback_back_shown()) == Some(true), "a text scrolled away offers the way back");
                 settings_window::record_playback(settings_window::PlaybackView {
-                    key: OPENED.into(), position: 103.0, time: "00:01:43".into(),
+                    key: OPENED.into(), position: 103.0,
                     playing: true, speed: 1, error: String::new(),
                 });
             }
@@ -1708,7 +1713,7 @@ fn main() {
                 // «Послухати» of the first changed line
                 click_in((912.0, 263.0), (920.0, 274.0));
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} FromLine(11.0)")], "a line can be listened to");
-                let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, time: String::new(), playing, speed: 0, error: String::new() });
+                let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, playing, speed: 0, error: String::new() });
                 at(60.0, true);
                 at(11.2, true);
                 let row = |i: usize| w(|ui| ui.get_compare_rows().row_data(i)).flatten().unwrap();
@@ -1743,7 +1748,7 @@ fn main() {
                 shot("record-compare-all");
                 ok(w(|ui| ui.get_compare_rows().row_count()) == Some(10), "every line");
                 ok(asked.borrow().is_empty(), "the place the sound was at before does not stop it");
-                settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, time: String::new(), playing: true, speed: 0, error: String::new() });
+                settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position: 15.1, playing: true, speed: 0, error: String::new() });
                 size(1400.0, 800.0);
             }
             101 => {
@@ -2372,7 +2377,7 @@ fn main() {
             206 => {
                 shot("models-server-models-search");
                 asked.borrow_mut().clear();
-                click_in((775.0, 310.0), (775.0, 334.0));
+                click_in((775.0, 300.0), (775.0, 306.0));
                 ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Model(SONNET))), &format!("what is typed narrows the list, a click takes the one that is left: {:?}", asked.borrow()));
             }
             208 => {
@@ -2464,9 +2469,23 @@ fn main() {
             240 => {
                 shot("look-back");
                 ok(LOOK_SAVED.get() == Some(look), "and back");
+                let mut sample = record_view(4);
+                sample.playback_duration = 120.0;
+                settings_window::record_page(Some(sample));
+            }
+            // the timeline is coloured by the program, so it is checked apart
+            241 => {
+                let (part, worn) = first_voice();
+                ok(part.is_some() && part == worn, &format!("the timeline has the look's colours: {part:?}, {worn:?}"));
+                w(|ui| ui.set_look(1 - look as i32));
+            }
+            243 => {
+                let (part, worn) = first_voice();
+                ok(part.is_some() && part == worn, &format!("and those of the other look at once: {part:?}, {worn:?}"));
+                w(|ui| ui.set_look(look as i32));
                 settings_window::close();
             }
-            242 => {
+            245 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });
@@ -2796,9 +2815,7 @@ mod tour {
     }
 
     fn heard(position: f32) {
-        let s = position as u32;
-        let time = format!("00:{:02}:{:02}", s / 60, s % 60);
-        settings_window::record_playback(settings_window::PlaybackView { key: NEWEST.into(), position, time, playing: true, speed: 0, error: String::new() });
+        settings_window::record_playback(settings_window::PlaybackView { key: NEWEST.into(), position, playing: true, speed: 0, error: String::new() });
     }
 
     fn promise_script() -> Script {

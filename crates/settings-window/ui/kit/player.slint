@@ -1,6 +1,9 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // A recording: where it is heard, who speaks when, and its buttons. All texts come from the program.
 
-import { Theme, Distinct } from "theme.slint";
+import { Theme } from "theme.slint";
 import { Look, Icons, Focus } from "base.slint";
 import { Btn, IconBtn } from "controls.slint";
 
@@ -9,7 +12,6 @@ export struct TrackPart {
     start: float,
     end: float,
     color: color,
-    who: int,
 }
 
 // what is said at a place: who, in their colour, and the line
@@ -62,7 +64,6 @@ export component RecordTrack inherits Rectangle {
     min-width: 80px;
     horizontal-stretch: 1;
     vertical-stretch: 0;
-    opacity: root.alive ? 1 : 0.5;
     accessible-role: slider;
     accessible-label: root.label;
     accessible-enabled: root.alive;
@@ -86,122 +87,126 @@ export component RecordTrack inherits Rectangle {
     }
     changed preview => { root.look-at(); }
     changed hovered => { root.look-at(); }
+    // not on the root: see «Weight» in README.md
     Rectangle {
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.on-surface.with-alpha(0.2);
-    }
-    Rectangle {
-        x: 0;
-        width: parent.width * root.share;
-        height: 2px;
-        border-radius: 1px;
-        background: Theme.on-surface.with-alpha(0.6);
-    }
-    for part in root.parts: Rectangle {
-        x: parent.width * Math.clamp(part.start / root.whole, 0, 1);
-        width: max(2px, parent.width * Math.clamp((part.end - part.start) / root.whole, 0, 1) - 1px);
-        height: 12px;
-        border-radius: 3px;
-        clip: true;
-        // not see-through: the rail goes under it
-        background: Distinct.of(part.who).mix(root.ground, 0.4);
+        opacity: root.alive ? 1 : 0.5;
+        Rectangle {
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.on-surface.with-alpha(0.2);
+        }
         Rectangle {
             x: 0;
-            width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
-            background: Distinct.of(part.who);
+            width: parent.width * root.share;
+            height: 2px;
+            border-radius: 1px;
+            background: Theme.on-surface.with-alpha(0.6);
         }
-    }
-    handle := Rectangle {
-        x: Math.clamp(parent.width * root.share - 1.5px, 0px, max(0px, parent.width - 3px));
-        width: 3px;
-        height: 24px;
-        border-radius: 1.5px;
-        background: Theme.on-surface;
-    }
-    Rectangle {
-        border-radius: 4px;
-        border-width: keys.seen ? 2px : 0;
-        border-color: Theme.focus;
-    }
-    keys := Focus {
-        enabled: root.alive;
-        key-pressed(e) => {
-            if !self.enabled {
-                return reject;
+        for part in root.parts: Rectangle {
+            x: parent.width * Math.clamp(part.start / root.whole, 0, 1);
+            width: max(2px, parent.width * Math.clamp((part.end - part.start) / root.whole, 0, 1) - 1px);
+            height: 12px;
+            border-radius: 3px;
+            clip: true;
+            // not see-through: the rail goes under it
+            background: part.color.mix(root.ground, 0.4);
+            Rectangle {
+                x: 0;
+                width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
+                background: part.color;
             }
-            if self.press(e) {
-                if !e.repeat {
-                    root.toggle();
+        }
+        handle := Rectangle {
+            x: Math.clamp(parent.width * root.share - 1.5px, 0px, max(0px, parent.width - 3px));
+            width: 3px;
+            height: 24px;
+            border-radius: 1.5px;
+            background: Theme.on-surface;
+        }
+        Rectangle {
+            border-radius: 4px;
+            border-width: keys.seen ? 2px : 0;
+            border-color: Theme.focus;
+        }
+        keys := Focus {
+            enabled: root.alive;
+            key-pressed(e) => {
+                if !self.enabled {
+                    return reject;
                 }
-            } else if e.text == Key.LeftArrow || e.text == Key.DownArrow {
-                root.go(root.position - 5);
-            } else if e.text == Key.RightArrow || e.text == Key.UpArrow {
-                root.go(root.position + 5);
-            } else if e.text == Key.Home {
-                root.go(0);
-            } else if e.text == Key.End {
-                root.go(root.duration);
-            } else {
-                return reject;
+                if self.press(e) {
+                    if !e.repeat {
+                        root.toggle();
+                    }
+                } else if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                    root.go(root.position - 5);
+                } else if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                    root.go(root.position + 5);
+                } else if e.text == Key.Home {
+                    root.go(0);
+                } else if e.text == Key.End {
+                    root.go(root.duration);
+                } else {
+                    return reject;
+                }
+                accept
             }
-            accept
         }
-    }
-    pointer := TouchArea {
-        enabled: root.alive;
-        mouse-cursor: MouseCursor.pointer;
-        pointer-event(e) => {
-            if e.button == PointerEventButton.left && root.alive {
-                if e.kind == PointerEventKind.down {
-                    keys.take();
-                } else if e.kind == PointerEventKind.up {
-                    root.go(root.hovered);
+        pointer := TouchArea {
+            enabled: root.alive;
+            mouse-cursor: MouseCursor.pointer;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && root.alive {
+                    if e.kind == PointerEventKind.down {
+                        keys.take();
+                    } else if e.kind == PointerEventKind.up {
+                        root.go(root.hovered);
+                    }
                 }
             }
         }
-    }
-    bubble := Rectangle {
-        property <bool> told: root.said.name != "" || root.said.text != "";
-        x: Math.clamp(root.spot-x - self.width / 2, 0px, max(0px, root.width - self.width));
-        y: -self.height - 2px;
-        width: min(min(260px, root.width), self.told ? max(inside.preferred-width, 0px) : stamp.preferred-width + 20px);
-        height: inside.preferred-height;
-        border-radius: Theme.shapes.track-hint-radius;
-        background: Theme.hint;
-        border-width: 1px;
-        border-color: Theme.menu-line;
-        drop-shadow-blur: 8px;
-        drop-shadow-color: Theme.shadow-hint;
-        opacity: root.preview ? 1 : 0;
-        visible: self.opacity > 0.01;
-        animate opacity { duration: 120ms; }
-        inside := VerticalLayout {
-            padding-left: 10px;
-            padding-right: 10px;
-            padding-top: 6px;
-            padding-bottom: 6px;
-            HorizontalLayout {
-                spacing: 8px;
-                stamp := Text {
-                    text: RecordTime.of(root.spot, false);
+        bubble := Rectangle {
+            property <bool> told: root.said.name != "" || root.said.text != "";
+            x: Math.clamp(root.spot-x - self.width / 2, 0px, max(0px, root.width - self.width));
+            y: -self.height - 2px;
+            width: min(min(260px, root.width), self.told ? max(inside.preferred-width, 0px) : stamp.preferred-width + 20px);
+            height: inside.preferred-height;
+            border-radius: Theme.shapes.track-hint-radius;
+            background: Theme.hint;
+            border-width: 1px;
+            border-color: Theme.menu-line;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: Theme.shadow-hint;
+            opacity: root.preview ? 1 : 0;
+            visible: self.opacity > 0.01;
+            animate opacity { duration: 120ms; }
+            inside := VerticalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 6px;
+                padding-bottom: 6px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    stamp := Text {
+                        text: RecordTime.of(root.spot, false);
+                        font-size: Look.small-font;
+                        color: Look.text;
+                    }
+                    if root.said.name != "": Text {
+                        horizontal-stretch: 1;
+                        text: root.said.name;
+                        font-size: Look.small-font;
+                        font-weight: 600;
+                        color: root.said.color.alpha == 0 ? Look.text : Theme.readable(root.said.color);
+                        overflow: elide;
+                    }
+                }
+                if root.said.text != "": Text {
+                    text: root.said.text;
                     font-size: Look.small-font;
-                    color: Look.text;
-                }
-                if root.said.name != "": Text {
-                    horizontal-stretch: 1;
-                    text: root.said.name;
-                    font-size: Look.small-font;
-                    font-weight: 600;
-                    color: root.said.color.alpha == 0 ? Look.text : Theme.readable(root.said.color);
+                    color: Theme.on-surface-variant;
                     overflow: elide;
                 }
-            }
-            if root.said.text != "": Text {
-                text: root.said.text;
-                font-size: Look.small-font;
-                color: Theme.on-surface-variant;
-                overflow: elide;
             }
         }
     }

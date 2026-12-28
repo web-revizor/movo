@@ -1,3 +1,6 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // What every part of the kit's Slint side stands on: sizes and colours by role, the focus ring, the outline icons, the
 // hint, and where the window ends.
 
@@ -105,6 +108,7 @@ export component FocusMark inherits Rectangle {
 export component FocusReturn inherits Rectangle {
     property <int> to;
     property <bool> leaving;
+    property <int> tries;
     width: 0;
     height: 0;
     public function note() {
@@ -115,14 +119,21 @@ export component FocusReturn inherits Rectangle {
         root.leaving = false;
         LastFocus.back = 0;
     }
-    public function give() { root.leaving = true; }
+    public function give() {
+        root.tries = 0;
+        root.leaving = true;
+    }
     Timer {
         interval: Theme.fast + 50ms;
         running: root.leaving;
         triggered => {
-            root.leaving = false;
+            // a part inside lets the keyboard go a moment after it is hidden; one that still has it is outside
+            root.tries += 1;
             if LastFocus.now == 0 {
+                root.leaving = false;
                 LastFocus.back = root.to;
+            } else if root.tries == 3 {
+                root.leaving = false;
             }
         }
     }
@@ -233,9 +244,11 @@ export component Icon inherits Path {
 export component Bar inherits Rectangle {
     x: 0;
     width: Theme.shapes.bar;
-    visible: self.width > 0px;
-    border-radius: self.width / 2;
-    background: Theme.primary-container;
+    Rectangle {
+        visible: self.width > 0px;
+        border-radius: self.width / 2;
+        background: Theme.primary-container;
+    }
 }
 
 // what a part must know of its window; a window that inherits `AppWindow` tells it, another one sets the height itself.
@@ -253,22 +266,25 @@ export global Place {
 
 component Bubble inherits Rectangle {
     in property <string> text;
-    background: Theme.hint;
-    border-width: Theme.hint-line.alpha == 0 ? 0px : 1px;
-    border-color: Theme.hint-line;
-    border-radius: Theme.shapes.hint-radius;
-    drop-shadow-blur: 8px;
-    drop-shadow-color: Theme.shadow-hint;
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        Text {
-            text: root.text;
-            font-size: Look.small-font;
-            color: Look.text;
-            overflow: elide;
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        background: Theme.hint;
+        border-width: Theme.hint-line.alpha == 0 ? 0px : 1px;
+        border-color: Theme.hint-line;
+        border-radius: Theme.shapes.hint-radius;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow-hint;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            padding-top: 4px;
+            padding-bottom: 4px;
+            Text {
+                text: root.text;
+                font-size: Look.small-font;
+                color: Look.text;
+                overflow: elide;
+            }
         }
     }
 }

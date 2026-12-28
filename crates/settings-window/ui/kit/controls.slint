@@ -1,3 +1,6 @@
+// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// Not edited here: tools/kit_slint.py brings it and checks it.
+
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
 // shows a pointing hand over what can be clicked now, takes keyboard focus (Space / Enter press, arrows move) and
 // animates its changes with the kit's timing. Sizes, colours and states follow the kit's web components (Button,
@@ -5,7 +8,7 @@
 
 import { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics } from "theme.slint";
 import { Look, Find, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow } from "base.slint";
-import { ActionMenu, MenuEntry } from "menu.slint";
+import { ActionMenu, MenuEntry, MenuHolder } from "menu.slint";
 export { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics, Look, Icons, Icon, Place, AppWindow, ActionMenu, MenuEntry }
 
 // a button, a pill by default; `primary`: the accent one; `small`: for rows and toolbars; `danger`: removes something; `flat`: without
@@ -15,7 +18,6 @@ export component Btn inherits Rectangle {
     in property <string> text;
     in property <string> icon;
     in property <string> tail;
-    in property <length> icon-size: 16px;
     // of the icon; clear: as the text
     in property <color> icon-color: transparent;
     in property <string> tip;
@@ -42,7 +44,7 @@ export component Btn inherits Rectangle {
     in property <color> text-color: transparent;
     property <ButtonLook> look: primary ? Theme.button-primary : danger ? Theme.button-danger : Theme.button-plain;
     property <length> side: small ? Theme.shapes.button-side-small : Theme.shapes.button-side;
-    property <length> lead: icon == "" ? 0 : text == "" ? root.icon-size : root.icon-size + Theme.shapes.button-gap;
+    property <length> lead: icon == "" ? 0 : text == "" ? 16px : 16px + Theme.shapes.button-gap;
     property <length> corner: Look.round(Theme.shapes.button-radius, self.height);
     property <length> trail: tail == "" ? 0 : 20px;
     property <bool> plain: icon == "" && tail == "";
@@ -50,56 +52,59 @@ export component Btn inherits Rectangle {
     min-width: text == "" ? self.height : max(label.preferred-width + lead + trail + 2 * side, self.height);
     preferred-width: self.min-width;
     horizontal-stretch: 0;
-    border-top-left-radius: joined >= 2 ? 0 : root.corner;
-    border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
-    border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
-    border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
-    background: bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill;
-    border-width: 1px;
-    border-color: bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge;
-    drop-shadow-blur: !enabled || bare ? 0 : hot ? look.glow-size-hot : look.glow-size;
-    drop-shadow-color: !enabled || bare ? transparent : hot ? look.glow-hot : look.glow;
-    opacity: enabled ? 1 : look.faded;
-    animate background, border-color, drop-shadow-blur, drop-shadow-color { duration: Theme.slow; easing: Theme.standard; }
     accessible-role: button;
     accessible-label: root.spoken;
     accessible-enabled: root.enabled;
     accessible-action-default => { if root.enabled { root.clicked(); } }
-    // the light over the fill
+    // not on the root: see «Weight» in README.md
     Rectangle {
-        border-top-left-radius: root.border-top-left-radius;
-        border-bottom-left-radius: root.border-bottom-left-radius;
-        border-top-right-radius: root.border-top-right-radius;
-        border-bottom-right-radius: root.border-bottom-right-radius;
-        background: !root.enabled || root.bare ? transparent : root.hot ? root.look.sheen-hot : root.look.sheen;
-    }
-    label := Text {
-        x: root.plain ? 0 : (parent.width - self.width + root.lead - root.trail) / 2;
-        width: root.plain ? parent.width : min(self.preferred-width, max(0px, parent.width - root.lead - root.trail - root.side));
-        y: -Theme.shapes.text-lift;
-        text: root.text;
-        font-size: Look.button-font(root.small);
-        font-weight: Theme.shapes.button-weight;
-        color: !root.enabled ? root.look.text-off : root.bare && root.text-color.alpha > 0 ? root.text-color : root.look.text;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        overflow: elide;
-        height: parent.height;
-        animate color { duration: Theme.fast; }
-    }
-    if root.icon != "": Icon {
-        x: root.text == "" ? (parent.width - self.width) / 2 : label.x - root.lead;
-        y: (parent.height - self.height) / 2;
-        size: root.icon-size;
-        icon: root.icon;
-        tint: root.icon-color.alpha == 0 ? label.color : root.icon-color;
-    }
-    if root.tail != "": Icon {
-        x: label.x + label.width + 6px;
-        y: (parent.height - self.height) / 2;
-        size: Theme.shapes.chevron;
-        icon: root.tail;
-        tint: label.color;
+        border-top-left-radius: joined >= 2 ? 0 : root.corner;
+        border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
+        border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+        border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+        background: bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill;
+        border-width: 1px;
+        border-color: bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge;
+        drop-shadow-blur: !enabled || bare ? 0 : hot ? look.glow-size-hot : look.glow-size;
+        drop-shadow-color: !enabled || bare ? transparent : hot ? look.glow-hot : look.glow;
+        opacity: enabled ? 1 : look.faded;
+        animate background, border-color, drop-shadow-blur, drop-shadow-color { duration: Theme.slow; easing: Theme.standard; }
+        // the light over the fill
+        Rectangle {
+            border-top-left-radius: parent.border-top-left-radius;
+            border-bottom-left-radius: parent.border-bottom-left-radius;
+            border-top-right-radius: parent.border-top-right-radius;
+            border-bottom-right-radius: parent.border-bottom-right-radius;
+            background: !root.enabled || root.bare ? transparent : root.hot ? root.look.sheen-hot : root.look.sheen;
+        }
+        label := Text {
+            x: root.plain ? 0 : (parent.width - self.width + root.lead - root.trail) / 2;
+            width: root.plain ? parent.width : min(self.preferred-width, max(0px, parent.width - root.lead - root.trail - root.side));
+            y: -Theme.shapes.text-lift;
+            text: root.text;
+            font-size: Look.button-font(root.small);
+            font-weight: Theme.shapes.button-weight;
+            color: !root.enabled ? root.look.text-off : root.bare && root.text-color.alpha > 0 ? root.text-color : root.look.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+            height: parent.height;
+            animate color { duration: Theme.fast; }
+        }
+        if root.icon != "": Icon {
+            x: root.text == "" ? (parent.width - self.width) / 2 : label.x - root.lead;
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            icon: root.icon;
+            tint: root.icon-color.alpha == 0 ? label.color : root.icon-color;
+        }
+        if root.tail != "": Icon {
+            x: label.x + label.width + 6px;
+            y: (parent.height - self.height) / 2;
+            size: Theme.shapes.chevron;
+            icon: root.tail;
+            tint: label.color;
+        }
     }
     fs := Focus {
         enabled: root.enabled;
@@ -167,15 +172,7 @@ export component IconBtn inherits Rectangle {
     property <ButtonLook> look: primary ? Theme.button-primary : Theme.button-plain;
     width: small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
     height: self.width;
-    border-radius: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
-    background: grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
-        : !enabled ? transparent
-        : active ? (ta.pressed ? Theme.chosen-down : ta.has-hover ? Theme.chosen-hot : Look.chosen)
-        : ta.pressed ? Theme.icon-ground-down : ta.has-hover ? Theme.icon-ground : transparent;
-    border-width: grounded ? 1px : 0;
-    border-color: !grounded ? transparent : !enabled ? look.edge-off : ta.has-hover ? look.edge-hot : look.edge;
-    opacity: grounded && !enabled ? look.faded : 1;
-    animate background { duration: Theme.fast; easing: Theme.standard; }
+    property <length> corner: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
     accessible-role: button;
     accessible-label: root.tip;
     accessible-enabled: root.enabled;
@@ -194,20 +191,32 @@ export component IconBtn inherits Rectangle {
             root.clicked();
         }
     }
-    if root.grounded: Rectangle {
-        border-radius: root.border-radius;
-        background: !root.enabled ? transparent : ta.has-hover ? root.look.sheen-hot : root.look.sheen;
-    }
-    Icon {
-        icon: root.icon;
-        size: root.icon-size - (ta.pressed && Theme.sinks ? 2px : 0px);
-        tint: root.primary ? (root.enabled ? root.look.text : root.look.text-off)
-            : !root.enabled && root.framed ? root.look.text-off
-            : !root.enabled ? Theme.icon-off
-            : root.icon-color.alpha > 0 ? root.icon-color
-            : Theme.shapes.icon-framed ? (root.on ? Theme.primary : Look.text)
-            : ta.has-hover || root.on ? Theme.primary : Theme.on-surface-variant;
-        animate tint { duration: Theme.fast; }
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        border-radius: corner;
+        background: grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
+            : !enabled ? transparent
+            : active ? (ta.pressed ? Theme.chosen-down : ta.has-hover ? Theme.chosen-hot : Look.chosen)
+            : ta.pressed ? Theme.icon-ground-down : ta.has-hover ? Theme.icon-ground : transparent;
+        border-width: grounded ? 1px : 0;
+        border-color: !grounded ? transparent : !enabled ? look.edge-off : ta.has-hover ? look.edge-hot : look.edge;
+        opacity: grounded && !enabled ? look.faded : 1;
+        animate background { duration: Theme.fast; easing: Theme.standard; }
+        if root.grounded: Rectangle {
+            border-radius: root.corner;
+            background: !root.enabled ? transparent : ta.has-hover ? root.look.sheen-hot : root.look.sheen;
+        }
+        Icon {
+            icon: root.icon;
+            size: root.icon-size - (ta.pressed && Theme.sinks ? 2px : 0px);
+            tint: root.primary ? (root.enabled ? root.look.text : root.look.text-off)
+                : !root.enabled && root.framed ? root.look.text-off
+                : !root.enabled ? Theme.icon-off
+                : root.icon-color.alpha > 0 ? root.icon-color
+                : Theme.shapes.icon-framed ? (root.on ? Theme.primary : Look.text)
+                : ta.has-hover || root.on ? Theme.primary : Theme.on-surface-variant;
+            animate tint { duration: Theme.fast; }
+        }
     }
     fs := Focus {
         enabled: root.enabled;
@@ -238,7 +247,7 @@ export component IconBtn inherits Rectangle {
         owner-width: root.width;
         owner-height: root.height;
     }
-    menu := ActionMenu {
+    menu := MenuHolder {
         owner-width: root.width;
         owner-height: root.height;
         owner-top: root.absolute-position.y;
@@ -248,7 +257,7 @@ export component IconBtn inherits Rectangle {
         from-end: root.from-end;
         act(id) => { root.act(id); }
     }
-    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: root.border-radius; }
+    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: root.corner; }
 }
 
 // one of joined options: a usual button, the chosen one the main button, round only at the ends of the row
@@ -260,14 +269,16 @@ component JoinedGround inherits Rectangle {
     in property <bool> last;
     property <ButtonLook> look: on ? Theme.button-primary : Theme.button-plain;
     property <length> corner: Look.round(Theme.shapes.button-radius, self.height);
-    border-top-left-radius: first ? corner : 0px;
-    border-bottom-left-radius: first ? corner : 0px;
-    border-top-right-radius: last ? corner : 0px;
-    border-bottom-right-radius: last ? corner : 0px;
-    background: pressed && hot ? look.fill-down : hot ? look.fill-hot : look.fill;
-    border-width: 1px;
-    border-color: hot ? look.edge-hot : look.edge;
-    animate background { duration: Theme.fast; easing: Theme.standard; }
+    Rectangle {
+        border-top-left-radius: first ? corner : 0px;
+        border-bottom-left-radius: first ? corner : 0px;
+        border-top-right-radius: last ? corner : 0px;
+        border-bottom-right-radius: last ? corner : 0px;
+        background: pressed && hot ? look.fill-down : hot ? look.fill-hot : look.fill;
+        border-width: 1px;
+        border-color: hot ? look.edge-hot : look.edge;
+        animate background { duration: Theme.fast; easing: Theme.standard; }
+    }
 }
 
 // a list of choices under a control, with a search line when it has more than 10
@@ -281,7 +292,7 @@ component Menu inherits PopupWindow {
     property <bool> searchable: items.length > 10;
     property <length> item-height: Theme.shapes.list-row;
     close-policy: close-on-click-outside;
-    height: min(root.items.length * root.item-height + (searchable ? 44px : 0) + 2 * Theme.shapes.list-side + 2px, 320px);
+    height: min(root.items.length * root.item-height + (searchable ? 44px : 0) + 2 * Theme.shapes.list-side + 2px, 360px);
     Rectangle {
         background: Theme.menu;
         border-color: Theme.menu-line;
@@ -289,11 +300,17 @@ component Menu inherits PopupWindow {
         border-radius: Theme.shapes.list-radius;
         drop-shadow-blur: Theme.shapes.menu-shadow;
         drop-shadow-color: Theme.shadow-menu;
+        // what is found, counted by the height of unseen lines
+        Rectangle {
+            visible: false;
+            height: 0;
+            counted := VerticalLayout { for item in root.items: Rectangle { height: Find.has(item, root.query) ? 1px : 0; } }
+        }
         VerticalLayout {
             padding: Theme.shapes.list-side;
             padding-left: 4px;
             padding-right: 4px;
-            spacing: 4px;
+            // not under `if`: made after the list has opened, it would not get the keyboard
             Rectangle {
                 visible: root.searchable;
                 height: root.searchable ? 36px : 0px;
@@ -308,6 +325,7 @@ component Menu inherits PopupWindow {
                     font-size: Look.font;
                     single-line: true;
                     edited => { root.query = self.text; }
+                    enabled: root.searchable;
                     init => { if root.searchable { self.focus(); } }
                 }
                 Text {
@@ -319,7 +337,8 @@ component Menu inherits PopupWindow {
                     color: Look.muted;
                 }
             }
-            if root.query != "" && root.nothing-text != "" && counted.preferred-height == 0: Text {
+            Rectangle { height: root.searchable ? 4px : 0px; }
+            if root.query != "" && root.nothing-text != "" && counted.preferred-height == 0: nothing := Text {
                 height: root.item-height;
                 text: root.nothing-text;
                 color: Theme.on-surface-variant;
@@ -327,12 +346,6 @@ component Menu inherits PopupWindow {
                 horizontal-alignment: center;
                 vertical-alignment: center;
                 overflow: elide;
-            }
-            // what is found, counted by the height of unseen lines
-            Rectangle {
-                visible: false;
-                height: 0;
-                counted := VerticalLayout { for item in root.items: Rectangle { height: Find.has(item, root.query) ? 1px : 0; } }
             }
             Flickable {
                 content-height: list.preferred-height;
@@ -346,7 +359,7 @@ component Menu inherits PopupWindow {
                             : ita.has-hover ? Look.hover : transparent;
                         animate background { duration: Theme.fast; }
                         if i == root.current: Bar { height: Theme.shapes.bar-line; }
-                        Text {
+                        name := Text {
                             x: Theme.shapes.row-side;
                             width: parent.width - 2 * Theme.shapes.row-side;
                             height: parent.height;
@@ -378,12 +391,6 @@ export component Choice inherits Rectangle {
     callback selected(int, string);
     height: Look.height;
     min-width: 140px;
-    border-radius: Look.radius;
-    background: ta.has-hover && root.enabled ? Theme.select-hot : Look.field;
-    opacity: root.enabled ? 1 : 0.5;
-    border-width: 1px;
-    border-color: fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line;
-    animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
     accessible-role: combobox;
     accessible-value: root.current-value;
     accessible-action-increment => { root.choose(root.current-index + 1); }
@@ -394,22 +401,31 @@ export component Choice inherits Rectangle {
             root.selected(i, root.model[i]);
         }
     }
-    Text {
-        x: Theme.shapes.select-side;
-        width: parent.width - 24px - Theme.shapes.select-chevron;
-        height: parent.height;
-        text: root.current-value;
-        font-size: Look.font;
-        color: Look.text;
-        overflow: elide;
-        vertical-alignment: center;
-    }
-    Icon {
-        x: parent.width - 12px - self.size;
-        y: (parent.height - self.height) / 2;
-        size: Theme.shapes.select-chevron;
-        icon: Icons.chevron;
-        tint: Theme.on-surface-variant;
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        border-radius: Look.radius;
+        background: ta.has-hover && root.enabled ? Theme.select-hot : Look.field;
+        opacity: root.enabled ? 1 : 0.5;
+        border-width: 1px;
+        border-color: fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line;
+        animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
+        Text {
+            x: Theme.shapes.select-side;
+            width: parent.width - 24px - Theme.shapes.select-chevron;
+            height: parent.height;
+            text: root.current-value;
+            font-size: Look.font;
+            color: Look.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        Icon {
+            x: parent.width - 12px - self.size;
+            y: (parent.height - self.height) / 2;
+            size: Theme.shapes.select-chevron;
+            icon: Icons.chevron;
+            tint: Theme.on-surface-variant;
+        }
     }
     fs := Focus {
         enabled: root.enabled;
@@ -532,6 +548,8 @@ export component Segmented inherits Rectangle {
             }
         }
     }
+    // the segments of joined buttons cover the frame
+    FocusRing { x: -3px; shown: fs.seen && Theme.shapes.joined; w: frame.width; h: frame.height; r: Look.round(Theme.shapes.button-radius, frame.height); }
     // always there, shown when folded: a popup under a conditional element hides the rest of the window from
     // element queries in checks
     Choice {
@@ -731,87 +749,91 @@ export component TextField inherits Rectangle {
     property <length> pad: Theme.shapes.field-side - 2px;
     // a frame around it, or a line at its lower edge
     property <bool> under: Theme.shapes.field-under > 0px;
-    height: !multiline ? Look.height : Math.min(Math.max(input.preferred-height, line * 2), line * max-lines) + 2 * pad;
+    property <length> tall: !multiline ? Look.height : Math.min(Math.max(input.preferred-height, line * 2), line * max-lines) + 2 * pad;
     min-width: 120px;
-    border-radius: Look.radius;
-    background: Look.field;
-    opacity: root.enabled ? 1 : 0.5;
-    border-width: input.has-focus && !under ? 2px : 1px;
-    border-color: invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
-    animate border-color { duration: Theme.fast; easing: Theme.standard; }
-    animate height { duration: Theme.fast; easing: Theme.standard; }
-    // the field holds the text input, so the pointer over the text still counts as hovering the field
-    ta := TouchArea {
-        mouse-cursor: MouseCursor.text;
-        clicked => { input.focus(); }
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && root.enabled && root.menu-texts.paste != "" {
-                input.focus();
-                spot.x = self.mouse-x;
-                spot.y = self.mouse-y;
-                menu.show();
+    height: tall;
+    animate tall { duration: Theme.fast; easing: Theme.standard; }
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        border-radius: Look.radius;
+        background: Look.field;
+        opacity: root.enabled ? 1 : 0.5;
+        border-width: input.has-focus && !under ? 2px : 1px;
+        border-color: invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+        animate border-color { duration: Theme.fast; easing: Theme.standard; }
+        // the field holds the text input, so the pointer over the text still counts as hovering the field
+        ta := TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && root.enabled && root.menu-texts.paste != "" {
+                    input.focus();
+                    spot.x = self.mouse-x;
+                    spot.y = self.mouse-y;
+                    menu.show();
+                }
+            }
+        flick := Flickable {
+            x: root.pad + 2px;
+            y: root.multiline ? root.pad : 0;
+            width: parent.width - 2 * root.pad - 4px - root.taken;
+            height: parent.height - (root.multiline ? 2 * root.pad : 0);
+            content-height: max(self.height, input.preferred-height);
+            interactive: false;
+            input := TextInput {
+                accessible-label: root.label;
+                width: flick.width;
+                height: root.multiline ? max(flick.height, self.preferred-height) : flick.height;
+                text <=> root.text;
+                enabled: root.enabled;
+                single-line: !root.multiline;
+                input-type: root.input-type;
+                wrap: root.multiline ? word-wrap : no-wrap;
+                vertical-alignment: root.multiline ? top : center;
+                font-size: Look.font;
+                color: Look.text;
+                selection-background-color: Theme.primary-container;
+                selection-foreground-color: Theme.on-accent;
+                key-pressed(e) => { root.key-pressed(e) }
+                changed has-focus => {
+                    if self.has-focus {
+                        mark.gained();
+                    } else {
+                        mark.lost();
+                    }
+                }
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                // keep the cursor in view while typing in a long text
+                cursor-position-changed(pos) => {
+                    if pos.y + flick.content-y < 0 {
+                        flick.content-y = -pos.y;
+                    } else if pos.y + root.line + flick.content-y > flick.height {
+                        flick.content-y = flick.height - pos.y - root.line;
+                    }
+                }
             }
         }
-    flick := Flickable {
-        x: root.pad + 2px;
-        y: root.multiline ? root.pad : 0;
-        width: parent.width - 2 * root.pad - 4px - root.taken;
-        height: parent.height - (root.multiline ? 2 * root.pad : 0);
-        content-height: max(self.height, input.preferred-height);
-        interactive: false;
-        input := TextInput {
-            accessible-label: root.label;
-            width: flick.width;
-            height: root.multiline ? max(flick.height, self.preferred-height) : flick.height;
-            text <=> root.text;
-            enabled: root.enabled;
-            single-line: !root.multiline;
-            input-type: root.input-type;
-            wrap: root.multiline ? word-wrap : no-wrap;
-            vertical-alignment: root.multiline ? top : center;
+        }
+        if root.text == "" && root.placeholder != "": Text {
+            x: root.pad + 2px;
+            y: root.multiline ? root.pad : 0;
+            width: parent.width - 2 * root.pad - root.taken;
+            height: root.multiline ? self.preferred-height : parent.height;
+            text: root.placeholder;
+            color: Theme.hint-text;
             font-size: Look.font;
-            color: Look.text;
-            selection-background-color: Theme.primary-container;
-            selection-foreground-color: Theme.on-accent;
-            key-pressed(e) => { root.key-pressed(e) }
-            changed has-focus => {
-                if self.has-focus {
-                    mark.gained();
-                } else {
-                    mark.lost();
-                }
-            }
-            edited => { root.edited(self.text); }
-            accepted => { root.accepted(self.text); }
-            // keep the cursor in view while typing in a long text
-            cursor-position-changed(pos) => {
-                if pos.y + flick.content-y < 0 {
-                    flick.content-y = -pos.y;
-                } else if pos.y + root.line + flick.content-y > flick.height {
-                    flick.content-y = flick.height - pos.y - root.line;
-                }
-            }
+            vertical-alignment: root.multiline ? top : center;
+            wrap: word-wrap;
         }
-    }
-    }
-    if root.text == "" && root.placeholder != "": Text {
-        x: root.pad + 2px;
-        y: root.multiline ? root.pad : 0;
-        width: parent.width - 2 * root.pad - root.taken;
-        height: root.multiline ? self.preferred-height : parent.height;
-        text: root.placeholder;
-        color: Theme.hint-text;
-        font-size: Look.font;
-        vertical-alignment: root.multiline ? top : center;
-        wrap: word-wrap;
-    }
-    if root.under && input.has-focus: Rectangle {
-        x: Look.radius;
-        y: parent.height - self.height;
-        width: parent.width - 2 * Look.radius;
-        height: Theme.shapes.field-under;
-        border-radius: self.height / 2;
-        background: root.invalid ? Theme.error : Theme.primary;
+        if root.under && input.has-focus: Rectangle {
+            x: Look.radius;
+            y: parent.height - self.height;
+            width: parent.width - 2 * Look.radius;
+            height: Theme.shapes.field-under;
+            border-radius: self.height / 2;
+            background: root.invalid ? Theme.error : Theme.primary;
+        }
     }
     IconBtn {
         visible: root.clear-tip != "" && root.enabled && root.text != "";
@@ -836,7 +858,7 @@ export component TextField inherits Rectangle {
         y: 0;
         width: 0;
         height: 0;
-        menu := ActionMenu {
+        menu := MenuHolder {
             property <bool> dots: root.input-type == InputType.password;
             property <MenuEntry> paste: { id: "paste", text: root.menu-texts.paste };
             property <MenuEntry> whole: { id: "all", text: root.menu-texts.select-all, group: "all", disabled: root.text == "" };
@@ -1007,12 +1029,6 @@ export component ImageSlot inherits Rectangle {
     callback clear();
     callback open();
     height: 160px;
-    border-radius: Look.radius;
-    background: Look.field;
-    border-width: 1px;
-    border-color: missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
-    animate border-color { duration: Theme.fast; }
-    clip: true;
     accessible-role: button;
     accessible-label: root.label;
     accessible-description: root.has-picture ? @tr("Картинку вибрано") : root.missing ? @tr("Картинки вже немає") : root.caption;
@@ -1023,53 +1039,62 @@ export component ImageSlot inherits Rectangle {
             root.pick-file();
         }
     }
-    if root.has-picture: Image {
-        width: parent.width;
-        height: parent.height;
-        source: root.picture;
-        image-fit: contain;
-    }
-    if !root.has-picture: VerticalLayout {
-        alignment: center;
-        spacing: 6px;
-        Icon {
-            icon: Icons.folder;
-            tint: root.missing ? Theme.error : Look.muted;
-            x: (parent.width - self.width) / 2;
+    // not on the root: see «Weight» in README.md
+    Rectangle {
+        border-radius: Look.radius;
+        background: Look.field;
+        border-width: 1px;
+        border-color: missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+        animate border-color { duration: Theme.fast; }
+        clip: true;
+        if root.has-picture: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.picture;
+            image-fit: contain;
         }
-        Text {
-            text: root.missing ? @tr("Картинки вже немає") : root.caption;
-            color: root.missing ? Theme.error : Look.muted;
-            font-size: Look.small-font;
-            horizontal-alignment: center;
-        }
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {
-            if root.has-picture {
-                root.open();
-            } else {
-                root.pick-file();
+        if !root.has-picture: VerticalLayout {
+            alignment: center;
+            spacing: 6px;
+            Icon {
+                icon: Icons.folder;
+                tint: root.missing ? Theme.error : Look.muted;
+                x: (parent.width - self.width) / 2;
+            }
+            Text {
+                text: root.missing ? @tr("Картинки вже немає") : root.caption;
+                color: root.missing ? Theme.error : Look.muted;
+                font-size: Look.small-font;
+                horizontal-alignment: center;
             }
         }
-    }
-    HorizontalLayout {
-        x: parent.width - self.preferred-width - 6px;
-        y: 6px;
-        width: self.preferred-width;
-        height: Look.small-height;
-        spacing: 4px;
-        opacity: ta.has-hover || !root.has-picture ? 1 : 0;
-        animate opacity { duration: Theme.fast; }
-        Rectangle {
-            border-radius: Look.round(Theme.shapes.icon-radius, self.height);
-            background: Theme.over-picture;
-            HorizontalLayout {
-                IconBtn { small: true; flat: true; icon: Icons.folder; tip: @tr("Вибрати файл"); enabled: root.enabled; clicked => { root.pick-file(); } }
-                IconBtn { small: true; flat: true; icon: Icons.history; tip: @tr("З історії"); enabled: root.enabled; clicked => { root.from-history(); } }
-                if root.has-picture || root.missing: IconBtn { small: true; flat: true; icon: Icons.close; tip: @tr("Прибрати"); enabled: root.enabled; clicked => { root.clear(); } }
+        ta := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            clicked => {
+                if root.has-picture {
+                    root.open();
+                } else {
+                    root.pick-file();
+                }
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.preferred-width - 6px;
+            y: 6px;
+            width: self.preferred-width;
+            height: Look.small-height;
+            spacing: 4px;
+            opacity: ta.has-hover || !root.has-picture ? 1 : 0;
+            animate opacity { duration: Theme.fast; }
+            Rectangle {
+                border-radius: Look.round(Theme.shapes.icon-radius, self.height);
+                background: Theme.over-picture;
+                HorizontalLayout {
+                    IconBtn { small: true; flat: true; icon: Icons.folder; tip: @tr("Вибрати файл"); enabled: root.enabled; clicked => { root.pick-file(); } }
+                    IconBtn { small: true; flat: true; icon: Icons.history; tip: @tr("З історії"); enabled: root.enabled; clicked => { root.from-history(); } }
+                    if root.has-picture || root.missing: IconBtn { small: true; flat: true; icon: Icons.close; tip: @tr("Прибрати"); enabled: root.enabled; clicked => { root.clear(); } }
+                }
             }
         }
     }

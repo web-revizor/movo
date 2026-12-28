@@ -17,12 +17,16 @@ export component TextLine inherits TextField {
     label: self.placeholder;
     horizontal-stretch: 1;
     min-width: 150px;
-    clear-tip: @tr("Очистити");
+    clear-tip: self.has-focus ? @tr("Очистити") : "";
     menu-texts: { cut: @tr("Вирізати"), copy: @tr("Копіювати"), paste: @tr("Вставити"), select-all: @tr("Вибрати все") };
 }
 
 // outlines of the window's own, in a 24 × 24 box
 export global OwnIcons {
+    // the kit's `again-sound` and `history` drawn over the edge of their place, so they read at 20 px where a button gives
+    // an icon 16 px and the menu of sections 18: every point is that much farther from the middle (12, 12)
+    out property <string> again-in-button: "M 20.25 5.75 A 10.38 10.38 0 1 0 22.38 12.75 M 22 0.75 V 6.5 H 16.25 M 7.87 10.5 V 14 M 12 8 V 16.5 M 16.12 10.5 V 14";
+    out property <string> history-in-menu: "M 3.11 4.78 H 20.89 M 3.11 10.89 H 8.67 M 3.11 17 H 7 M 16.11 10.89 A 5.33 5.33 0 0 0 16.11 21.56 A 5.33 5.33 0 0 0 16.11 10.89 M 16.11 13.78 V 16.44 L 18 17.56";
     out property <string> info: "M 12 3 a 9 9 0 1 0 0.01 0 z M 12 11 v 6 M 12 7.5 v 0.01";
     out property <string> sliders: "M 4 7 h 9 M 17 7 h 3 M 15 7 m -2 0 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0 M 4 17 h 3 M 11 17 h 9 M 9 17 m -2 0 a 2 2 0 1 0 4 0 a 2 2 0 1 0 -4 0";
     // a sheet a file goes into

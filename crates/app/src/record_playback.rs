@@ -108,7 +108,6 @@ impl Player {
         PlaybackView {
             key: self.key.clone(),
             position: self.position as f32,
-            time: records::clock(self.position),
             playing: self.active(),
             speed: self.rate as i32,
             error: if self.error { tr("Не вдалося відтворити аудіо.").into() } else { String::new() },

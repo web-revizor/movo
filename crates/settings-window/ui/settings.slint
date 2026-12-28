@@ -1309,7 +1309,7 @@ export component SettingsWindow inherits AppWindow {
                         { id: "9", text: @tr("Агенти"), icon: OwnIcons.agents, group: @tr("Розмови") },
                         { id: "1", text: @tr("Кнопка"), icon: OwnIcons.button, group: @tr("Диктування") },
                         { id: "2", text: @tr("Текст"), icon: OwnIcons.text, group: @tr("Диктування") },
-                        { id: "11", text: @tr("Диктовки"), icon: Icons.history, group: @tr("Диктування"), icon-size: 20px },
+                        { id: "11", text: @tr("Диктовки"), icon: OwnIcons.history-in-menu, group: @tr("Диктування") },
                         { id: "10", text: @tr("Заміни"), icon: OwnIcons.swaps, group: @tr("Диктування") },
                         { id: "3", text: @tr("Мікрофон"), icon: OwnIcons.microphone, group: @tr("Диктування") },
                         { id: "4", text: @tr("Індикатор"), icon: OwnIcons.pill, group: @tr("Диктування") },
@@ -1586,8 +1586,7 @@ export component SettingsWindow inherits AppWindow {
                                                 // a question takes the place of the buttons
                                                 if !root.confirm-audio && root.record-can-retry: Btn {
                                                     small: true;
-                                                    icon: Icons.again-sound;
-                                                    icon-size: 20px;
+                                                    icon: OwnIcons.again-in-button;
                                                     text: @tr("Обробити ще раз");
                                                     clicked => {
                                                         if root.confirm-retry {
