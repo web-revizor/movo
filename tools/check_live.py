@@ -110,7 +110,7 @@ MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 427), (290, 181), (483,
 
 
 # Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
-SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 463), [(752, 266), (565, 270)], (697, 424), (710, 343)
+SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 463), [(752, 319), (565, 323)], (697, 424), (710, 343)
 STOP_MOVE = (699, 363)
 
 # Текст: «До моделі»; Моделі: the emoji's one
