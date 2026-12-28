@@ -1,0 +1,396 @@
+// What lies over the page, and the list of pages beside it. `Modal` and `Popover` are children of the window (or of a part as large
+// as it), the last ones, so they lie over everything. All texts come from the program.
+
+import { Theme } from "theme.slint";
+import { Look, Icons, Icon, Bar, Focus, FocusReturn, FocusRing } from "base.slint";
+import { Btn, IconBtn, Scroll, Tabs } from "controls.slint";
+
+// a dialog over the whole page: the title and a cross, tabs if there are any, content that scrolls, and buttons below:
+// `cancel-text` on the left, `accept-text` on the right. Esc, the cross, «cancel» and a click outside ask to close: the
+// program sets `shown`. The focus stays inside; with `danger` it is on «cancel» first
+export component Modal inherits Rectangle {
+    in property <bool> shown;
+    in property <string> title;
+    in property <string> close-tip;
+    in property <[string]> tabs;
+    in-out property <int> tab;
+    in property <string> accept-text;
+    in property <string> cancel-text;
+    in property <bool> accept-enabled: true;
+    in property <bool> danger;
+    in property <length> panel-width: 520px;
+    // 0: as tall as its content
+    in property <length> panel-height;
+    callback close();
+    callback accepted();
+    property <length> foot: root.accept-text == "" && root.cancel-text == "" ? 0 : Look.height + side;
+    property <length> side: Theme.shapes.dialog-side;
+    property <length> tabs-top: Theme.shapes.dialog-top + Theme.shapes.dialog-head + Theme.shapes.dialog-gap;
+    // where what scrolls begins: `room` over the content is for a focus ring
+    property <length> room: 6px;
+    property <length> head: (root.tabs.length > 1 ? tabs-top + Look.tab-height : Theme.shapes.dialog-top + Theme.shapes.dialog-head)
+        + Theme.shapes.dialog-lead - room;
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    visible: self.opacity > 0.01;
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Theme.fast; easing: Theme.standard; }
+    background: Theme.veil;
+    changed shown => {
+        if root.shown {
+            back.note();
+            scroll.content-y = 0;
+            if root.danger && root.cancel-text != "" {
+                cancel.focus();
+            } else {
+                keys.focus();
+            }
+        } else {
+            back.give();
+        }
+    }
+    changed tab => { scroll.content-y = 0; }
+    back := FocusReturn { }
+    TouchArea {
+        // while it fades out the page under it is already used
+        enabled: root.shown;
+        clicked => { root.close(); }
+        // the page under it stays where it is
+        scroll-event(e) => { accept }
+    }
+    // Tab past the last control or before the first one comes back here
+    FocusScope {
+        enabled: root.shown;
+        focus-on-click: false;
+        width: 0;
+        height: 0;
+        focus-gained(reason) => { keys.focus(); }
+    }
+    keys := FocusScope {
+        enabled: root.shown;
+        x: 0;
+        y: 0;
+        key-pressed(e) => {
+            if root.shown && e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        panel := Rectangle {
+            property <length> drop: root.shown ? 0px : 12px;
+            property <length> wanted: root.panel-height > 0 ? root.panel-height : root.head + inside.preferred-height + root.foot + root.side;
+            animate drop { duration: Theme.fast; easing: Theme.standard; }
+            width: min(root.panel-width, root.width - 32px);
+            height: min(self.wanted, root.height - 32px);
+            x: (root.width - self.width) / 2;
+            y: (root.height - self.height) / 2 + self.drop;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.panel-line;
+            border-radius: Theme.shapes.dialog-radius;
+            drop-shadow-blur: Theme.shapes.dialog-shadow;
+            drop-shadow-offset-y: Theme.shapes.dialog-shadow / 3;
+            drop-shadow-color: Theme.shadow-panel;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            TouchArea {
+                enabled: root.shown;
+                scroll-event(e) => { accept }
+            }
+            Text {
+                x: root.side;
+                y: Theme.shapes.dialog-top;
+                width: parent.width - root.side - Theme.shapes.dialog-cross - Theme.shapes.icon-button - 8px;
+                height: Theme.shapes.dialog-head;
+                text: root.title;
+                font-size: Theme.shapes.dialog-font;
+                font-weight: 600;
+                color: Look.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            IconBtn {
+                x: parent.width - self.width - Theme.shapes.dialog-cross;
+                y: Theme.shapes.dialog-top + (Theme.shapes.dialog-head - self.height) / 2;
+                flat: true;
+                icon: Icons.close;
+                icon-size: Theme.shapes.dialog-cross-icon;
+                tip: root.close-tip;
+                enabled: root.shown;
+                clicked => { root.close(); }
+            }
+            if root.tabs.length > 1: Tabs {
+                x: root.side;
+                y: root.tabs-top;
+                model: root.tabs;
+                current-index <=> root.tab;
+            }
+            scroll := Scroll {
+                x: root.side - root.room;
+                y: root.head;
+                width: parent.width - 2 * self.x;
+                height: parent.height - root.head - root.foot - (root.foot > 0 ? 0px : root.side - root.room);
+                content-width: self.width;
+                content-height: inside.preferred-height;
+                inside := VerticalLayout {
+                    // what scrolls cuts what stands out
+                    padding: root.room;
+                    width: scroll.width;
+                    alignment: start;
+                    @children
+                }
+            }
+            cancel := Btn {
+                visible: root.cancel-text != "";
+                enabled: root.shown && root.cancel-text != "";
+                width: self.preferred-width;
+                x: parent.width - root.side - self.width - (root.accept-text == "" ? 0px : ok.width + Theme.shapes.dialog-between);
+                y: parent.height - root.side - self.height;
+                text: root.cancel-text;
+                clicked => { root.close(); }
+            }
+            ok := Btn {
+                visible: root.accept-text != "";
+                enabled: root.shown && root.accept-enabled && root.accept-text != "";
+                width: self.preferred-width;
+                x: parent.width - root.side - self.width;
+                y: parent.height - root.side - self.height;
+                primary: !root.danger;
+                danger: root.danger;
+                text: root.accept-text;
+                clicked => { root.accepted(); }
+            }
+        }
+    }
+    FocusScope {
+        enabled: root.shown;
+        focus-on-click: false;
+        width: 0;
+        height: 0;
+        focus-gained(reason) => { keys.focus(); }
+    }
+}
+
+// a panel at a button, kept inside the window: under it, or over it where there is more room. Esc and a click outside ask
+// to close: the program sets `shown`. `owner-*`: the place of the button in the window (its `absolute-position`)
+export component Popover inherits Rectangle {
+    in property <bool> shown;
+    in property <length> owner-x;
+    in property <length> owner-y;
+    in property <length> owner-width;
+    in property <length> owner-height;
+    // along the right edge of the button
+    in property <bool> align-right;
+    in property <length> panel-width: 280px;
+    in property <string> spoken;
+    callback close();
+    property <length> gap: Theme.shapes.panel-gap;
+    property <length> below: root.height - owner-y - owner-height - gap - 8px;
+    property <length> over: owner-y - gap - 8px;
+    property <bool> up: inside.preferred-height > below && over > below;
+    // the most the panel may take: for the height of a part that scrolls inside it
+    out property <length> room: max(80px, max(below, over));
+    x: 0;
+    y: 0;
+    width: 100%;
+    height: 100%;
+    visible: panel.opacity > 0.01;
+    changed shown => {
+        if root.shown {
+            back.note();
+            keys.focus();
+        } else {
+            back.give();
+        }
+    }
+    back := FocusReturn { }
+    TouchArea {
+        // while it fades out the page under it is already used
+        enabled: root.shown;
+        clicked => { root.close(); }
+        // the pages under it stay where they are
+        scroll-event(e) => { accept }
+    }
+    keys := FocusScope {
+        enabled: root.shown;
+        x: 0;
+        y: 0;
+        key-pressed(e) => {
+            if root.shown && e.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            reject
+        }
+        panel := Rectangle {
+            property <length> drop: root.shown ? 0px : root.up ? 6px : -6px;
+            width: min(root.panel-width, root.width - 16px);
+            height: min(inside.preferred-height, root.up ? root.over : max(80px, root.below));
+            x: clamp(root.align-right ? root.owner-x + root.owner-width - self.width : root.owner-x, 8px, max(8px, root.width - self.width - 8px));
+            y: (root.up ? root.owner-y - self.height - root.gap : root.owner-y + root.owner-height + root.gap) + self.drop;
+            opacity: root.shown ? 1 : 0;
+            animate opacity, drop { duration: Theme.fast; easing: Theme.standard; }
+            background: Theme.menu;
+            border-color: Theme.menu-line;
+            border-width: 1px;
+            border-radius: Theme.shapes.panel-radius;
+            drop-shadow-blur: Theme.shapes.panel-shadow;
+            drop-shadow-offset-y: Theme.shapes.panel-shadow / 3;
+            drop-shadow-color: Theme.shadow-menu;
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: root.spoken;
+            TouchArea {
+                enabled: root.shown;
+                scroll-event(e) => { accept }
+            }
+            inside := VerticalLayout {
+                y: 0;
+                height: self.preferred-height;
+                padding: Theme.shapes.panel-side;
+                spacing: root.gap;
+                @children
+            }
+        }
+    }
+}
+
+// a page in the side menu
+export struct PageEntry {
+    // told by `selected`
+    id: string,
+    text: string,
+    icon: string,
+    // the heading over the first page of a group; pages of one group follow each other
+    group: string,
+    // a dot at its end: 1 not saved, 2 an error; `marker-text` is read to a screen reader
+    marker: int,
+    marker-text: string,
+    icon-size: length,
+}
+
+// the pages of a window beside them, in groups; the arrows, Home and End move and open
+export component SideMenu inherits Rectangle {
+    in property <[PageEntry]> pages;
+    in-out property <string> current;
+    in property <string> spoken;
+    callback selected(string);
+    property <int> at: -1;
+    min-width: 160px;
+    preferred-width: 220px;
+    preferred-height: rows.preferred-height;
+    accessible-role: tab-list;
+    accessible-label: root.spoken;
+    forward-focus: fs;
+    function open(id: string) {
+        if id != root.current {
+            root.current = id;
+            root.selected(id);
+        }
+    }
+    function go(i: int) {
+        let to = i < 0 ? root.pages.length - 1 : i >= root.pages.length ? 0 : i;
+        root.open(root.pages[to].id);
+    }
+    fs := Focus {
+        key-pressed(e) => {
+            if e.text == Key.DownArrow || e.text == Key.RightArrow {
+                root.go(root.at + 1);
+            } else if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+                root.go(root.at - 1);
+            } else if e.text == Key.Home {
+                root.go(0);
+            } else if e.text == Key.End {
+                root.go(-1);
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+    list := Scroll {
+        content-width: self.width;
+        content-height: rows.preferred-height;
+        rows := VerticalLayout {
+            width: list.width;
+            // room for a focus ring
+            padding: 4px;
+            spacing: Theme.shapes.page-gap;
+            alignment: start;
+            for page[i] in root.pages: VerticalLayout {
+                property <bool> on: page.id == root.current;
+                init => { if self.on { root.at = i; } }
+                changed on => { if self.on { root.at = i; } }
+                if page.group != "" && (i == 0 || page.group != root.pages[i - 1].group): HorizontalLayout {
+                    padding-left: Theme.shapes.page-side;
+                    padding-bottom: Theme.shapes.group-gap;
+                    Text {
+                        height: i == 0 ? Theme.shapes.group-first : Theme.shapes.group;
+                        text: page.group;
+                        font-size: Look.small-font;
+                        color: Theme.on-surface-variant;
+                        vertical-alignment: bottom;
+                        overflow: elide;
+                    }
+                }
+                item := Rectangle {
+                    height: Theme.shapes.page;
+                    border-radius: Theme.shapes.page-radius;
+                    background: on ? Theme.tab-chosen : ta.has-hover ? Theme.page-hover : transparent;
+                    animate background { duration: Theme.fast; easing: Theme.standard; }
+                    accessible-role: tab;
+                    accessible-label: page.text;
+                    accessible-description: page.marker-text;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: on;
+                    accessible-item-index: i;
+                    accessible-item-count: root.pages.length;
+                    accessible-action-default => { root.open(page.id); }
+                    HorizontalLayout {
+                        padding-left: Theme.shapes.page-side;
+                        padding-right: Theme.shapes.page-side;
+                        spacing: 10px;
+                        if page.icon != "": VerticalLayout {
+                            alignment: center;
+                            Icon { size: page.icon-size > 0px ? page.icon-size : 18px; icon: page.icon; tint: name.color; }
+                        }
+                        name := Text {
+                            horizontal-stretch: 1;
+                            text: page.text;
+                            font-size: Look.font;
+                            color: Theme.shapes.bar <= 0px && (on || ta.has-hover) ? Theme.primary : Look.text;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            animate color { duration: Theme.fast; }
+                        }
+                        if page.marker > 0: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: page.marker == 2 ? Theme.error : Theme.warning;
+                            }
+                        }
+                    }
+                    Bar {
+                        height: on ? Theme.shapes.bar-page : 0px;
+                        animate height { duration: Theme.fast; easing: Theme.standard; }
+                    }
+                    ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.open(page.id);
+                            // the arrows go on from here, without the frame of the keyboard
+                            fs.take();
+                        }
+                    }
+                    FocusRing { shown: fs.seen && on; w: parent.width; h: parent.height; r: Theme.shapes.page-radius; }
+                }
+            }
+        }
+    }
+}

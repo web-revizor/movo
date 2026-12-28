@@ -1,0 +1,1184 @@
+// The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
+// shows a pointing hand over what can be clicked now, takes keyboard focus (Space / Enter press, arrows move) and
+// animates its changes with the kit's timing. Sizes, colours and states follow the kit's web components (Button,
+// IconAction, Select, SegmentedControl, Toggle, Input, Tabs); the default sizes come from the admin tokens.
+
+import { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics } from "theme.slint";
+import { Look, Find, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow } from "base.slint";
+import { ActionMenu, MenuEntry } from "menu.slint";
+export { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics, Look, Icons, Icon, Place, AppWindow, ActionMenu, MenuEntry }
+
+// a button, a pill by default; `primary`: the accent one; `small`: for rows and toolbars; `danger`: removes something; `flat`: without
+// fill and frame until the pointer is over it; `icon`: before the text, or alone, then `tip` names it; `tail`: an icon
+// after the text
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <string> tail;
+    in property <length> icon-size: 16px;
+    // of the icon; clear: as the text
+    in property <color> icon-color: transparent;
+    in property <string> tip;
+    // the hint over the button, for one at the window's bottom
+    in property <bool> tip-above;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> small;
+    in property <bool> danger;
+    in property <bool> flat;
+    // straight corners where another button is joined: 1 on its right, 2 on its left, 3 on both sides
+    in property <int> joined;
+    forward-focus: fs;
+    // what a screen reader says instead of the text
+    in property <string> spoken: root.text != "" ? root.text : root.tip;
+    callback clicked();
+    out property <bool> has-hover: ta.has-hover;
+    out property <bool> has-focus: fs.has-focus;
+    // it has the keyboard and shows it: not after a click
+    out property <bool> focus-seen: fs.seen;
+    property <bool> hot: ta.has-hover && root.enabled;
+    property <bool> bare: flat && !(hot && root.enabled);
+    // of a `flat` one until the pointer is over it; clear: as a plain button
+    in property <color> text-color: transparent;
+    property <ButtonLook> look: primary ? Theme.button-primary : danger ? Theme.button-danger : Theme.button-plain;
+    property <length> side: small ? Theme.shapes.button-side-small : Theme.shapes.button-side;
+    property <length> lead: icon == "" ? 0 : text == "" ? root.icon-size : root.icon-size + Theme.shapes.button-gap;
+    property <length> corner: Look.round(Theme.shapes.button-radius, self.height);
+    property <length> trail: tail == "" ? 0 : 20px;
+    property <bool> plain: icon == "" && tail == "";
+    height: small ? Look.small-height : Look.height;
+    min-width: text == "" ? self.height : max(label.preferred-width + lead + trail + 2 * side, self.height);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-top-left-radius: joined >= 2 ? 0 : root.corner;
+    border-bottom-left-radius: joined >= 2 ? 0 : root.corner;
+    border-top-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+    border-bottom-right-radius: joined == 1 || joined == 3 ? 0 : root.corner;
+    background: bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill;
+    border-width: 1px;
+    border-color: bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge;
+    drop-shadow-blur: !enabled || bare ? 0 : hot ? look.glow-size-hot : look.glow-size;
+    drop-shadow-color: !enabled || bare ? transparent : hot ? look.glow-hot : look.glow;
+    opacity: enabled ? 1 : look.faded;
+    animate background, border-color, drop-shadow-blur, drop-shadow-color { duration: Theme.slow; easing: Theme.standard; }
+    accessible-role: button;
+    accessible-label: root.spoken;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    // the light over the fill
+    Rectangle {
+        border-top-left-radius: root.border-top-left-radius;
+        border-bottom-left-radius: root.border-bottom-left-radius;
+        border-top-right-radius: root.border-top-right-radius;
+        border-bottom-right-radius: root.border-bottom-right-radius;
+        background: !root.enabled || root.bare ? transparent : root.hot ? root.look.sheen-hot : root.look.sheen;
+    }
+    label := Text {
+        x: root.plain ? 0 : (parent.width - self.width + root.lead - root.trail) / 2;
+        width: root.plain ? parent.width : min(self.preferred-width, max(0px, parent.width - root.lead - root.trail - root.side));
+        y: -Theme.shapes.text-lift;
+        text: root.text;
+        font-size: Look.button-font(root.small);
+        font-weight: Theme.shapes.button-weight;
+        color: !root.enabled ? root.look.text-off : root.bare && root.text-color.alpha > 0 ? root.text-color : root.look.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        height: parent.height;
+        animate color { duration: Theme.fast; }
+    }
+    if root.icon != "": Icon {
+        x: root.text == "" ? (parent.width - self.width) / 2 : label.x - root.lead;
+        y: (parent.height - self.height) / 2;
+        size: root.icon-size;
+        icon: root.icon;
+        tint: root.icon-color.alpha == 0 ? label.color : root.icon-color;
+    }
+    if root.tail != "": Icon {
+        x: label.x + label.width + 6px;
+        y: (parent.height - self.height) / 2;
+        size: Theme.shapes.chevron;
+        icon: root.tail;
+        tint: label.color;
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.press(e) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            hint.press();
+            fs.take();
+            root.clicked();
+        }
+    }
+    hint := Hint {
+        text: root.tip;
+        over: ta.has-hover;
+        above: root.tip-above;
+        owner-width: root.width;
+        owner-height: root.height;
+    }
+    FocusRing { shown: fs.seen && root.enabled && root.joined == 0; w: root.width; h: root.height; r: root.corner; }
+}
+
+// a button with an icon, round by default; `tip` names it (hint after a moment of hover); `active`: on (pink); `primary`: the accent
+// one; with `entries` a click opens them as a menu and `act(id)` tells which one was taken
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    // the hint over the button, for one at the window's bottom (by itself in an `AppWindow`)
+    in property <bool> tip-above;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    in property <bool> small;
+    in property <bool> primary;
+    // without a ground and a frame until the pointer is over it, also where the shapes give them (`ShapeSet.icon-framed`)
+    in property <bool> flat;
+    // round in every set of shapes
+    in property <bool> round;
+    in property <length> icon-size: small ? 16px : Theme.shapes.icon;
+    // of the icon; clear: by its state
+    in property <color> icon-color: transparent;
+    forward-focus: fs;
+    in property <[MenuEntry]> entries;
+    // for a `ButtonRow`: see ActionMenu
+    in property <int> since: -1;
+    in property <[[MenuEntry]]> ways;
+    callback clicked();
+    callback act(string);
+    out property <bool> has-hover: ta.has-hover;
+    out property <bool> has-focus: fs.has-focus;
+    // it has the keyboard and shows it: not after a click
+    out property <bool> focus-seen: fs.seen;
+    out property <bool> menu-open: menu.is-open;
+    property <bool> on: active || menu-open;
+    property <bool> from-end;
+    property <bool> framed: Theme.shapes.icon-framed && !flat && !primary;
+    property <bool> grounded: primary || framed;
+    property <ButtonLook> look: primary ? Theme.button-primary : Theme.button-plain;
+    width: small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
+    height: self.width;
+    border-radius: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
+    background: grounded ? (!enabled ? look.fill-off : ta.pressed ? look.fill-down : ta.has-hover ? look.fill-hot : look.fill)
+        : !enabled ? transparent
+        : active ? (ta.pressed ? Theme.chosen-down : ta.has-hover ? Theme.chosen-hot : Look.chosen)
+        : ta.pressed ? Theme.icon-ground-down : ta.has-hover ? Theme.icon-ground : transparent;
+    border-width: grounded ? 1px : 0;
+    border-color: !grounded ? transparent : !enabled ? look.edge-off : ta.has-hover ? look.edge-hot : look.edge;
+    opacity: grounded && !enabled ? look.faded : 1;
+    animate background { duration: Theme.fast; easing: Theme.standard; }
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-expandable: root.entries.length > 0;
+    accessible-expanded: root.menu-open;
+    accessible-action-default => { root.press(false); }
+    function press(from-end: bool) {
+        if !root.enabled {
+            return;
+        }
+        hint.press();
+        if root.entries.length > 0 {
+            root.from-end = from-end;
+            menu.show();
+        } else {
+            root.clicked();
+        }
+    }
+    if root.grounded: Rectangle {
+        border-radius: root.border-radius;
+        background: !root.enabled ? transparent : ta.has-hover ? root.look.sheen-hot : root.look.sheen;
+    }
+    Icon {
+        icon: root.icon;
+        size: root.icon-size - (ta.pressed && Theme.sinks ? 2px : 0px);
+        tint: root.primary ? (root.enabled ? root.look.text : root.look.text-off)
+            : !root.enabled && root.framed ? root.look.text-off
+            : !root.enabled ? Theme.icon-off
+            : root.icon-color.alpha > 0 ? root.icon-color
+            : Theme.shapes.icon-framed ? (root.on ? Theme.primary : Look.text)
+            : ta.has-hover || root.on ? Theme.primary : Theme.on-surface-variant;
+        animate tint { duration: Theme.fast; }
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.press(e) {
+                root.press(false);
+                return accept;
+            }
+            if root.entries.length > 0 && (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                root.press(e.text == Key.UpArrow);
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            fs.touched();
+            root.press(false);
+        }
+    }
+    hint := Hint {
+        text: root.tip;
+        over: ta.has-hover && !root.menu-open;
+        above: root.tip-above;
+        owner-width: root.width;
+        owner-height: root.height;
+    }
+    menu := ActionMenu {
+        owner-width: root.width;
+        owner-height: root.height;
+        owner-top: root.absolute-position.y;
+        entries: root.entries;
+        since: root.since;
+        ways: root.ways;
+        from-end: root.from-end;
+        act(id) => { root.act(id); }
+    }
+    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: root.border-radius; }
+}
+
+// one of joined options: a usual button, the chosen one the main button, round only at the ends of the row
+component JoinedGround inherits Rectangle {
+    in property <bool> on;
+    in property <bool> hot;
+    in property <bool> pressed;
+    in property <bool> first;
+    in property <bool> last;
+    property <ButtonLook> look: on ? Theme.button-primary : Theme.button-plain;
+    property <length> corner: Look.round(Theme.shapes.button-radius, self.height);
+    border-top-left-radius: first ? corner : 0px;
+    border-bottom-left-radius: first ? corner : 0px;
+    border-top-right-radius: last ? corner : 0px;
+    border-bottom-right-radius: last ? corner : 0px;
+    background: pressed && hot ? look.fill-down : hot ? look.fill-hot : look.fill;
+    border-width: 1px;
+    border-color: hot ? look.edge-hot : look.edge;
+    animate background { duration: Theme.fast; easing: Theme.standard; }
+}
+
+// a list of choices under a control, with a search line when it has more than 10
+component Menu inherits PopupWindow {
+    in property <[string]> items;
+    in property <int> current: -1;
+    // when the search finds nothing
+    in property <string> nothing-text;
+    callback pick(int);
+    property <string> query;
+    property <bool> searchable: items.length > 10;
+    property <length> item-height: Theme.shapes.list-row;
+    close-policy: close-on-click-outside;
+    height: min(root.items.length * root.item-height + (searchable ? 44px : 0) + 2 * Theme.shapes.list-side + 2px, 320px);
+    Rectangle {
+        background: Theme.menu;
+        border-color: Theme.menu-line;
+        border-width: 1px;
+        border-radius: Theme.shapes.list-radius;
+        drop-shadow-blur: Theme.shapes.menu-shadow;
+        drop-shadow-color: Theme.shadow-menu;
+        VerticalLayout {
+            padding: Theme.shapes.list-side;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 4px;
+            Rectangle {
+                visible: root.searchable;
+                height: root.searchable ? 36px : 0px;
+                border-radius: max(0px, Look.radius - 2px);
+                background: Look.field;
+                search := TextInput {
+                    x: 10px;
+                    width: parent.width - 20px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    color: Look.text;
+                    font-size: Look.font;
+                    single-line: true;
+                    edited => { root.query = self.text; }
+                    init => { if root.searchable { self.focus(); } }
+                }
+                Text {
+                    x: 10px;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    visible: root.query == "";
+                    text: @tr("Пошук");
+                    color: Look.muted;
+                }
+            }
+            if root.query != "" && root.nothing-text != "" && counted.preferred-height == 0: Text {
+                height: root.item-height;
+                text: root.nothing-text;
+                color: Theme.on-surface-variant;
+                font-size: Look.font;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            // what is found, counted by the height of unseen lines
+            Rectangle {
+                visible: false;
+                height: 0;
+                counted := VerticalLayout { for item in root.items: Rectangle { height: Find.has(item, root.query) ? 1px : 0; } }
+            }
+            Flickable {
+                content-height: list.preferred-height;
+                list := VerticalLayout {
+                    for item[i] in root.items: Rectangle {
+                        property <bool> shown: Find.has(item, root.query);
+                        height: shown ? root.item-height : 0;
+                        visible: shown;
+                        border-radius: Theme.shapes.row-radius;
+                        background: i == root.current ? (ita.has-hover ? Theme.item-chosen-hot : Theme.item-chosen)
+                            : ita.has-hover ? Look.hover : transparent;
+                        animate background { duration: Theme.fast; }
+                        if i == root.current: Bar { height: Theme.shapes.bar-line; }
+                        Text {
+                            x: Theme.shapes.row-side;
+                            width: parent.width - 2 * Theme.shapes.row-side;
+                            height: parent.height;
+                            text: item;
+                            color: i == root.current && Theme.shapes.bar <= 0px ? Theme.primary : Look.text;
+                            font-size: Look.font;
+                            overflow: elide;
+                            vertical-alignment: center;
+                        }
+                        ita := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// one value of `model`, its list opened by a click; above 10 items it is searched by any part of a name, `nothing-text` says that
+// nothing was found
+export component Choice inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    in property <string> nothing-text;
+    out property <string> current-value: current-index >= 0 && current-index < model.length ? model[current-index] : "";
+    callback selected(int, string);
+    height: Look.height;
+    min-width: 140px;
+    border-radius: Look.radius;
+    background: ta.has-hover && root.enabled ? Theme.select-hot : Look.field;
+    opacity: root.enabled ? 1 : 0.5;
+    border-width: 1px;
+    border-color: fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line;
+    animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
+    accessible-role: combobox;
+    accessible-value: root.current-value;
+    accessible-action-increment => { root.choose(root.current-index + 1); }
+    accessible-action-decrement => { root.choose(root.current-index - 1); }
+    function choose(i: int) {
+        if i >= 0 && i < root.model.length && i != root.current-index {
+            root.current-index = i;
+            root.selected(i, root.model[i]);
+        }
+    }
+    Text {
+        x: Theme.shapes.select-side;
+        width: parent.width - 24px - Theme.shapes.select-chevron;
+        height: parent.height;
+        text: root.current-value;
+        font-size: Look.font;
+        color: Look.text;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Icon {
+        x: parent.width - 12px - self.size;
+        y: (parent.height - self.height) / 2;
+        size: Theme.shapes.select-chevron;
+        icon: Icons.chevron;
+        tint: Theme.on-surface-variant;
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.enabled && e.text == Key.DownArrow {
+                root.choose(root.current-index + 1);
+                return accept;
+            }
+            if self.enabled && e.text == Key.UpArrow {
+                root.choose(root.current-index - 1);
+                return accept;
+            }
+            if self.press(e) {
+                menu.show();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            fs.touched();
+            menu.show();
+        }
+    }
+    menu := Menu {
+        x: 0;
+        y: root.height + Theme.shapes.list-gap;
+        width: root.width;
+        items: root.model;
+        current: root.current-index;
+        nothing-text: root.nothing-text;
+        pick(i) => {
+            root.choose(i);
+            menu.close();
+        }
+    }
+}
+
+// a row of options of which one is on: segments as wide as their text in one frame, the chosen one tinted; when
+// they do not fit the given width the same options show as a Choice
+export component Segmented inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <bool> enabled: true;
+    callback selected(int, string);
+    out property <bool> folded: root.width < row.preferred-width;
+    height: Look.height;
+    min-width: Math.min(140px, row.preferred-width);
+    preferred-width: row.preferred-width;
+    accessible-role: tab-list;
+    function choose(i: int) {
+        if i >= 0 && i < root.model.length && i != root.current-index {
+            root.current-index = i;
+            root.selected(i, root.model[i]);
+        }
+    }
+    frame := Rectangle {
+        x: 0;
+        width: Math.min(root.width, row.preferred-width);
+        height: root.height;
+        visible: !root.folded;
+        border-radius: Look.radius;
+        border-width: Theme.shapes.joined && !fs.seen ? 0px : 1px;
+        border-color: fs.seen ? Theme.focus : Theme.segment-line;
+        opacity: root.enabled ? 1 : 0.5;
+        fs := Focus {
+            enabled: root.enabled && !root.folded;
+            key-pressed(e) => {
+                if self.enabled && (e.text == Key.RightArrow || e.text == Key.DownArrow) {
+                    root.choose(root.current-index >= root.model.length - 1 ? 0 : root.current-index + 1);
+                    return accept;
+                }
+                if self.enabled && (e.text == Key.LeftArrow || e.text == Key.UpArrow) {
+                    root.choose(root.current-index <= 0 ? root.model.length - 1 : root.current-index - 1);
+                    return accept;
+                }
+                reject
+            }
+        }
+        row := HorizontalLayout {
+            padding: Theme.shapes.joined ? 0px : 3px;
+            spacing: Theme.shapes.joined ? 0px : 4px;
+            for item[i] in root.model: segment := Rectangle {
+                property <bool> on: i == root.current-index;
+                accessible-role: tab;
+                accessible-label: item;
+                accessible-item-selected: self.on;
+                accessible-action-default => { root.choose(i); }
+                min-width: text.preferred-width + (Theme.shapes.joined ? 2 * Theme.shapes.button-side : 28px);
+                border-radius: Theme.shapes.segment-radius;
+                background: self.on && !Theme.shapes.joined ? Look.chosen : transparent;
+                animate background { duration: Theme.slow; easing: Theme.standard; }
+                if Theme.shapes.joined: JoinedGround {
+                    on: segment.on;
+                    hot: sta.has-hover && root.enabled;
+                    pressed: sta.pressed;
+                    first: i == 0;
+                    last: i == root.model.length - 1;
+                }
+                text := Text {
+                    text: item;
+                    font-size: Look.font;
+                    color: Theme.shapes.joined ? (segment.on ? Theme.button-primary.text : Look.text)
+                        : segment.on || (sta.has-hover && root.enabled) ? Theme.primary : Theme.on-surface-variant;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    animate color { duration: Theme.fast; }
+                }
+                sta := TouchArea {
+                    enabled: root.enabled;
+                    mouse-cursor: pointer;
+                    clicked => {
+                        fs.take();
+                        root.choose(i);
+                    }
+                }
+            }
+        }
+    }
+    // always there, shown when folded: a popup under a conditional element hides the rest of the window from
+    // element queries in checks
+    Choice {
+        width: root.width;
+        visible: root.folded;
+        model: root.model;
+        current-index: root.current-index;
+        enabled: root.enabled && root.folded;
+        selected(i, _) => { root.choose(i); }
+    }
+}
+
+// on or off; the track stays centred in whatever height a row gives it, so it lines up with fields and text
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    // 16 px knob 4 px in: every length a multiple of 4, so at 125 %, 150 % and 175 % screen scale the knob lands on
+    // whole pixels and the gaps above and below stay equal (the kit's 18 px knob 3 px in rounds unevenly there)
+    property <length> knob: ta.has-hover && root.enabled ? Theme.shapes.switch-knob-hot : Theme.shapes.switch-knob;
+    property <length> inset: Theme.shapes.switch-inset;
+    width: Theme.toggle-field-width;
+    min-height: Theme.toggle-field-height;
+    preferred-height: Theme.toggle-field-height;
+    accessible-role: switch;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.flip(); } }
+    function flip() {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Theme.toggle-field-height;
+        border-radius: self.height / 2;
+        background: root.checked ? Theme.primary-container : Theme.switch-off;
+        border-width: 1px;
+        border-color: (ta.has-hover || fs.seen) && root.enabled ? Theme.switch-line-hot
+            : root.checked ? Theme.switch-line-on : Theme.switch-line;
+        opacity: root.enabled ? 1 : 0.5;
+        animate background, border-color { duration: Theme.slow; easing: Theme.standard; }
+        Rectangle {
+            width: root.knob;
+            height: root.knob;
+            border-radius: root.knob / 2;
+            y: (parent.height - root.knob) / 2;
+            x: root.checked ? parent.width - root.knob - root.inset : root.inset;
+            background: root.checked ? Theme.knob : Theme.knob-off;
+            animate x, width, height, background { duration: Theme.slow; easing: Theme.standard; }
+        }
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.press(e) {
+                root.flip();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            fs.take();
+            root.flip();
+        }
+    }
+}
+
+// a value between `minimum` and `maximum`, dragged, clicked or moved by the arrows (`step`)
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> value;
+    in property <float> step: 1;
+    in property <bool> enabled: true;
+    callback changed(float);
+    height: 24px;
+    min-width: 120px;
+    property <float> share: root.maximum > root.minimum ? (root.value - root.minimum) / (root.maximum - root.minimum) : 0;
+    property <length> thumb: Theme.shapes.slider-thumb;
+    accessible-role: slider;
+    accessible-value: root.value;
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-value-step: root.step;
+    accessible-action-increment => { root.changed(Math.min(root.value + root.step, root.maximum)); }
+    accessible-action-decrement => { root.changed(Math.max(root.value - root.step, root.minimum)); }
+    function at(x: length) {
+        root.changed(Math.clamp(Math.round((root.minimum + (x - root.thumb / 2) / (root.width - root.thumb) * (root.maximum - root.minimum)) / root.step) * root.step, root.minimum, root.maximum));
+    }
+    Rectangle {
+        y: (parent.height - 4px) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.rail;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - 4px) / 2;
+        width: root.thumb / 2 + (root.width - root.thumb) * Math.clamp(root.share, 0, 1);
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? Theme.primary : Look.muted;
+    }
+    Rectangle {
+        x: (root.width - root.thumb) * Math.clamp(root.share, 0, 1);
+        y: (parent.height - root.thumb) / 2;
+        width: root.thumb;
+        height: root.thumb;
+        border-radius: root.thumb / 2;
+        property <bool> dotted: Theme.shapes.slider-dot > 0px;
+        background: self.dotted ? Theme.field : root.enabled ? Theme.primary : Look.muted;
+        border-width: self.dotted ? 1px : 0;
+        border-color: Theme.box-line;
+        drop-shadow-blur: ta.has-hover || ta.pressed ? 8px : 0;
+        drop-shadow-color: Theme.glow-thumb;
+        animate drop-shadow-blur { duration: Theme.fast; }
+        if self.dotted: Rectangle {
+            width: Theme.shapes.slider-dot + (ta.pressed ? -2px : ta.has-hover ? 2px : 0px);
+            height: self.width;
+            border-radius: self.width / 2;
+            background: root.enabled ? Theme.primary-container : Look.muted;
+            animate width { duration: Theme.fast; }
+        }
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.enabled && (e.text == Key.RightArrow || e.text == Key.UpArrow) {
+                root.changed(Math.min(root.value + root.step, root.maximum));
+                return accept;
+            }
+            if self.enabled && (e.text == Key.LeftArrow || e.text == Key.DownArrow) {
+                root.changed(Math.max(root.value - root.step, root.minimum));
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                fs.take();
+                root.at(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.at(self.mouse-x);
+            }
+        }
+    }
+    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: 12px; }
+}
+
+// the lines of the menu a field opens with the right button
+export struct FieldMenu {
+    cut: string,
+    copy: string,
+    paste: string,
+    select-all: string,
+}
+
+// a line or a block of text; `multiline` grows up to `max-lines` and scrolls past it. With `menu-texts` the right button opens a
+// menu, without cutting and copying where dots are typed; with `clear-tip` a cross empties it (`edited("")` is told)
+export component TextField inherits Rectangle {
+    // what the field is for, read by screen readers and checks
+    in property <string> label;
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> multiline;
+    in property <int> max-lines: 8;
+    in property <bool> enabled: true;
+    in property <bool> invalid;
+    // what is typed as dots: `InputType.password`
+    in property <InputType> input-type;
+    // kept free on the right, for a button over the field
+    in property <length> room-right;
+    in property <FieldMenu> menu-texts;
+    // the name of the cross; empty: no cross
+    in property <string> clear-tip;
+    out property <bool> has-focus: input.has-focus;
+    forward-focus: input;
+    callback edited(string);
+    callback accepted(string);
+    // every key before the field uses it; `accept`: the field does not get it
+    callback key-pressed(KeyEvent) -> EventResult;
+    public function select-all() { input.select-all(); }
+    property <length> taken: root.room-right + (root.clear-tip != "" ? Theme.shapes.icon-button-small : 0px);
+    property <length> line: Look.font * 1.45;
+    property <length> pad: Theme.shapes.field-side - 2px;
+    // a frame around it, or a line at its lower edge
+    property <bool> under: Theme.shapes.field-under > 0px;
+    height: !multiline ? Look.height : Math.min(Math.max(input.preferred-height, line * 2), line * max-lines) + 2 * pad;
+    min-width: 120px;
+    border-radius: Look.radius;
+    background: Look.field;
+    opacity: root.enabled ? 1 : 0.5;
+    border-width: input.has-focus && !under ? 2px : 1px;
+    border-color: invalid ? Theme.error : input.has-focus && !under ? Theme.primary : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+    animate border-color { duration: Theme.fast; easing: Theme.standard; }
+    animate height { duration: Theme.fast; easing: Theme.standard; }
+    // the field holds the text input, so the pointer over the text still counts as hovering the field
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && root.enabled && root.menu-texts.paste != "" {
+                input.focus();
+                spot.x = self.mouse-x;
+                spot.y = self.mouse-y;
+                menu.show();
+            }
+        }
+    flick := Flickable {
+        x: root.pad + 2px;
+        y: root.multiline ? root.pad : 0;
+        width: parent.width - 2 * root.pad - 4px - root.taken;
+        height: parent.height - (root.multiline ? 2 * root.pad : 0);
+        content-height: max(self.height, input.preferred-height);
+        interactive: false;
+        input := TextInput {
+            accessible-label: root.label;
+            width: flick.width;
+            height: root.multiline ? max(flick.height, self.preferred-height) : flick.height;
+            text <=> root.text;
+            enabled: root.enabled;
+            single-line: !root.multiline;
+            input-type: root.input-type;
+            wrap: root.multiline ? word-wrap : no-wrap;
+            vertical-alignment: root.multiline ? top : center;
+            font-size: Look.font;
+            color: Look.text;
+            selection-background-color: Theme.primary-container;
+            selection-foreground-color: Theme.on-accent;
+            key-pressed(e) => { root.key-pressed(e) }
+            changed has-focus => {
+                if self.has-focus {
+                    mark.gained();
+                } else {
+                    mark.lost();
+                }
+            }
+            edited => { root.edited(self.text); }
+            accepted => { root.accepted(self.text); }
+            // keep the cursor in view while typing in a long text
+            cursor-position-changed(pos) => {
+                if pos.y + flick.content-y < 0 {
+                    flick.content-y = -pos.y;
+                } else if pos.y + root.line + flick.content-y > flick.height {
+                    flick.content-y = flick.height - pos.y - root.line;
+                }
+            }
+        }
+    }
+    }
+    if root.text == "" && root.placeholder != "": Text {
+        x: root.pad + 2px;
+        y: root.multiline ? root.pad : 0;
+        width: parent.width - 2 * root.pad - root.taken;
+        height: root.multiline ? self.preferred-height : parent.height;
+        text: root.placeholder;
+        color: Theme.hint-text;
+        font-size: Look.font;
+        vertical-alignment: root.multiline ? top : center;
+        wrap: word-wrap;
+    }
+    if root.under && input.has-focus: Rectangle {
+        x: Look.radius;
+        y: parent.height - self.height;
+        width: parent.width - 2 * Look.radius;
+        height: Theme.shapes.field-under;
+        border-radius: self.height / 2;
+        background: root.invalid ? Theme.error : Theme.primary;
+    }
+    IconBtn {
+        visible: root.clear-tip != "" && root.enabled && root.text != "";
+        enabled: self.visible;
+        x: root.width - root.taken - 4px;
+        y: root.multiline ? 4px : (root.height - self.height) / 2;
+        small: true;
+        flat: true;
+        icon: Icons.close;
+        tip: root.clear-tip;
+        clicked => {
+            root.text = "";
+            root.edited("");
+            input.focus();
+        }
+    }
+    mark := FocusMark {
+        returned => { if root.enabled { input.focus(); } }
+    }
+    spot := Rectangle {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        menu := ActionMenu {
+            property <bool> dots: root.input-type == InputType.password;
+            property <MenuEntry> paste: { id: "paste", text: root.menu-texts.paste };
+            property <MenuEntry> whole: { id: "all", text: root.menu-texts.select-all, group: "all", disabled: root.text == "" };
+            owner-top: spot.absolute-position.y;
+            align-left: true;
+            entries: self.dots ? [self.paste, self.whole] : [
+                { id: "cut", text: root.menu-texts.cut, disabled: !input.has-selection },
+                { id: "copy", text: root.menu-texts.copy, disabled: !input.has-selection },
+                self.paste,
+                self.whole,
+            ];
+            act(id) => {
+                if id == "cut" {
+                    input.cut();
+                } else if id == "copy" {
+                    input.copy();
+                } else if id == "paste" {
+                    input.paste();
+                } else {
+                    input.select-all();
+                }
+            }
+        }
+    }
+}
+
+// a whole or decimal number with limits; arrows step it, a wrong value shows red and is not reported
+export component NumberField inherits Rectangle {
+    in property <string> label;
+    in property <float> value;
+    in property <float> minimum: -1000000000000000;
+    in property <float> maximum: 1000000000000000;
+    in property <float> step: 1;
+    in property <bool> whole: true;
+    in property <bool> enabled: true;
+    callback changed(float);
+    property <string> typed: root.format(root.value);
+    property <bool> bad: !typed.is-float() || typed.to-float() < minimum || typed.to-float() > maximum;
+    height: Look.height;
+    min-width: 110px;
+    pure function format(v: float) -> string {
+        whole ? Math.round(v) : Math.round(v * 1000) / 1000
+    }
+    function commit(text: string) {
+        root.typed = text;
+        if text.is-float() && text.to-float() >= root.minimum && text.to-float() <= root.maximum {
+            root.changed(root.whole ? Math.round(text.to-float()) : text.to-float());
+        }
+    }
+    function nudge(by: float) {
+        root.commit(root.format(Math.clamp(root.value + by, root.minimum, root.maximum)));
+        field.text = root.typed;
+    }
+    changed value => { field.text = root.format(root.value); }
+    field := TextField {
+        label: root.label;
+        width: parent.width;
+        text: root.format(root.value);
+        enabled: root.enabled;
+        invalid: root.bad;
+        edited(t) => { root.commit(t); }
+    }
+    FocusScope {
+        enabled: root.enabled;
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.UpArrow {
+                root.nudge(root.step);
+                return accept;
+            }
+            if e.text == Key.DownArrow {
+                root.nudge(-root.step);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// a block that slides open and shut; its content is laid out inside `content`
+export component SlideDown inherits Rectangle {
+    in property <bool> open;
+    in property <length> content-height;
+    height: open ? content-height : 0;
+    clip: true;
+    opacity: open ? 1 : 0;
+    animate height, opacity { duration: Theme.slow; easing: Theme.standard; }
+    @children
+}
+
+// a heading that opens and shuts the block under it
+export component Disclosure inherits Rectangle {
+    in property <string> title;
+    in-out property <bool> open;
+    callback toggled(bool);
+    height: Look.height;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-expandable: true;
+    accessible-expanded: root.open;
+    accessible-action-default => { root.flip(); }
+    function flip() {
+        root.open = !root.open;
+        root.toggled(root.open);
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        Rectangle {
+            width: 18px;
+            transform-rotation: root.open ? 0deg : -90deg;
+            animate transform-rotation { duration: Theme.fast; easing: Theme.standard; }
+            Icon {
+                icon: Icons.chevron;
+                size: 18px;
+                tint: Look.muted;
+            }
+        }
+        Text {
+            text: root.title;
+            font-size: Look.font;
+            font-weight: 600;
+            color: ta.has-hover ? Theme.primary : Look.text;
+            vertical-alignment: center;
+            animate color { duration: Theme.fast; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.flip(); }
+    }
+}
+
+// a label over a control, with an optional hint under it
+export component Labeled inherits VerticalLayout {
+    in property <string> label;
+    in property <string> hint;
+    spacing: 6px;
+    alignment: start;
+    if root.label != "": Text {
+        text: root.label;
+        font-size: Look.small-font;
+        font-weight: 600;
+        color: Look.text;
+        wrap: word-wrap;
+    }
+    @children
+    if root.hint != "": Text {
+        text: root.hint;
+        font-size: Look.small-font;
+        color: Theme.hint-text;
+        wrap: word-wrap;
+    }
+}
+
+// a picture slot: shows `picture` or an empty box; buttons to pick a file, take one from history and clear
+export component ImageSlot inherits Rectangle {
+    in property <string> label;
+    in property <image> picture;
+    in property <bool> has-picture;
+    // a picture that was chosen but is gone from the disk
+    in property <bool> missing;
+    in property <string> caption;
+    in property <bool> enabled: true;
+    callback pick-file();
+    callback from-history();
+    callback clear();
+    callback open();
+    height: 160px;
+    border-radius: Look.radius;
+    background: Look.field;
+    border-width: 1px;
+    border-color: missing ? Theme.error : ta.has-hover && root.enabled ? Theme.field-line-hot : Look.field-line;
+    animate border-color { duration: Theme.fast; }
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-description: root.has-picture ? @tr("Картинку вибрано") : root.missing ? @tr("Картинки вже немає") : root.caption;
+    accessible-action-default => {
+        if root.has-picture {
+            root.open();
+        } else {
+            root.pick-file();
+        }
+    }
+    if root.has-picture: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.picture;
+        image-fit: contain;
+    }
+    if !root.has-picture: VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        Icon {
+            icon: Icons.folder;
+            tint: root.missing ? Theme.error : Look.muted;
+            x: (parent.width - self.width) / 2;
+        }
+        Text {
+            text: root.missing ? @tr("Картинки вже немає") : root.caption;
+            color: root.missing ? Theme.error : Look.muted;
+            font-size: Look.small-font;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if root.has-picture {
+                root.open();
+            } else {
+                root.pick-file();
+            }
+        }
+    }
+    HorizontalLayout {
+        x: parent.width - self.preferred-width - 6px;
+        y: 6px;
+        width: self.preferred-width;
+        height: Look.small-height;
+        spacing: 4px;
+        opacity: ta.has-hover || !root.has-picture ? 1 : 0;
+        animate opacity { duration: Theme.fast; }
+        Rectangle {
+            border-radius: Look.round(Theme.shapes.icon-radius, self.height);
+            background: Theme.over-picture;
+            HorizontalLayout {
+                IconBtn { small: true; flat: true; icon: Icons.folder; tip: @tr("Вибрати файл"); enabled: root.enabled; clicked => { root.pick-file(); } }
+                IconBtn { small: true; flat: true; icon: Icons.history; tip: @tr("З історії"); enabled: root.enabled; clicked => { root.from-history(); } }
+                if root.has-picture || root.missing: IconBtn { small: true; flat: true; icon: Icons.close; tip: @tr("Прибрати"); enabled: root.enabled; clicked => { root.clear(); } }
+            }
+        }
+    }
+}
+
+// tabs over a block, as the kit's page tabs: pills, the open one tinted; `current-index` is the open one
+export component Tabs inherits HorizontalLayout {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    callback selected(int);
+    spacing: Theme.shapes.joined ? 0px : 8px;
+    alignment: start;
+    accessible-role: tab-list;
+    for item[i] in root.model: pill := Rectangle {
+        property <bool> on: i == root.current-index;
+        property <bool> hot: tta.has-hover;
+        height: Look.tab-height;
+        min-width: label.preferred-width + (Theme.shapes.joined ? 2 * Theme.shapes.button-side-small : 38px);
+        border-radius: Look.round(Theme.shapes.button-radius, self.height);
+        border-width: Theme.shapes.joined ? 0px : 1px;
+        border-color: self.on || self.hot ? Theme.tab-line-on : Theme.segment-line;
+        background: self.on && !Theme.shapes.joined ? Theme.tab-chosen : transparent;
+        animate background, border-color { duration: Theme.slow; easing: Theme.standard; }
+        accessible-role: tab;
+        accessible-label: item;
+        accessible-item-selected: self.on;
+        accessible-action-default => {
+            root.current-index = i;
+            root.selected(i);
+        }
+        if Theme.shapes.joined: JoinedGround {
+            on: pill.on;
+            hot: pill.hot;
+            pressed: tta.pressed;
+            first: i == 0;
+            last: i == root.model.length - 1;
+        }
+        label := Text {
+            y: Theme.shapes.joined ? -Theme.shapes.text-lift : 0px;
+            text: item;
+            font-size: Theme.shapes.joined ? Look.button-font(true) : Look.font;
+            color: Theme.shapes.joined ? (pill.on ? Theme.button-primary.text : Look.text) : pill.on || pill.hot ? Theme.primary : Look.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            width: parent.width;
+            height: parent.height;
+            animate color { duration: Theme.fast; }
+        }
+        tta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.current-index = i;
+                root.selected(i);
+            }
+        }
+    }
+}
+
+// a short message at the bottom of the window that leaves by itself; `kind`: 0 info, 1 error
+export component Toast inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in-out property <bool> shown;
+    height: label.preferred-height + 24px;
+    width: min(label.preferred-width + 40px, 520px);
+    border-radius: Theme.shapes.panel-radius;
+    background: kind == 1 ? Theme.toast-error : Theme.toast;
+    border-width: 1px;
+    border-color: kind == 1 ? Theme.toast-error-line : Theme.toast-line;
+    drop-shadow-blur: 16px;
+    drop-shadow-color: Theme.shadow-toast;
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: Theme.slow; easing: Theme.standard; }
+    label := Text {
+        x: 16px;
+        width: parent.width - 32px;
+        text: root.text;
+        color: root.kind == 1 ? Theme.toast-error-text : Look.text;
+        font-size: Look.font;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+    Timer {
+        interval: 5s;
+        running: root.shown;
+        triggered => { root.shown = false; }
+    }
+}
+
+// a scrolling block with a thin bar like the kit's customScroll
+export component Scroll inherits Flickable {
+    property <length> bar: 4px;
+    Rectangle {
+        // drawn over the content: the flickable's children are laid out in the viewport, so the bar is placed
+        // back at the visible edge
+        x: root.content-width - root.bar - 2px;
+        y: -root.content-y + (root.height - self.height) * (root.content-height > root.height ? -root.content-y / (root.content-height - root.height) : 0);
+        width: root.bar;
+        height: root.content-height > root.height ? max(24px, root.height * root.height / root.content-height) : 0;
+        border-radius: root.bar / 2;
+        background: Theme.scroll-bar;
+    }
+    @children
+}
+
+// a card: a block of the page with its own background
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: Theme.shapes.card-radius;
+    border-width: 1px;
+    border-color: Theme.card-line;
+}

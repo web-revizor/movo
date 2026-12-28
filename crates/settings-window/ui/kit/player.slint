@@ -1,0 +1,324 @@
+// A recording: where it is heard, who speaks when, and its buttons. All texts come from the program.
+
+import { Theme, Distinct } from "theme.slint";
+import { Look, Icons, Focus } from "base.slint";
+import { Btn, IconBtn } from "controls.slint";
+
+// someone speaking, seconds; `color`: `Distinct.of(n)`
+export struct TrackPart {
+    start: float,
+    end: float,
+    color: color,
+    who: int,
+}
+
+// what is said at a place: who, in their colour, and the line
+export struct TrackTip {
+    name: string,
+    color: color,
+    text: string,
+}
+
+export global RecordTime {
+    pure function two(n: int) -> string {
+        n < 10 ? "0" + n : "" + n
+    }
+    // 00:00:46, or `short` 0:46 (1:02:03 from an hour on)
+    public pure function of(seconds: float, short: bool) -> string {
+        let whole = Math.floor(max(0, seconds));
+        let hours = Math.floor(whole / 3600);
+        let minutes = Math.floor(Math.mod(whole, 3600) / 60);
+        let rest = self.two(Math.mod(whole, 60));
+        return !short ? self.two(hours) + ":" + self.two(minutes) + ":" + rest
+            : hours > 0 ? hours + ":" + self.two(minutes) + ":" + rest : minutes + ":" + rest;
+    }
+}
+
+// where a recording is heard: a click, a drag, the arrows (5 s), Home and End move it, Space and Enter ask to play. With
+// `parts` it shows who speaks when, those heard already in full colour; over the pointer stand the time and what `tip-at` gives
+export component RecordTrack inherits Rectangle {
+    // «Place in the recording»
+    in property <string> label;
+    in property <float> duration;
+    in property <float> position;
+    in property <[TrackPart]> parts;
+    // what lies under it: the parts not heard yet are mixed into it
+    in property <color> ground: Theme.card;
+    in property <bool> enabled: true;
+    callback seek(float);
+    callback toggle();
+    pure callback tip-at(float) -> TrackTip;
+    property <bool> alive: root.enabled && root.duration > 0;
+    property <float> whole: max(0.001, root.duration);
+    property <float> hovered: Math.clamp(pointer.mouse-x / max(1px, root.width), 0, 1) * root.whole;
+    property <float> shown: root.duration <= 0 ? 0 : pointer.pressed && root.alive ? root.hovered : Math.clamp(root.position, 0, root.whole);
+    property <float> share: root.shown / root.whole;
+    property <bool> preview: root.alive && (pointer.has-hover || pointer.pressed);
+    // kept while the tip fades out
+    property <float> spot;
+    property <length> spot-x;
+    property <TrackTip> said: root.tip-at(root.spot);
+    height: 30px;
+    min-width: 80px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    opacity: root.alive ? 1 : 0.5;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.alive;
+    accessible-value: Math.round(root.shown);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: max(0, root.duration);
+    accessible-value-step: 5;
+    accessible-action-set-value(value) => { if value.is-float() { root.go(value.to-float()); } }
+    accessible-action-increment => { root.go(root.position + 5); }
+    accessible-action-decrement => { root.go(root.position - 5); }
+    function go(to: float) {
+        if root.alive {
+            root.seek(Math.clamp(to, 0, root.duration));
+        }
+    }
+    function look-at() {
+        if root.preview {
+            root.spot = root.hovered;
+            root.spot-x = Math.clamp(pointer.mouse-x, 0px, root.width);
+        }
+    }
+    changed preview => { root.look-at(); }
+    changed hovered => { root.look-at(); }
+    Rectangle {
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.on-surface.with-alpha(0.2);
+    }
+    Rectangle {
+        x: 0;
+        width: parent.width * root.share;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.on-surface.with-alpha(0.6);
+    }
+    for part in root.parts: Rectangle {
+        x: parent.width * Math.clamp(part.start / root.whole, 0, 1);
+        width: max(2px, parent.width * Math.clamp((part.end - part.start) / root.whole, 0, 1) - 1px);
+        height: 12px;
+        border-radius: 3px;
+        clip: true;
+        // not see-through: the rail goes under it
+        background: Distinct.of(part.who).mix(root.ground, 0.4);
+        Rectangle {
+            x: 0;
+            width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
+            background: Distinct.of(part.who);
+        }
+    }
+    handle := Rectangle {
+        x: Math.clamp(parent.width * root.share - 1.5px, 0px, max(0px, parent.width - 3px));
+        width: 3px;
+        height: 24px;
+        border-radius: 1.5px;
+        background: Theme.on-surface;
+    }
+    Rectangle {
+        border-radius: 4px;
+        border-width: keys.seen ? 2px : 0;
+        border-color: Theme.focus;
+    }
+    keys := Focus {
+        enabled: root.alive;
+        key-pressed(e) => {
+            if !self.enabled {
+                return reject;
+            }
+            if self.press(e) {
+                if !e.repeat {
+                    root.toggle();
+                }
+            } else if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.go(root.position - 5);
+            } else if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.go(root.position + 5);
+            } else if e.text == Key.Home {
+                root.go(0);
+            } else if e.text == Key.End {
+                root.go(root.duration);
+            } else {
+                return reject;
+            }
+            accept
+        }
+    }
+    pointer := TouchArea {
+        enabled: root.alive;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && root.alive {
+                if e.kind == PointerEventKind.down {
+                    keys.take();
+                } else if e.kind == PointerEventKind.up {
+                    root.go(root.hovered);
+                }
+            }
+        }
+    }
+    bubble := Rectangle {
+        property <bool> told: root.said.name != "" || root.said.text != "";
+        x: Math.clamp(root.spot-x - self.width / 2, 0px, max(0px, root.width - self.width));
+        y: -self.height - 2px;
+        width: min(min(260px, root.width), self.told ? max(inside.preferred-width, 0px) : stamp.preferred-width + 20px);
+        height: inside.preferred-height;
+        border-radius: Theme.shapes.track-hint-radius;
+        background: Theme.hint;
+        border-width: 1px;
+        border-color: Theme.menu-line;
+        drop-shadow-blur: 8px;
+        drop-shadow-color: Theme.shadow-hint;
+        opacity: root.preview ? 1 : 0;
+        visible: self.opacity > 0.01;
+        animate opacity { duration: 120ms; }
+        inside := VerticalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            padding-top: 6px;
+            padding-bottom: 6px;
+            HorizontalLayout {
+                spacing: 8px;
+                stamp := Text {
+                    text: RecordTime.of(root.spot, false);
+                    font-size: Look.small-font;
+                    color: Look.text;
+                }
+                if root.said.name != "": Text {
+                    horizontal-stretch: 1;
+                    text: root.said.name;
+                    font-size: Look.small-font;
+                    font-weight: 600;
+                    color: root.said.color.alpha == 0 ? Look.text : Theme.readable(root.said.color);
+                    overflow: elide;
+                }
+            }
+            if root.said.text != "": Text {
+                text: root.said.text;
+                font-size: Look.small-font;
+                color: Theme.on-surface-variant;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// the buttons of a recording: in the middle whatever stands at the sides, the time on the left, the speed on the right;
+// under 420 px the time and the speed go over the buttons
+export component PlayerControls inherits Rectangle {
+    in property <bool> playing;
+    in property <float> position;
+    in property <float> duration;
+    // 0:46 / 2:00 instead of 00:00:46 / 00:02:00
+    in property <bool> short-time;
+    // buttons «previous line», «next line», for a recording with parts
+    in property <bool> lines;
+    // a click takes the next one; empty: no button. As the language writes them: «1,5×»
+    in property <[string]> rates: ["1×", "1.5×", "2×"];
+    in property <int> rate;
+    in property <bool> enabled: true;
+    in property <string> spoken;
+    in property <string> play-tip;
+    in property <string> pause-tip;
+    in property <string> back-tip;
+    in property <string> forward-tip;
+    in property <string> previous-tip;
+    in property <string> next-tip;
+    // «Speed»: the present one is said after it
+    in property <string> speed-tip;
+    callback toggle();
+    // seconds: -10 or 10
+    callback skip(int);
+    // -1 or 1
+    callback line(int);
+    // the number of the next speed
+    callback rated(int);
+    property <bool> narrow: root.width < 420px;
+    property <length> buttons-top: root.narrow ? 36px : 0px;
+    height: root.narrow ? 76px : 40px;
+    min-width: root.lines ? 192px : 116px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    accessible-role: groupbox;
+    accessible-label: root.spoken;
+    Text {
+        x: 0;
+        y: 0;
+        height: root.narrow ? 32px : root.height;
+        text: RecordTime.of(root.position, root.short-time) + " / " + RecordTime.of(root.duration, root.short-time);
+        font-size: Look.small-font;
+        color: Theme.on-surface-variant;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        x: (root.width - self.width) / 2;
+        y: root.buttons-top;
+        width: self.preferred-width;
+        height: 40px;
+        spacing: 6px;
+        cross-axis-alignment: center;
+        if root.lines: IconBtn {
+            width: 32px;
+            flat: true;
+            icon-size: 20px;
+            icon: Icons.line-back;
+            tip: root.previous-tip;
+            enabled: root.enabled;
+            clicked => { root.line(-1); }
+        }
+        IconBtn {
+            width: 32px;
+            flat: true;
+            icon-size: 20px;
+            icon: Icons.skip-back;
+            tip: root.back-tip;
+            enabled: root.enabled;
+            clicked => { root.skip(-10); }
+        }
+        IconBtn {
+            width: 40px;
+            icon-size: 20px;
+            primary: true;
+            round: true;
+            icon: root.playing ? Icons.pause : Icons.play;
+            tip: root.playing ? root.pause-tip : root.play-tip;
+            enabled: root.enabled;
+            clicked => { root.toggle(); }
+        }
+        IconBtn {
+            width: 32px;
+            flat: true;
+            icon-size: 20px;
+            icon: Icons.skip-forward;
+            tip: root.forward-tip;
+            enabled: root.enabled;
+            clicked => { root.skip(10); }
+        }
+        if root.lines: IconBtn {
+            width: 32px;
+            flat: true;
+            icon-size: 20px;
+            icon: Icons.line-forward;
+            tip: root.next-tip;
+            enabled: root.enabled;
+            clicked => { root.line(1); }
+        }
+    }
+    if root.rates.length > 0: Btn {
+        x: root.width - self.width;
+        y: root.narrow ? 0 : (root.height - self.height) / 2;
+        width: 56px;
+        height: 32px;
+        flat: true;
+        small: true;
+        text: root.rates[root.rate];
+        spoken: root.speed-tip + " " + self.text;
+        tip: root.speed-tip;
+        enabled: root.enabled;
+        clicked => { root.rated(Math.mod(root.rate + 1, root.rates.length)); }
+    }
+}

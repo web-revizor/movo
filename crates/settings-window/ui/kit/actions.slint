@@ -1,0 +1,467 @@
+// Buttons that open a menu, give way to their neighbours or answer by themselves. All texts come from the program.
+
+import { Theme, ButtonLook } from "theme.slint";
+import { Look, Icons, Icon, Focus, FocusRing, Hint } from "base.slint";
+import { MenuEntry, ActionMenu } from "menu.slint";
+import { Btn, IconBtn } from "controls.slint";
+
+// a button with a text that opens a menu of actions, or of values (`chosen` in its entries)
+export component MenuBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <[MenuEntry]> entries;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> flat;
+    in property <bool> small;
+    in property <bool> align-left: true;
+    callback act(string);
+    out property <bool> menu-open: menu.is-open;
+    property <bool> from-end;
+    forward-focus: button;
+    height: button.height;
+    min-width: 64px;
+    preferred-width: button.preferred-width;
+    horizontal-stretch: 0;
+    function open(from-end: bool) {
+        root.from-end = from-end;
+        menu.show();
+    }
+    // the button takes Space and Enter; the arrows come up to here
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(e) => {
+            if root.enabled && (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                root.open(e.text == Key.UpArrow);
+                return accept;
+            }
+            reject
+        }
+        button := Btn {
+            width: root.width;
+            text: root.text;
+            icon: root.icon;
+            tail: root.menu-open ? Icons.up : Icons.chevron;
+            enabled: root.enabled;
+            primary: root.primary;
+            flat: root.flat && !root.menu-open;
+            small: root.small;
+            tip: self.width < self.preferred-width ? root.text : "";
+            accessible-expandable: true;
+            accessible-expanded: root.menu-open;
+            clicked => { root.open(false); }
+        }
+    }
+    menu := ActionMenu {
+        owner-width: root.width;
+        owner-height: root.height;
+        owner-top: root.absolute-position.y;
+        align-left: root.align-left;
+        entries: root.entries;
+        from-end: root.from-end;
+        act(id) => { root.act(id); }
+    }
+}
+
+// the usual action and, behind the arrow, the other ways to do the same. Without room for the text (or with `compact`) the
+// icon stays and the name goes into the hint; without an icon the text is cut
+export component SplitBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    // the name of the arrow: «Other ways to send»
+    in property <string> more-tip;
+    in property <[MenuEntry]> entries;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> small;
+    in property <bool> compact;
+    in property <bool> tip-above;
+    callback clicked();
+    callback act(string);
+    property <length> arrow-width: Look.arrow(root.small);
+    property <ButtonLook> look: primary ? Theme.button-primary : danger ? Theme.button-danger : Theme.button-plain;
+    property <length> whole: main.text-width + arrow-width;
+    property <length> least: root.height + arrow-width;
+    property <bool> from-end;
+    out property <bool> short: icon != "" && (compact || root.width < whole - 0.5px);
+    out property <bool> menu-open: menu.is-open;
+    height: small ? Look.small-height : Look.height;
+    min-width: compact || icon != "" ? least : arrow-width + 64px;
+    preferred-width: compact && icon != "" ? least : whole;
+    horizontal-stretch: 0;
+    function open(from-end: bool) {
+        root.from-end = from-end;
+        menu.show();
+    }
+    // the right edge of the button is cut off: the arrow's left edge is the line between them
+    Rectangle {
+        x: -40px;
+        y: -40px;
+        width: main-side.width + 40px;
+        height: root.height + 80px;
+        clip: true;
+        main := Btn {
+            property <length> text-width: measure.preferred-width + Look.button-room(root.icon != "", root.small);
+            x: 40px;
+            y: 40px;
+            // its right edge under the arrow's left one, or beside it
+            width: main-side.width + 2px - Theme.shapes.seam;
+            text: root.short ? "" : root.text;
+            icon: root.icon;
+            tip: root.short || root.width < root.whole - 0.5px ? root.text : "";
+            tip-above: root.tip-above;
+            spoken: root.text;
+            enabled: root.enabled;
+            primary: root.primary;
+            danger: root.danger;
+            small: root.small;
+            joined: 1;
+            clicked => { root.clicked(); }
+        }
+    }
+    measure := Text {
+        visible: false;
+        text: root.text;
+        font-size: Look.button-font(root.small);
+        font-weight: Theme.shapes.button-weight;
+    }
+    main-side := Rectangle {
+        x: 0;
+        width: root.short ? root.height : min(root.width, root.whole) - root.arrow-width;
+        FocusRing { shown: main.focus-seen && root.enabled; w: parent.width; h: root.height; r: Look.round(Theme.shapes.button-radius, root.height); }
+    }
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        x: main-side.width;
+        width: root.arrow-width;
+        key-pressed(e) => {
+            if root.enabled && (e.text == Key.DownArrow || e.text == Key.UpArrow) {
+                root.open(e.text == Key.UpArrow);
+                return accept;
+            }
+            reject
+        }
+        arrow := Btn {
+            width: root.arrow-width;
+            icon: root.menu-open ? Icons.up : Icons.chevron;
+            tip: root.more-tip;
+            tip-above: root.tip-above;
+            enabled: root.enabled;
+            primary: root.primary;
+            danger: root.danger;
+            small: root.small;
+            joined: 2;
+            accessible-expandable: true;
+            accessible-expanded: root.menu-open;
+            clicked => { root.open(false); }
+        }
+        // the line between them where the look of the button has no edge
+        if root.look.edge.alpha == 0: Rectangle {
+            x: 0;
+            width: 1px;
+            background: root.look.text.with-alpha(0.3);
+        }
+        FocusRing { shown: arrow.focus-seen && root.enabled; w: root.arrow-width; h: root.height; r: Look.round(Theme.shapes.button-radius, root.height); }
+    }
+    menu := ActionMenu {
+        owner-width: main-side.width + root.arrow-width;
+        owner-height: root.height;
+        owner-top: root.absolute-position.y;
+        entries: root.entries;
+        from-end: root.from-end;
+        act(id) => { root.act(id); }
+    }
+}
+
+// buttons in one line in whatever room there is: from the last to the first they turn into icons, the `primary` one last;
+// then the last ones go into a menu. The primary one and those with other ways (`ways[i]` for `buttons[i]`) never leave the
+// row; one without an icon keeps its text until it leaves
+export component ButtonRow inherits Rectangle {
+    in property <[MenuEntry]> buttons;
+    in property <[[MenuEntry]]> ways;
+    // the name of the arrow of a button with other ways
+    in property <string> ways-tip;
+    // the name of the menu with the buttons that had no room
+    in property <string> more-tip;
+    in property <bool> align-right;
+    in property <bool> small;
+    in property <bool> tip-above;
+    callback clicked(string);
+    // a way of the button `id`
+    callback act(string, string);
+    property <int> n: buttons.length;
+    property <length> gap: 8px;
+    property <length> side: root.height;
+    // how many steps of giving way are taken: 1..n icons, ..2n the primary ones too, ..3n into the menu. Every step is laid
+    // out unseen, one that fits is 1 px high, so their common height counts them
+    property <int> steps: 3 * n;
+    property <int> step: clamp(steps + 1 - fits.preferred-height / 1px, 0, steps);
+    out property <int> in-menu: left.preferred-height / 1px;
+    height: small ? Look.small-height : Look.height;
+    min-width: side;
+    // not the most the buttons take: the row would keep its page that narrow
+    max-width: 100000px;
+    preferred-width: full.preferred-width - gap;
+    horizontal-stretch: 1;
+    accessible-role: groupbox;
+    pure function is-short(b: MenuEntry, i: int, step: int) -> bool {
+        b.icon != "" && i >= (b.primary ? 2 : 1) * root.n - step
+    }
+    pure function is-gone(b: MenuEntry, i: int, step: int) -> bool {
+        !b.primary && root.ways[i].length == 0 && i >= 3 * root.n - step
+    }
+    Rectangle {
+        visible: false;
+        width: 0;
+        height: 0;
+        full := HorizontalLayout {
+            for b[i] in root.buttons: Rectangle {
+                width: all.preferred-width + Look.button-room(b.icon != "", root.small) + root.gap + (root.ways[i].length > 0 ? Look.arrow(root.small) : 0px);
+                all := Text { text: b.text; font-size: Look.button-font(root.small); font-weight: Theme.shapes.button-weight; }
+            }
+        }
+        fits := VerticalLayout {
+            for k in root.steps + 1: Rectangle {
+                height: line.preferred-width - root.gap + (gone.preferred-height > 0 ? root.side + root.gap : 0px) <= root.width + 0.5px ? 1px : 0px;
+                line := HorizontalLayout {
+                    for b[i] in root.buttons: Rectangle {
+                        width: root.is-gone(b, i, k) ? 0px
+                            : (root.is-short(b, i, k) ? root.side : probe.preferred-width + Look.button-room(b.icon != "", root.small))
+                                + root.gap + (root.ways[i].length > 0 ? Look.arrow(root.small) : 0px);
+                        probe := Text {
+                            text: root.is-short(b, i, k) ? "" : b.text;
+                            font-size: Look.button-font(root.small);
+                            font-weight: Theme.shapes.button-weight;
+                        }
+                    }
+                }
+                gone := VerticalLayout {
+                    for b[i] in root.buttons: Rectangle { height: root.is-gone(b, i, k) ? 1px : 0px; }
+                }
+            }
+        }
+        left := VerticalLayout {
+            for b[i] in root.buttons: Rectangle { height: root.is-gone(b, i, root.step) ? 1px : 0px; }
+        }
+    }
+    row := HorizontalLayout {
+        x: root.align-right ? root.width - self.width : 0;
+        width: min(root.width, self.preferred-width);
+        for b[i] in root.buttons: HorizontalLayout {
+            property <bool> gone: root.is-gone(b, i, root.step);
+            property <bool> short: root.is-short(b, i, root.step);
+            visible: !self.gone;
+            padding-right: self.gone ? 0 : i == root.n - 1 && root.in-menu == 0 ? 0 : root.gap;
+            if !gone && root.ways[i].length == 0: Btn {
+                text: short ? "" : b.text;
+                icon: b.icon;
+                tip: short || self.width < self.preferred-width - 0.5px ? b.text : "";
+                tip-above: root.tip-above;
+                spoken: b.text;
+                primary: b.primary;
+                danger: b.danger;
+                small: root.small;
+                enabled: !b.disabled;
+                // the last step: there is nothing left to give up, the text may be cut
+                min-width: root.step == root.steps && !short ? 64px : self.preferred-width;
+                preferred-width: short ? root.side : name.preferred-width + Look.button-room(b.icon != "", root.small);
+                name := Text { visible: false; text: b.text; font-size: Look.button-font(root.small); font-weight: Theme.shapes.button-weight; }
+                clicked => { root.clicked(b.id); }
+            }
+            if !gone && root.ways[i].length > 0: SplitBtn {
+                text: b.text;
+                icon: b.icon;
+                more-tip: root.ways-tip;
+                tip-above: root.tip-above;
+                entries: root.ways[i];
+                compact: short;
+                min-width: self.preferred-width;
+                primary: b.primary;
+                danger: b.danger;
+                small: root.small;
+                enabled: !b.disabled;
+                clicked => { root.clicked(b.id); }
+                act(way) => { root.act(b.id, way); }
+            }
+        }
+        Rectangle {
+            visible: root.in-menu > 0;
+            width: root.in-menu > 0 ? root.side : 0;
+            more := IconBtn {
+                width: root.side;
+                icon: Icons.more;
+                tip: root.more-tip;
+                tip-above: root.tip-above;
+                entries: root.buttons;
+                since: 3 * root.n - root.step;
+                ways: root.ways;
+                enabled: root.in-menu > 0;
+                act(id) => { root.clicked(id); }
+            }
+        }
+    }
+}
+
+// copies `value` it stands beside; the tick on the button itself is the answer. Without `value` the program copies itself
+// on `clicked`. With `text` a button with words, otherwise an icon named by `tip`
+export component CopyBtn inherits Rectangle {
+    in property <string> value;
+    in property <string> text;
+    in property <string> tip;
+    // told to a screen reader for the two seconds of the tick
+    in property <string> copied-text;
+    in property <bool> enabled: true;
+    in property <bool> tip-above;
+    out property <bool> copied;
+    callback clicked();
+    height: Look.small-height;
+    min-width: root.text == "" ? self.height : button.min-width;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    function copy() {
+        if root.value != "" {
+            source.select-all();
+            source.copy();
+        }
+        root.copied = true;
+        rest.restart();
+        root.clicked();
+    }
+    rest := Timer {
+        interval: 2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+    source := TextInput {
+        width: 0;
+        height: 0;
+        visible: false;
+        text: root.value;
+        accessible-role: none;
+    }
+    button := Btn {
+        visible: root.text != "";
+        width: root.width;
+        small: true;
+        text: root.text;
+        icon: root.copied ? Icons.check : Icons.copy;
+        icon-color: root.copied ? Theme.success : transparent;
+        spoken: root.copied ? root.copied-text : root.text;
+        enabled: root.enabled && root.text != "";
+        clicked => { root.copy(); }
+    }
+    IconBtn {
+        visible: root.text == "";
+        icon: root.copied ? Icons.check : Icons.copy;
+        icon-size: 16px;
+        icon-color: root.copied ? Theme.success : transparent;
+        tip: root.copied ? root.copied-text : root.tip;
+        tip-above: root.tip-above;
+        enabled: root.enabled && root.text == "";
+        clicked => { root.copy(); }
+    }
+}
+
+// an icon that is on or off (a microphone, a sound): on it stands on a tinted plate, off it is crossed out. `tip` names it
+// and does not change with the state: a screen reader says «on» or «off» itself; `tip-on` and `tip-off` may say more in
+// the hint. `ground`: what lies under it, for the gap beside the stroke
+export component IconToggle inherits Rectangle {
+    in property <string> icon;
+    in property <string> tip;
+    in property <string> tip-on: root.tip;
+    in property <string> tip-off: root.tip;
+    in-out property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> small;
+    in property <bool> tip-above;
+    in property <color> ground: Theme.card;
+    // the new state
+    callback toggled(bool);
+    out property <bool> has-hover: ta.has-hover;
+    forward-focus: fs;
+    // how much of the ink lies on the ground: at rest, under the pointer, pressed
+    property <float> share: root.on ? (ta.pressed ? 0.4 : ta.has-hover ? 0.28 : 0.15) : ta.pressed ? 0.26 : ta.has-hover ? 0.12 : 0;
+    property <color> mark: root.on ? Theme.primary : ta.has-hover ? Theme.on-surface : Theme.on-surface-variant;
+    // pressed it is a little smaller too
+    property <length> less: ta.pressed ? 4px : 0px;
+    property <length> glyph: (root.small ? 16px : Theme.shapes.icon) - root.less / 2;
+    width: root.small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
+    height: self.width;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-description: root.on ? (root.tip-on == root.tip ? "" : root.tip-on) : root.tip-off == root.tip ? "" : root.tip-off;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.flip(); }
+    function flip() {
+        if root.enabled {
+            hint.press();
+            root.on = !root.on;
+            root.toggled(root.on);
+        }
+    }
+    plate := Rectangle {
+        width: root.width - root.less;
+        height: self.width;
+        border-radius: Look.round(Theme.shapes.icon-radius, self.width);
+        background: (root.on ? Theme.primary : Theme.on-surface).with-alpha(root.share);
+        animate background { duration: Theme.fast; easing: Theme.standard; }
+    }
+    Icon {
+        icon: root.icon;
+        size: root.glyph;
+        tint: root.mark;
+        animate tint { duration: Theme.fast; }
+    }
+    if !root.on: Path {
+        width: root.glyph;
+        height: root.glyph;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 5.2 2.8 L 21.2 18.8";
+        stroke: Theme.on-surface.mix(root.ground, root.share);
+        stroke-width: 2px;
+    }
+    if !root.on: Path {
+        width: root.glyph;
+        height: root.glyph;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 3.5 3.5 L 20.5 20.5";
+        stroke: root.mark;
+        stroke-width: Theme.shapes.icon-stroke;
+    }
+    fs := Focus {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if self.press(e) {
+                if !e.repeat {
+                    root.flip();
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            fs.touched();
+            root.flip();
+        }
+    }
+    hint := Hint {
+        text: root.on ? root.tip-on : root.tip-off;
+        over: ta.has-hover;
+        above: root.tip-above;
+        owner-width: root.width;
+        owner-height: root.height;
+    }
+    FocusRing { shown: fs.seen && root.enabled; w: root.width; h: root.height; r: Look.round(Theme.shapes.icon-radius, root.width); }
+}

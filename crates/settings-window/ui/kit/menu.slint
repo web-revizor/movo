@@ -1,0 +1,216 @@
+// The menu of actions: opened by IconBtn, MenuBtn, SplitBtn and ButtonRow, or by any control of the program.
+
+import { Theme } from "theme.slint";
+import { Look, Icon, Bar, Place } from "base.slint";
+
+// a line of a menu
+export struct MenuEntry {
+    // told by `act`
+    id: string,
+    text: string,
+    icon: string,
+    // a second line; of a disabled one: why it cannot be used now
+    hint: string,
+    disabled: bool,
+    // removes something; stands last
+    danger: bool,
+    // entries of one group follow each other, a thin line parts the groups
+    group: string,
+    // a menu of values: the present one
+    chosen: bool,
+    // for a `ButtonRow`: the main button
+    primary: bool,
+}
+
+// a child of its button, opened with `show()`: under it, or over it where there is no room (`Place.window-height`). Arrows,
+// Home, End and the first letters move, Enter and Space take, Esc closes; a disabled line can be reached, so its reason
+// is read too
+export component ActionMenu inherits PopupWindow {
+    in property <[MenuEntry]> entries;
+    in property <length> owner-width;
+    in property <length> owner-height;
+    // the top of the button in the window: its `absolute-position.y`
+    in property <length> owner-top;
+    // along the left edge of the button instead of the right one
+    in property <bool> align-left;
+    // opened by the arrow up: the last line is the present one
+    in property <bool> from-end;
+    // for a `ButtonRow`: only the lines from this one on that are neither the main button nor have ways of their own; -1: all
+    in property <int> since: -1;
+    in property <[[MenuEntry]]> ways;
+    callback act(string);
+    property <int> step: 1;
+    property <length> below: Place.window-height - owner-top - owner-height - gap - 8px;
+    property <length> over: owner-top - gap - 8px;
+    property <length> wanted: rows.preferred-height + 2 * side + 2px;
+    property <length> side: Theme.shapes.menu-side;
+    property <length> gap: Theme.shapes.menu-gap;
+    property <bool> up: Place.window-height > 0 && wanted > below && over > below;
+    property <int> at: -1;
+    // the first letters pressed within a second, and the first line that begins with them
+    property <string> typed;
+    property <int> found;
+    close-policy: close-on-click-outside;
+    width: clamp(rows.preferred-width + 2 * side + 2px, Theme.shapes.menu-least, 352px);
+    height: min(wanted, Place.window-height <= 0 ? 420px : max(80px, up ? over : below));
+    x: align-left ? 0 : owner-width - self.width;
+    y: up ? -self.height - gap : owner-height + gap;
+    function take(i: int) {
+        if i >= 0 && i < root.entries.length && !root.entries[i].disabled {
+            root.act(root.entries[i].id);
+            root.close();
+        }
+    }
+    function go(i: int) {
+        root.at = i < max(0, root.since) ? root.entries.length - 1 : i >= root.entries.length ? max(0, root.since) : i;
+    }
+    pure function shown(i: int, main: bool) -> bool {
+        root.since < 0 || (i >= root.since && !main && root.ways[i].length == 0)
+    }
+    Timer {
+        interval: 1s;
+        running: root.typed != "";
+        triggered => { root.typed = ""; }
+    }
+    Rectangle {
+        background: Theme.menu;
+        border-color: Theme.menu-line;
+        border-width: 1px;
+        border-radius: Theme.shapes.menu-radius;
+        drop-shadow-blur: Theme.shapes.menu-shadow;
+        drop-shadow-color: Theme.shadow-menu;
+        clip: true;
+        keys := FocusScope {
+            init => {
+                self.focus();
+                // a chosen line puts itself first, before or after this
+                if root.at < 0 {
+                    root.step = root.from-end ? -1 : 1;
+                    root.go(root.from-end ? -1 : max(0, root.since));
+                }
+            }
+            key-pressed(e) => {
+                root.step = e.text == Key.UpArrow || e.text == Key.End ? -1 : 1;
+                if e.text == Key.DownArrow {
+                    root.go(root.at + 1);
+                } else if e.text == Key.UpArrow {
+                    root.go(root.at - 1);
+                } else if e.text == Key.Home {
+                    root.go(max(0, root.since));
+                } else if e.text == Key.End {
+                    root.go(-1);
+                } else if e.text == Key.Escape || e.text == Key.Tab || e.text == Key.Backtab {
+                    root.close();
+                } else if e.text == "\n" || (e.text == " " && root.typed == "") {
+                    root.take(root.at);
+                } else if e.text != "" && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+                    root.found = root.entries.length;
+                    root.typed += e.text.to-lowercase();
+                }
+                accept
+            }
+        }
+        flick := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            content-height: root.wanted - 2px;
+            rows := VerticalLayout {
+                x: root.side;
+                y: root.side;
+                width: flick.width - 2 * root.side;
+                for entry[i] in root.entries: VerticalLayout {
+                    property <bool> there: root.shown(i, entry.primary);
+                    property <bool> parted: self.there && root.since < 0 && i > 0 && entry.group != root.entries[i - 1].group;
+                    if parted: Rectangle {
+                        height: 13px;
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.line;
+                        }
+                    }
+                    line := Rectangle {
+                        visible: parent.there;
+                        height: parent.there ? inside.preferred-height : 0;
+                        property <bool> here: i == root.at;
+                        property <string> typed: root.typed;
+                        init => { if entry.chosen { root.at = i; } }
+                        changed typed => {
+                            if self.typed != "" && i < root.found && parent.there && entry.text.to-lowercase().starts-with(self.typed) {
+                                root.found = i;
+                                root.at = i;
+                            }
+                        }
+                        changed here => {
+                            if self.here && !parent.there {
+                                root.go(i + root.step);
+                            } else if self.here {
+                                // the present line is in view
+                                if self.absolute-position.y < flick.absolute-position.y {
+                                    flick.content-y += flick.absolute-position.y - self.absolute-position.y + root.side;
+                                } else if self.absolute-position.y + self.height > flick.absolute-position.y + flick.height {
+                                    flick.content-y -= self.absolute-position.y + self.height - flick.absolute-position.y - flick.height + root.side;
+                                }
+                            }
+                        }
+                        border-radius: Theme.shapes.row-radius;
+                        background: entry.chosen ? (self.here ? Theme.item-chosen-hot : Theme.item-chosen)
+                            : self.here ? Theme.hover : transparent;
+                        animate background { duration: Theme.fast; }
+                        accessible-role: list-item;
+                        accessible-label: entry.text;
+                        accessible-description: entry.hint;
+                        accessible-enabled: !entry.disabled;
+                        accessible-item-selectable: true;
+                        accessible-item-selected: self.here;
+                        accessible-item-index: i;
+                        accessible-item-count: root.entries.length;
+                        accessible-action-default => { root.take(i); }
+                        if entry.chosen: Bar { height: Theme.shapes.bar-line; }
+                        inside := HorizontalLayout {
+                            padding-left: Theme.shapes.row-side;
+                            padding-right: Theme.shapes.row-side;
+                            padding-top: Theme.shapes.row-pad;
+                            padding-bottom: Theme.shapes.row-pad;
+                            spacing: 10px;
+                            if entry.icon != "": VerticalLayout {
+                                padding-top: 2px;
+                                alignment: start;
+                                Icon {
+                                    size: 16px;
+                                    icon: entry.icon;
+                                    tint: name.color;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                name := Text {
+                                    height: 20px;
+                                    text: entry.text;
+                                    font-size: Look.font;
+                                    color: entry.disabled ? Theme.on-surface.with-alpha(0.5) : entry.chosen && Theme.shapes.bar <= 0px ? Theme.primary
+                                        : entry.danger ? Theme.error : Look.text;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if entry.hint != "": Text {
+                                    text: entry.hint;
+                                    font-size: Look.small-font;
+                                    color: Theme.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        TouchArea {
+                            mouse-cursor: entry.disabled ? default : pointer;
+                            moved => { root.at = i; }
+                            changed has-hover => { if self.has-hover { root.at = i; } }
+                            clicked => { root.take(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
