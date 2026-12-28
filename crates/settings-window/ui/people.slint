@@ -794,8 +794,6 @@ export component PeoplePage inherits VerticalLayout {
                             }
                             NewField {
                                 width: 180px;
-                                // a wrapping row does not see the height a part sets itself
-                                height: Look.height;
                                 placeholder: @tr("Нова категорія");
                                 given(t) => { People.add-category(People.open, t); }
                             }

@@ -1,22 +1,24 @@
-// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit d7b9df2cfb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // A recording: where it is heard, who speaks when, and its buttons. All texts come from the program.
 
-import { Theme } from "theme.slint";
+import { Theme, Distinct } from "theme.slint";
 import { Look, Icons, Focus } from "base.slint";
 import { Btn, IconBtn } from "controls.slint";
 
-// someone speaking, seconds; `color`: `Distinct.of(n)`
+// someone speaking, seconds; `who`: the number of the voice, its colour follows the look (`Distinct.of(who)`); `color`: another one
 export struct TrackPart {
     start: float,
     end: float,
+    who: int,
     color: color,
 }
 
-// what is said at a place: who, in their colour, and the line
+// what is said at a place: who, in their colour (as in `TrackPart`; `who` below 0: as text), and the line
 export struct TrackTip {
     name: string,
+    who: int,
     color: color,
     text: string,
 }
@@ -109,11 +111,12 @@ export component RecordTrack inherits Rectangle {
             border-radius: 3px;
             clip: true;
             // not see-through: the rail goes under it
-            background: part.color.mix(root.ground, 0.4);
+            property <color> paint: part.color.alpha == 0 ? Distinct.of(part.who) : part.color;
+            background: self.paint.mix(root.ground, 0.4);
             Rectangle {
                 x: 0;
                 width: parent.width * Math.clamp((root.shown - part.start) / max(0.001, part.end - part.start), 0, 1);
-                background: part.color;
+                background: parent.paint;
             }
         }
         handle := Rectangle {
@@ -197,7 +200,8 @@ export component RecordTrack inherits Rectangle {
                         text: root.said.name;
                         font-size: Look.small-font;
                         font-weight: 600;
-                        color: root.said.color.alpha == 0 ? Look.text : Theme.readable(root.said.color);
+                        color: root.said.color.alpha > 0 ? Theme.readable(root.said.color)
+                            : root.said.who < 0 ? Look.text : Theme.readable(Distinct.of(root.said.who));
                         overflow: elide;
                     }
                 }

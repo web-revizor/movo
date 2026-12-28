@@ -1,19 +1,12 @@
 //! Where the record's lines lie in time: the player's timeline and the line heard at a moment.
 
-use crate::RecordLine;
-
-/// A stretch of one voice: `who` is its `RecordLine::color`.
-pub struct Part {
-    pub start: f32,
-    pub end: f32,
-    pub who: i32,
-}
+use crate::{RecordLine, TrackPart};
 
 /// The timeline is cut into this many cells, so a long record draws as quickly as a short one.
 const CELLS: usize = 600;
 
 /// Who speaks when: in each cell the one who speaks longest, equal neighbours joined.
-pub fn parts(lines: &[RecordLine], duration: f32) -> Vec<Part> {
+pub fn parts(lines: &[RecordLine], duration: f32) -> Vec<TrackPart> {
     if !duration.is_finite() || duration <= 0.0 {
         return vec![];
     }
@@ -29,14 +22,14 @@ pub fn parts(lines: &[RecordLine], duration: f32) -> Vec<Part> {
             }
         }
     }
-    let mut out: Vec<Part> = vec![];
+    let mut out: Vec<TrackPart> = vec![];
     let mut before = None;
     for (i, voices) in heard.iter().enumerate() {
         let now = voices.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|v| v.0);
         let end = (i + 1) as f32 * cell;
         match (now, out.last_mut()) {
             (Some(_), Some(p)) if now == before => p.end = end,
-            (Some(who), _) => out.push(Part { start: i as f32 * cell, end, who }),
+            (Some(color), _) => out.push(TrackPart { start: i as f32 * cell, end, who: color, ..Default::default() }),
             _ => {}
         }
         before = now;

@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit d7b9df2cfb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // What lies over the page, and the list of pages beside it. `Modal` and `Popover` are children of the window (or of a part as large
@@ -267,6 +267,8 @@ export struct PageEntry {
     id: string,
     text: string,
     icon: string,
+    // 0: 18 px; a larger one stands out of its place, the texts of the pages stay in line
+    icon-size: length,
     // the heading over the first page of a group; pages of one group follow each other
     group: string,
     // a dot at its end: 1 not saved, 2 an error; `marker-text` is read to a screen reader
@@ -357,7 +359,11 @@ export component SideMenu inherits Rectangle {
                         spacing: 10px;
                         if page.icon != "": VerticalLayout {
                             alignment: center;
-                            Icon { size: 18px; icon: page.icon; tint: name.color; }
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                Icon { size: page.icon-size > 0 ? page.icon-size : 18px; icon: page.icon; tint: name.color; }
+                            }
                         }
                         name := Text {
                             horizontal-stretch: 1;

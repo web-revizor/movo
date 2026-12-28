@@ -830,11 +830,6 @@ fn keys(texts: &[&str]) {
     });
 }
 
-/// The colour of the first part of the timeline, and the one the user's own voice has in the look worn now.
-fn first_voice() -> (Option<slint::Color>, Option<slint::Color>) {
-    settings_window::with_window(|ui| (ui.get_playback_parts().row_data(0).map(|p| p.color), Some(ui.global::<settings_window::Wear>().invoke_voice_ground(0)))).unwrap_or_default()
-}
-
 /// A place in a window 960 × 600 as each look has it.
 fn spot(windows: (f32, f32), brand: (f32, f32)) -> (f32, f32) {
     if LOOK.get() == settings_window::look::BRAND { brand } else { windows }
@@ -2377,7 +2372,7 @@ fn main() {
             206 => {
                 shot("models-server-models-search");
                 asked.borrow_mut().clear();
-                click_in((775.0, 300.0), (775.0, 306.0));
+                click_in((775.0, 313.0), (775.0, 329.0));
                 ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Model(SONNET))), &format!("what is typed narrows the list, a click takes the one that is left: {:?}", asked.borrow()));
             }
             208 => {
@@ -2469,23 +2464,9 @@ fn main() {
             240 => {
                 shot("look-back");
                 ok(LOOK_SAVED.get() == Some(look), "and back");
-                let mut sample = record_view(4);
-                sample.playback_duration = 120.0;
-                settings_window::record_page(Some(sample));
-            }
-            // the timeline is coloured by the program, so it is checked apart
-            241 => {
-                let (part, worn) = first_voice();
-                ok(part.is_some() && part == worn, &format!("the timeline has the look's colours: {part:?}, {worn:?}"));
-                w(|ui| ui.set_look(1 - look as i32));
-            }
-            243 => {
-                let (part, worn) = first_voice();
-                ok(part.is_some() && part == worn, &format!("and those of the other look at once: {part:?}, {worn:?}"));
-                w(|ui| ui.set_look(look as i32));
                 settings_window::close();
             }
-            245 => {
+            242 => {
                 ok(!settings_window::is_open(), "closed");
                 let f = fails.borrow();
                 println!("{}", if f.is_empty() { "all passed".to_string() } else { format!("FAILED: {f:?}") });

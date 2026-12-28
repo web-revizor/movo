@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit 1a84c6816a; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit d7b9df2cfb; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // What every part of the kit's Slint side stands on: sizes and colours by role, the focus ring, the outline icons, the
@@ -65,6 +65,13 @@ export component FocusRing inherits Rectangle {
     border-radius: r + 3px;
     border-width: shown ? 2px : 0;
     border-color: Theme.focus;
+}
+
+// tells the height of a part that holds a wrapping text input: a `FlexboxLayout` asks what such a part holds, not the `height` of its
+// root, and without this takes it for 0
+export component Tall inherits VerticalLayout {
+    in property <length> tall;
+    Rectangle { height: root.tall; }
 }
 
 // where the keyboard was last: what covers the page (`Modal`, `Popover`) gives it back there when it leaves

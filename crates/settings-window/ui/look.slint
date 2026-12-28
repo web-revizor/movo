@@ -24,10 +24,6 @@ export global Wear {
     public pure function voice(n: int) -> color {
         return self.brand ? Theme.readable(Distinct.of(n)) : Distinct.of(n);
     }
-    // the same as a ground: a part of the timeline
-    public pure function voice-ground(n: int) -> color {
-        return Distinct.of(n);
-    }
     // the sizes and corners of the usual Windows controls
     out property <ShapeSet> shapes: {
         font: 14px,

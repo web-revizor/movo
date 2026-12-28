@@ -1,5 +1,4 @@
 import { RecordTrack, PlayerControls, TrackPart, Theme } from "controls.slint";
-import { Distinct } from "kit/theme.slint";
 import { PageText, Wear } from "look.slint";
 export { TrackPart }
 
@@ -71,7 +70,7 @@ export component RecordPlayer inherits Rectangle {
             tip-at(at) => {
                 let i = root.line-at(at);
                 if i >= 0 && at < root.lines[i].end {
-                    return { name: root.lines[i].who, color: Distinct.of(root.lines[i].color), text: root.lines[i].text };
+                    return { name: root.lines[i].who, who: root.lines[i].color, text: root.lines[i].text };
                 }
                 return { name: "", color: transparent, text: "" };
             }
