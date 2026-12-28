@@ -13,6 +13,9 @@ pub const POSITIONS: [&str; 6] = ["bottom-center", "bottom-left", "bottom-right"
 pub const THEMES: [&str; 3] = ["auto", "light", "dark"];
 /// The program's language: as Windows, Ukrainian, English.
 pub const UI_LANGUAGES: [&str; 3] = ["auto", "uk", "en"];
+/// The look of the program's windows: the brand's, as Windows. A new user starts with the first, a file from before the
+/// choice (or one that cannot say) means the second.
+pub const LOOKS: [&str; 2] = ["brand", "windows"];
 /// File formats of a saved conversation record.
 pub const RECORD_FORMATS: [&str; 2] = ["md", "txt"];
 /// The pill's size range, %.
@@ -87,6 +90,8 @@ pub struct Settings {
     pub overlay_transparency: usize,
     /// one of `UI_LANGUAGES`
     pub ui_language: String,
+    /// one of `LOOKS`
+    pub look: String,
     pub mic_only_recording: bool,
     pub esc_cancels: bool,
     /// Conversation records: offer a recording when a program starts a call.
@@ -167,6 +172,7 @@ impl Default for Settings {
             overlay_side_margin: 30,
             overlay_transparency: 50,
             ui_language: "auto".into(),
+            look: LOOKS[0].into(),
             mic_only_recording: false,
             esc_cancels: true,
             records_offer: true,
@@ -273,7 +279,7 @@ impl Settings {
         let doc = match serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
             Ok(Value::Object(m)) => m,
             _ => {
-                let s = Settings { broken: true, ..Settings::default() };
+                let s = Settings { broken: true, look: LOOKS[1].into(), ..Settings::default() };
                 return (s, vec![texts::tr("Файл налаштувань пошкоджений; взято типові, а старий файл збережено поруч.").into()]);
             }
         };
@@ -320,6 +326,8 @@ impl Settings {
             overlay_side_margin: r.get("overlay_side_margin", d.overlay_side_margin, |v| int_in(v, 0, MARGIN_MAX as u64)),
             overlay_transparency: r.get("overlay_transparency", d.overlay_transparency, |v| int_in(v, 0, 100)),
             ui_language: r.get("ui_language", d.ui_language, |v| one_of(v, &UI_LANGUAGES)),
+            // not the default: that one is for a new user, who has no file
+            look: r.get("look", LOOKS[1].into(), |v| one_of(v, &LOOKS)),
             mic_only_recording: r.get("mic_only_recording", d.mic_only_recording, Value::as_bool),
             esc_cancels: r.get("esc_cancels", d.esc_cancels, Value::as_bool),
             records_offer: r.get("records_offer", d.records_offer, Value::as_bool),
@@ -404,6 +412,7 @@ impl Settings {
             ("overlay_side_margin", json!(self.overlay_side_margin)),
             ("overlay_transparency", json!(self.overlay_transparency)),
             ("ui_language", json!(self.ui_language)),
+            ("look", json!(self.look)),
             ("mic_only_recording", json!(self.mic_only_recording)),
             ("esc_cancels", json!(self.esc_cancels)),
             ("records_offer", json!(self.records_offer)),
@@ -806,6 +815,73 @@ mod tests {
         second.unwrap();
         assert_eq!(again.beep, s.beep);
         assert_eq!(left, [FILE], "no temporary file left");
+    }
+
+    /// Every file a start may find × what follows it. The old one has the keys 1.6.0 writes.
+    #[test]
+    fn a_new_user_gets_the_brand_look_and_an_old_file_keeps_windows() {
+        let old = |look: Option<Value>| {
+            let Ok(Value::Object(mut m)) = serde_json::from_str(&Settings { trigger: "mouse:x2".into(), beep: true, ..Settings::default() }.to_json()) else { panic!() };
+            assert!(m.remove("look").is_some());
+            m.insert("a_later_key".into(), json!("C:\\Дім \"«»'"));
+            if let Some(v) = look {
+                m.insert("look".into(), v);
+            }
+            Value::Object(m).to_string()
+        };
+        // (the file, the look, problems told)
+        let files = [
+            (None, "brand", 0),
+            (Some(old(None)), "windows", 0),
+            (Some(OLD.to_string()), "windows", 0),
+            (Some("{}".into()), "windows", 0),
+            (Some("{ not json".into()), "windows", 1),
+            (Some(String::new()), "windows", 1),
+            (Some(old(Some(json!("brand")))), "brand", 0),
+            (Some(old(Some(json!("windows")))), "windows", 0),
+            (Some(old(Some(json!("glass")))), "windows", 1),
+            (Some(old(Some(json!("Brand")))), "windows", 1),
+            (Some(old(Some(json!("")))), "windows", 1),
+            (Some(old(Some(json!(0)))), "windows", 1),
+            (Some(old(Some(json!(true)))), "windows", 1),
+            (Some(old(Some(Value::Null))), "windows", 1),
+            (Some(old(Some(json!(["brand"])))), "windows", 1),
+            (Some(old(Some(json!({"look": "brand"})))), "windows", 1),
+        ];
+        let dir = std::env::temp_dir().join(format!("movo-test-look-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        for (file, look, told) in files {
+            let what = file.clone().unwrap_or_else(|| "no file".into());
+            let _ = std::fs::remove_file(&path);
+            if let Some(f) = &file {
+                std::fs::write(&path, f).unwrap();
+            }
+            let had: Map<String, Value> = file.and_then(|f| serde_json::from_str(&f).ok()).unwrap_or_default();
+            // the first start: read, and written as it is
+            let (mut s, bad) = Settings::load(&path).unwrap();
+            assert_eq!((s.look.as_str(), bad.len()), (look, told), "{what}");
+            s.save(&path).unwrap();
+            // the second start, and another setting changed there
+            let (mut s, bad) = Settings::load(&path).unwrap();
+            assert_eq!((s.look.as_str(), bad.len()), (look, 0), "the second start: {what}");
+            s.beep = !s.beep;
+            s.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().0.look, look, "another setting changed: {what}");
+            let now: Map<String, Value> = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            for (k, v) in had.iter().filter(|(k, _)| !["look", "beep", "beam"].contains(&k.as_str())) {
+                assert_eq!(now.get(k), Some(v), "{k} stays: {what}");
+            }
+            // the other one is chosen
+            for l in LOOKS {
+                s.look = l.into();
+                s.save(&path).unwrap();
+                let (read, bad) = Settings::load(&path).unwrap();
+                assert_eq!((read.look.as_str(), bad.len()), (l, 0), "{l} chosen: {what}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
