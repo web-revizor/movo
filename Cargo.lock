@@ -2921,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "movo"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "audio",
  "catalog",
@@ -2945,7 +2945,7 @@ dependencies = [
 
 [[package]]
 name = "movo-cli"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "records",
  "serde_json",
