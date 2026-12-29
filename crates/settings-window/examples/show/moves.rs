@@ -22,6 +22,8 @@ const REST: u64 = 600;
 const TO: [i32; 3] = [0, 8, 7];
 
 type Rect = [f32; 4];
+/// Does its changes: how many, how many of them wrong.
+type Step = Box<dyn Fn(&Clock) -> (u32, u32)>;
 
 fn name(page: i32) -> &'static str {
     pages::PAGES.iter().find(|p| p.0 == page).map_or("?", |p| p.1)
@@ -163,7 +165,7 @@ pub fn run(dir: PathBuf) {
     settings_window::pass_card(None);
     show_models(Some(100.0));
     w(|ui| ui.set_model_open("parakeet-uk".into()));
-    let mut steps: Vec<Box<dyn Fn(&Clock) -> (u32, u32)>> = vec![];
+    let mut steps: Vec<Step> = vec![];
     for (wide, high) in [(960, 600), (1440, 860), (1920, 1040)] {
         for data in ["full", "empty", "news"] {
             steps.push(Box::new(move |_| { size(wide as f32, high as f32); fill(data != "empty"); version(data != "empty"); (0, 0) }));

@@ -1252,6 +1252,8 @@ pub fn record_page(view: Option<RecordView>) {
             o.record = Some(v_key.clone());
             o.ui.set_record_open(true);
             if o.ui.get_coming() == v_key.as_str() {
+                // here too: on Записи already, the page does not change
+                o.ui.set_coming("".into());
                 o.ui.set_page(0);
             }
             people::record(o, &v.categories, v.own_categories);
@@ -1266,6 +1268,11 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_editing("".into());
             o.ui.set_record_done(false);
             o.record = None;
+            // the one asked for from another page is there no more: the list without it
+            if !o.ui.get_coming().is_empty() {
+                o.ui.set_coming("".into());
+                o.ui.set_page(0);
+            }
             false
         }
     });

@@ -248,7 +248,10 @@ fn record_hooks(asked: Rc<RefCell<Vec<String>>>) -> Hooks {
         record_open: Box::new(move |k| {
             r2.borrow_mut().push(format!("open {k}"));
             // the program answers later, never inside the call
-            slint::Timer::single_shot(Duration::ZERO, || settings_window::record_page(Some(record_view(4))));
+            // (for the card of a processing its step does)
+            if k != PASSING {
+                slint::Timer::single_shot(Duration::ZERO, move || settings_window::record_page(Some(settings_window::RecordView { key: k, ..record_view(4) })));
+            }
         }),
         record_copy: Box::new(move |k| r3.borrow_mut().push(format!("copy {k}"))),
         record_playback: Box::new(move |key, action| {
@@ -1145,6 +1148,13 @@ fn main() {
                 w(|ui| ui.invoke_record_show(OPENED.into()));
             }
             14 => {
+                // the answer comes after a step that was drawn slowly
+                if w(|ui| ui.get_record_open()) != Some(true) && waited.get() < 20 {
+                    waited.set(waited.get() + 1);
+                    *step.borrow_mut() -= 1;
+                    return;
+                }
+                waited.set(0);
                 shot("record");
                 ok(deeds(&asked) == ["toggle".to_string(), format!("open {OPENED}")], "the button and a row reach the program, the row by its key");
                 ok(w(|ui| ui.get_record_open() && ui.get_record_lines().row_count() == 4) == Some(true), "the record's page opens with its lines");
@@ -1424,11 +1434,21 @@ fn main() {
                 ok(w(|ui| ui.get_pass_key() == PASSING) == Some(true), "the card shows from every section");
                 w(|ui| ui.invoke_pass_open());
                 ok(w(|ui| ui.get_page() == 5) == Some(true) && asked.borrow().last() == Some(&format!("open {PASSING}")), "a click on the card asks for its record, the page stays until it is read");
-                settings_window::record_page(Some(talk_view()));
+                settings_window::record_page(Some(record_view(4)));
                 ok(w(|ui| ui.get_page() == 5) == Some(true), "another record does not bring its page");
-                settings_window::record_page(Some(settings_window::RecordView { key: PASSING.into(), ..talk_view() }));
+                let read = || settings_window::record_page(Some(settings_window::RecordView { key: PASSING.into(), ..record_view(4) }));
+                read();
                 ok(w(|ui| ui.get_page() == 0) == Some(true), "the record of the card comes with its page");
-                settings_window::record_page(Some(talk_view()));
+                w(|ui| ui.invoke_pass_open());
+                read();
+                ok(w(|ui| ui.get_page() == 0 && ui.get_coming().is_empty()) == Some(true), "asked for on Записи, it is waited for no more");
+                w(|ui| {
+                    ui.set_page(5);
+                    ui.invoke_pass_open();
+                });
+                settings_window::record_page(None);
+                ok(w(|ui| ui.get_page() == 0 && ui.get_coming().is_empty() && !ui.get_record_open()) == Some(true), "a record that is there no more leads to the list");
+                settings_window::record_page(Some(record_view(4)));
                 settings_window::pass_card(None);
             }
             43 => {
