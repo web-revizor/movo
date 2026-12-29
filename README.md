@@ -133,7 +133,7 @@ Tests: `cargo test --release`. Helper scripts are in `tools\` (icons, screenshot
 
 ## Speed and memory
 
-Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores), 32 GB RAM, Windows 11; recognition on 4 threads (the default), a 46 s voice message in Ukrainian. Idle memory and sizes: version 1.6.0, 2026-12-28.
+Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores), 32 GB RAM, Windows 11; recognition on 4 threads (the default), a 46 s voice message in Ukrainian. Idle memory and sizes: version 1.6.1, 2026-12-29.
 
 | | one language | two languages (uk, en) |
 |---|---|---|
@@ -143,10 +143,10 @@ Measured on 2026-12-06 with the portable build on an AMD Ryzen 5 5600 (6 cores),
 
 | | |
 |---|---|
-| memory while idle | 87 MB (60 MB private) |
-| movo.exe | 40 MB |
-| installed (program and models) | 137 MB |
-| Setup.exe download | 99 MB |
+| memory while idle | 87 MB (61 MB private) |
+| movo.exe | 33 MB |
+| installed (program and models) | 130 MB |
+| Setup.exe download | 97 MB |
 
 ## Notes
 
