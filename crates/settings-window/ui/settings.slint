@@ -2,9 +2,9 @@
 // program (crates/settings-window/src/lib.rs); this file only draws them.
 
 import { ScrollView } from "std-widgets.slint";
-import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Dialog, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
+import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Dialog, OneOf, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
 import { PageText, Wear, Wardrobe } from "look.slint";
-import { Card, Line, TitleEdit, Half, Row } from "parts.slint";
+import { Card, Line, TitleEdit, HeadLine, HeadName, TopLine, Fold, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, WordPiece, TrackPart } from "record-player.slint";
@@ -13,7 +13,7 @@ import { Swaps, SwapRow, SwapsPage, WordSwap } from "swaps.slint";
 import { Dictations, DictationRow, DictationsPage } from "dictations.slint";
 import { Unsure, WordQuestion, UnsureStrip, UnsureWord, MarkedText } from "unsure.slint";
 import { RecordSettings } from "record-settings.slint";
-import { Summary, SummaryRow, SummaryChangeRow, SummaryTabs, SummaryPane } from "summary.slint";
+import { Summary, SummaryRow, SummaryChangeRow, RecordBar, SummaryPane } from "summary.slint";
 import { SummaryRules } from "summary-rules.slint";
 import { SummaryServer, FoundServer, ServerPane, AskDialog } from "summary-server.slint";
 import { DataFolder, DataFolderRow, DataFolderDialog } from "data-folder.slint";
@@ -601,6 +601,10 @@ component Page inherits VerticalLayout {
     padding-right: 16px;
     spacing: 10px;
     alignment: fill ? stretch : start;
+    // "": the page draws its line itself, with buttons or over its columns
+    in property <string> title;
+    if root.title != "": TopLine { title: root.title; }
+    @children
 }
 
 // the dictation button as a key: it listens (glows), goes down on each press
@@ -1037,9 +1041,7 @@ export component SettingsWindow inherits AppWindow {
     property <bool> deleting: !root.record-busy && root.confirm-delete;
     // the rarer things done with a record, from its menu
     public function record-act(what: string) {
-        if what == "copy" {
-            root.record-copy();
-        } else if what == "details" {
+        if what == "details" {
             root.details-open = !root.details-open;
         } else if what == "delete" {
             root.confirm-retry = false;
@@ -1238,8 +1240,8 @@ export component SettingsWindow inherits AppWindow {
         false
     }
     forward-focus: keys;
-    // every page's content fits the window's width (a hidden page's widest row widens all of them, cut on the right)
-    out property <bool> fits: body.min-width <= root.width;
+    // every page's content fits the window (a hidden page's widest row widens all of them, cut on the right)
+    out property <bool> fits: body.min-width <= root.width && body.min-height <= root.height;
     // settings in two columns; a list beside its details grows with the window
     property <bool> wide: root.width >= 1440px;
     pure function list(narrow: length) -> length { return Math.clamp((root.width - 180px) * 0.19, narrow, 400px); }
@@ -1379,126 +1381,126 @@ export component SettingsWindow inherits AppWindow {
                             shown: root.page == 0;
                             fill: true;
                             HorizontalLayout {
-                                padding-left: 4px;
-                                spacing: 8px;
-                                PageText {
-                                    text: @tr("Записи");
-                                    font-size: Theme.font-title;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Btn {
-                                    small: true;
-                                    icon: OwnIcons.file;
-                                    text: @tr("Відкрити файл");
-                                    clicked => { root.record-import(); }
-                                }
-                                IconBtn {
-                                    icon: OwnIcons.sliders;
-                                    tip: @tr("Налаштування запису");
-                                    clicked => { root.records-settings = true; }
-                                }
-                                Btn {
-                                    small: true;
-                                    text: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
-                                    primary: root.record-phase == 0;
-                                    enabled: root.record-phase != 2;
-                                    clicked => { root.record-toggle(); }
-                                }
-                            }
-                            HorizontalLayout {
                                 vertical-stretch: 1;
                                 spacing: 10px;
-                                Card {
+                                VerticalLayout {
                                     width: root.list-width;
-                                    // one field above the list looks through every record's name, speakers and text
-                                    HorizontalLayout {
-                                        padding: 6px;
-                                        padding-bottom: 2px;
-                                        search := TextLine {
-                                            horizontal-stretch: 1;
-                                            placeholder: @tr("Пошук у записах");
-                                            edited => {
-                                                search-pause.start();
-                                                search-pause.restart();
-                                            }
-                                            // Enter: the search at once, or the next match in the open record
-                                            accepted => {
-                                                if search-pause.running {
-                                                    search-pause.stop();
-                                                    root.records-search(self.text);
-                                                } else {
-                                                    root.record-step-hit(1);
-                                                }
-                                            }
-                                            key-pressed(e) => {
-                                                if e.text == Key.Escape && self.text != "" {
-                                                    self.text = "";
-                                                    search-pause.stop();
-                                                    root.records-search("");
-                                                    return accept;
-                                                }
-                                                reject
-                                            }
+                                    spacing: 10px;
+                                    TopLine {
+                                        title: @tr("Записи");
+                                        spacing: 4px;
+                                        IconBtn {
+                                            icon: OwnIcons.sliders;
+                                            tip: @tr("Налаштування запису");
+                                            clicked => { root.records-settings = true; }
                                         }
-                                        search-pause := Timer {
-                                            interval: 250ms;
-                                            running: false;
-                                            triggered => {
-                                                self.running = false;
-                                                root.records-search(search.text);
-                                            }
+                                        IconBtn {
+                                            icon: OwnIcons.file;
+                                            icon-size: 20px;
+                                            tip: @tr("Відкрити файл");
+                                            clicked => { root.record-import(); }
+                                        }
+                                        Btn {
+                                            small: true;
+                                            // one width for its three words; they are shorter in English, and the page's name is longer
+                                            min-width: @tr("Зупинити").character-count > 4 ? 94px : 78px;
+                                            text: root.record-phase == 1 ? @tr("Зупинити") : root.record-phase == 2 ? @tr("Обробка…") : @tr("Записати");
+                                            spoken: root.record-phase == 1 ? @tr("Зупинити запис") : root.record-phase == 2 ? @tr("Обробляється запис…") : @tr("Записати розмову");
+                                            primary: root.record-phase == 0;
+                                            enabled: root.record-phase != 2;
+                                            clicked => { root.record-toggle(); }
                                         }
                                     }
-                                    HorizontalLayout {
-                                        padding: 6px;
-                                        padding-top: 4px;
-                                        padding-bottom: 2px;
-                                        spacing: 6px;
-                                        DropBtn {
-                                            horizontal-stretch: 1;
-                                            preferred-width: 60px;
-                                            text: People.categories-text;
-                                            active: People.categories-chosen > 0;
-                                            open: root.drop == "categories";
-                                            placed(x, y) => { root.drop-at(x, y); }
-                                            clicked => { root.open-drop("categories"); }
-                                        }
-                                        DropBtn {
-                                            horizontal-stretch: 1;
-                                            preferred-width: 60px;
-                                            text: People.people-text;
-                                            active: People.people-chosen > 0;
-                                            open: root.drop == "people";
-                                            placed(x, y) => { root.drop-at(x, y); }
-                                            clicked => { root.open-drop("people"); }
-                                        }
-                                    }
-                                    ScrollView {
+                                    Card {
                                         vertical-stretch: 1;
-                                        VerticalLayout {
-                                            alignment: start;
-                                            padding: 4px;
-                                            spacing: 2px;
-                                            if root.records.length == 0: HorizontalLayout {
-                                                padding-left: 10px;
-                                                PageText {
-                                                    height: 52px;
-                                                    text: root.records-hidden > 0 ? @tr("Нічого не знайдено") : @tr("Записів ще немає");
-                                                    vertical-alignment: center;
-                                                    color: Theme.on-surface.with-alpha(0.7);
+                                        // one field above the list looks through every record's name, speakers and text
+                                        HorizontalLayout {
+                                            padding: 6px;
+                                            padding-bottom: 2px;
+                                            search := TextLine {
+                                                horizontal-stretch: 1;
+                                                placeholder: @tr("Пошук у записах");
+                                                edited => {
+                                                    search-pause.start();
+                                                    search-pause.restart();
+                                                }
+                                                // Enter: the search at once, or the next match in the open record
+                                                accepted => {
+                                                    if search-pause.running {
+                                                        search-pause.stop();
+                                                        root.records-search(self.text);
+                                                    } else {
+                                                        root.record-step-hit(1);
+                                                    }
+                                                }
+                                                key-pressed(e) => {
+                                                    if e.text == Key.Escape && self.text != "" {
+                                                        self.text = "";
+                                                        search-pause.stop();
+                                                        root.records-search("");
+                                                        return accept;
+                                                    }
+                                                    reject
                                                 }
                                             }
-                                            for r in root.records: RecordItem {
-                                                item: r;
-                                                selected: root.record-open && root.record-key == r.key;
-                                                clicked => {
-                                                    root.record-finish-rename(true);
-                                                    root.confirm-delete = false;
-                                                    root.confirm-audio = false;
-                                                    root.confirm-retry = false;
-                                                    root.record-show(r.key);
+                                            search-pause := Timer {
+                                                interval: 250ms;
+                                                running: false;
+                                                triggered => {
+                                                    self.running = false;
+                                                    root.records-search(search.text);
+                                                }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            padding: 6px;
+                                            padding-top: 4px;
+                                            padding-bottom: 2px;
+                                            spacing: 6px;
+                                            DropBtn {
+                                                horizontal-stretch: 1;
+                                                preferred-width: 60px;
+                                                text: People.categories-text;
+                                                active: People.categories-chosen > 0;
+                                                open: root.drop == "categories";
+                                                placed(x, y) => { root.drop-at(x, y); }
+                                                clicked => { root.open-drop("categories"); }
+                                            }
+                                            DropBtn {
+                                                horizontal-stretch: 1;
+                                                preferred-width: 60px;
+                                                text: People.people-text;
+                                                active: People.people-chosen > 0;
+                                                open: root.drop == "people";
+                                                placed(x, y) => { root.drop-at(x, y); }
+                                                clicked => { root.open-drop("people"); }
+                                            }
+                                        }
+                                        ScrollView {
+                                            vertical-stretch: 1;
+                                            VerticalLayout {
+                                                alignment: start;
+                                                padding: 4px;
+                                                spacing: 2px;
+                                                if root.records.length == 0: HorizontalLayout {
+                                                    padding-left: 10px;
+                                                    PageText {
+                                                        height: 52px;
+                                                        text: root.records-hidden > 0 ? @tr("Нічого не знайдено") : @tr("Записів ще немає");
+                                                        vertical-alignment: center;
+                                                        color: Theme.on-surface.with-alpha(0.7);
+                                                    }
+                                                }
+                                                for r in root.records: RecordItem {
+                                                    item: r;
+                                                    selected: root.record-open && root.record-key == r.key;
+                                                    clicked => {
+                                                        root.record-finish-rename(true);
+                                                        root.confirm-delete = false;
+                                                        root.confirm-audio = false;
+                                                        root.confirm-retry = false;
+                                                        root.record-show(r.key);
+                                                    }
                                                 }
                                             }
                                         }
@@ -1509,18 +1511,24 @@ export component SettingsWindow inherits AppWindow {
                                     horizontal-stretch: 1;
                                     record-place := Rectangle {
                                         horizontal-stretch: 1;
-                                        Card {
+                                        VerticalLayout {
                                             width: parent.width;
                                             height: parent.height;
                                             visible: !root.record-open;
-                                            HorizontalLayout {
-                                                padding: 24px;
-                                                PageText {
-                                                    text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або змініть фільтри.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати розмову», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
-                                                    wrap: word-wrap;
-                                                    horizontal-alignment: center;
-                                                    vertical-alignment: center;
-                                                    color: Theme.on-surface.with-alpha(0.7);
+                                            spacing: 10px;
+                                            // empty: both columns begin level
+                                            HeadLine { }
+                                            Card {
+                                                vertical-stretch: 1;
+                                                HorizontalLayout {
+                                                    padding: 24px;
+                                                    PageText {
+                                                        text: root.records.length == 0 && root.records-hidden > 0 ? @tr("Спробуйте інші слова або змініть фільтри.") : root.records.length == 0 ? @tr("Записів ще немає. Натисніть «Записати», щоб почати.") : @tr("Виберіть запис ліворуч, щоб побачити його текст.");
+                                                        wrap: word-wrap;
+                                                        horizontal-alignment: center;
+                                                        vertical-alignment: center;
+                                                        color: Theme.on-surface.with-alpha(0.7);
+                                                    }
                                                 }
                                             }
                                         }
@@ -1528,116 +1536,39 @@ export component SettingsWindow inherits AppWindow {
                                             width: parent.width;
                                             height: parent.height;
                                             visible: root.record-open;
-                                            spacing: 8px;
-                                            HorizontalLayout {
-                                                padding-left: 4px;
-                                                spacing: 8px;
-                                                VerticalLayout {
+                                            HeadLine {
+                                                TitleEdit {
                                                     horizontal-stretch: 1;
-                                                    alignment: center;
-                                                    TitleEdit {
-                                                        title: root.record-title;
-                                                        editing: root.record-editing == "title";
-                                                        start => {
-                                                            root.start-name("title");
-                                                        }
-                                                        typed(t) => {
-                                                            if root.record-editing == "title" {
-                                                                root.record-edit-text = t;
-                                                            }
-                                                        }
-                                                        commit => {
-                                                            if root.record-editing == "title" {
-                                                                root.record-finish-rename(true);
-                                                            }
-                                                        }
-                                                        cancel => {
-                                                            if root.record-editing == "title" {
-                                                                root.record-finish-rename(false);
-                                                            }
+                                                    title: root.record-title;
+                                                    note: root.side ? "" : root.record-meta;
+                                                    editing: root.record-editing == "title";
+                                                    start => {
+                                                        root.start-name("title");
+                                                    }
+                                                    typed(t) => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-edit-text = t;
                                                         }
                                                     }
-                                                    // after Копіювати / Зберегти the line under the title says so for a moment; in the
-                                                    // row of buttons it would take their room
-                                                    Rectangle {
-                                                        height: meta.preferred-height;
-                                                        meta := PageText {
-                                                            x: 0;
-                                                            width: parent.width;
-                                                            text: root.record-meta;
-                                                            font-size: 12px;
-                                                            overflow: elide;
-                                                            color: Theme.on-surface.with-alpha(0.65);
-                                                            opacity: root.record-done ? 0 : 1;
-                                                            animate opacity { duration: 250ms; }
-                                                        }
-                                                        PageText {
-                                                            x: 0;
-                                                            width: parent.width;
-                                                            text: root.record-done-kind == 2 ? @tr("Збережено у файл") : @tr("Скопійовано");
-                                                            font-size: 12px;
-                                                            overflow: elide;
-                                                            color: Theme.on-surface.with-alpha(0.85);
-                                                            opacity: root.record-done ? 1 : 0;
-                                                            animate opacity { duration: 250ms; }
+                                                    commit => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-finish-rename(true);
                                                         }
                                                     }
-                                                    Rectangle {
-                                                        property <bool> shown: root.record-title-by-agent && root.record-editing != "title";
-                                                        height: self.shown ? by-agent.preferred-height + 4px : 0;
-                                                        opacity: self.shown ? 1 : 0;
-                                                        visible: self.opacity > 0.01;
-                                                        clip: true;
-                                                        animate height, opacity { duration: 200ms; easing: ease-out; }
-                                                        by-agent := HorizontalLayout {
-                                                            x: 0;
-                                                            y: 4px;
-                                                            width: self.preferred-width;
-                                                            height: self.preferred-height;
-                                                            spacing: 8px;
-                                                            PageText {
-                                                                text: @tr("Назву дав агент");
-                                                                font-size: 12px;
-                                                                vertical-alignment: center;
-                                                                color: Theme.on-surface.with-alpha(0.65);
-                                                            }
-                                                            Btn {
-                                                                small: true;
-                                                                text: @tr("Повернути");
-                                                                clicked => { root.record-title-back(root.record-key); }
-                                                            }
+                                                    cancel => {
+                                                        if root.record-editing == "title" {
+                                                            root.record-finish-rename(false);
                                                         }
                                                     }
                                                 }
-                                                // a question takes the place of the buttons
-                                                if !root.confirm-audio && root.record-can-retry: Btn {
-                                                    small: true;
-                                                    icon: Icons.again-sound;
-                                                    icon-size: 20px;
-                                                    text: @tr("Обробити ще раз");
-                                                    clicked => {
-                                                        if root.confirm-retry {
-                                                            root.confirm-retry = false;
-                                                        } else {
-                                                            root.record-ask-retry();
-                                                        }
-                                                    }
-                                                }
-                                                if !root.confirm-audio && root.record-stoppable: Btn {
+                                                // the bar stands here in a wide window
+                                                bar-spot := Rectangle { width: root.side && bar.shown ? bar.preferred-width + 8px : 0px; }
+                                                if root.record-stoppable && !root.confirm-audio: Btn {
                                                     small: true;
                                                     text: @tr("Зупинити обробку");
                                                     clicked => { root.record-stop(root.record-key); }
                                                 }
-                                                if !root.confirm-audio: SplitBtn {
-                                                    small: true;
-                                                    icon: Icons.save;
-                                                    text: @tr("Зберегти");
-                                                    enabled: root.record-lines.length > 0 && !root.comparing;
-                                                    more-tip: @tr("Зберегти в іншому форматі");
-                                                    entries: root.record-formats;
-                                                    clicked => { root.record-save(root.record-key, root.record-format); }
-                                                    act(i) => { root.record-save(root.record-key, i.to-float()); }
-                                                }
+                                                // a question takes the place of the menu
                                                 if root.confirm-audio: Btn {
                                                     small: true;
                                                     text: @tr("Так, видалити аудіо");
@@ -1649,77 +1580,41 @@ export component SettingsWindow inherits AppWindow {
                                                     clicked => { root.confirm-audio = false; }
                                                 }
                                                 if !root.confirm-audio: IconBtn {
-                                                    property <MenuEntry> copy: { id: "copy", text: @tr("Копіювати текст"), icon: Icons.copy, disabled: root.record-lines.length == 0 || root.comparing };
                                                     property <MenuEntry> details: { id: "details", text: @tr("Відомості"), icon: OwnIcons.info };
-                                                    property <MenuEntry> delete: { id: "delete", text: @tr("Видалити запис"), icon: Icons.trash, disabled: root.record-busy, danger: Wear.brand };
                                                     property <MenuEntry> audio: { id: "audio", text: @tr("Видалити лише аудіо"), icon: Icons.trash, disabled: root.record-busy || !root.record-has-audio, danger: Wear.brand };
+                                                    property <MenuEntry> delete: { id: "delete", text: @tr("Видалити запис"), icon: Icons.trash, disabled: root.record-busy, danger: Wear.brand };
                                                     icon: Icons.more;
                                                     tip: @tr("Ще");
-                                                    entries: root.side ? [self.copy, self.delete, self.audio] : [self.copy, self.details, self.delete, self.audio];
+                                                    entries: root.side ? [self.audio, self.delete] : [self.details, self.audio, self.delete];
                                                     act(what) => { root.record-act(what); }
                                                 }
                                             }
-                                            // before processing again: how many voices to split the other side into
-                                            Rectangle {
-                                                height: root.confirm-retry && root.record-can-retry ? retry-row.preferred-height + 8px : 0;
-                                                clip: true;
-                                                animate height { duration: 180ms; easing: ease-out; }
-                                                // the question above its answers: beside the list there is no room for one line
-                                                retry-row := VerticalLayout {
-                                                    y: 4px;
-                                                    height: self.preferred-height;
+                                            Fold {
+                                                open: root.record-title-by-agent && root.record-editing != "title";
+                                                HorizontalLayout {
                                                     padding-left: 4px;
-                                                    spacing: 6px;
+                                                    spacing: 8px;
+                                                    alignment: start;
                                                     PageText {
-                                                        text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
+                                                        text: @tr("Назву дав агент");
+                                                        font-size: 12px;
                                                         vertical-alignment: center;
+                                                        color: Theme.on-surface.with-alpha(0.65);
                                                     }
-                                                    HorizontalLayout {
-                                                        spacing: 6px;
-                                                        alignment: start;
-                                                        HorizontalLayout {
-                                                            spacing: 0;
-                                                            for n[i] in [0, 1, 2, 3, 4, 5, 6]: Btn {
-                                                                small: true;
-                                                                joined: i == 0 ? 1 : i == 6 ? 2 : 3;
-                                                                primary: root.retry-voices == n;
-                                                                text: n == 0 ? @tr("Авто") : "\{n}";
-                                                                clicked => { root.retry-voices = n; }
-                                                            }
-                                                        }
-                                                        Rectangle { width: 6px; }
-                                                        Btn {
-                                                            small: true;
-                                                            primary: true;
-                                                            text: @tr("Обробити");
-                                                            clicked => {
-                                                                root.confirm-retry = false;
-                                                                root.record-retry(root.record-key, root.retry-voices);
-                                                            }
-                                                        }
-                                                        Btn {
-                                                            small: true;
-                                                            text: @tr("Скасувати");
-                                                            clicked => { root.confirm-retry = false; }
-                                                        }
+                                                    Btn {
+                                                        small: true;
+                                                        text: @tr("Повернути");
+                                                        clicked => { root.record-title-back(root.record-key); }
                                                     }
                                                 }
                                             }
                                             // Відомості: what is known of the record and its last pass; what is not known is not listed
-                                            Rectangle {
-                                                height: root.details-open && !root.side ? details.preferred-height + 8px : 0;
-                                                clip: true;
-                                                animate height { duration: 180ms; easing: ease-out; }
+                                            Fold {
+                                                open: root.details-open && !root.side;
                                                 Rectangle {
-                                                    y: 4px;
-                                                    height: details.height;
                                                     border-radius: Theme.shapes.menu-radius;
                                                     border-width: 1px;
                                                     border-color: Theme.outline-variant;
-                                                }
-                                                details := VerticalLayout {
-                                                    y: 4px;
-                                                    height: self.preferred-height;
                                                     VerticalLayout {
                                                         padding: 10px;
                                                         padding-top: 6px;
@@ -1742,14 +1637,9 @@ export component SettingsWindow inherits AppWindow {
                                                 }
                                             }
                                             // who speaks and the record's categories; in a wide window they are in the panel
-                                            Rectangle {
-                                                height: !root.comparing && !root.side ? heard.preferred-height + 2px : 0;
-                                                clip: true;
-                                                animate height { duration: 180ms; easing: ease-out; }
-                                                heard := Heard {
-                                                    y: 1px;
-                                                    width: parent.width;
-                                                    height: self.preferred-height;
+                                            Fold {
+                                                open: !root.comparing && !root.side;
+                                                Heard {
                                                     padding-left: 4px;
                                                     with-people: !root.side;
                                                     with-categories: !root.side;
@@ -1763,25 +1653,74 @@ export component SettingsWindow inherits AppWindow {
                                                     categories => { root.open-drop("record"); }
                                                 }
                                             }
+                                            // what shows, the text or the summary, and what can be done with it: over them, or in the line of the name
+                                            bar-place := Rectangle {
+                                                height: bar.shown && !root.side ? 44px : 0px;
+                                                animate height { duration: 180ms; easing: ease-out; }
+                                                bar := RecordBar {
+                                                    x: root.side ? bar-spot.x : 4px;
+                                                    y: root.side ? -parent.y : 10px;
+                                                    width: root.side ? self.preferred-width : parent.width - 4px;
+                                                    height: 34px;
+                                                    tabbed: Summary.state > 0 && !root.comparing;
+                                                    text-there: root.record-lines.length > 0 && !root.comparing;
+                                                    can-retry: root.record-can-retry;
+                                                    asking: root.confirm-retry;
+                                                    formats: root.record-formats;
+                                                    done: root.record-done ? root.record-done-kind : 0;
+                                                    copy => {
+                                                        if Summary.open && self.tabbed { Summary.copy(); } else { root.record-copy(); }
+                                                    }
+                                                    save(i) => {
+                                                        let format = i < 0 ? root.record-format : i;
+                                                        if Summary.open && self.tabbed { Summary.save(format); } else { root.record-save(root.record-key, format); }
+                                                    }
+                                                    ask => {
+                                                        if root.confirm-retry { root.confirm-retry = false; } else { root.record-ask-retry(); }
+                                                    }
+                                                }
+                                            }
+                                            // before processing again: how many voices to split the other side into
+                                            Fold {
+                                                open: root.confirm-retry && root.record-can-retry;
+                                                VerticalLayout {
+                                                    padding-left: 4px;
+                                                    spacing: 6px;
+                                                    PageText {
+                                                        text: root.record-imported ? @tr("Скільки людей говорить?") : @tr("Скільки співрозмовників, крім вас?");
+                                                    }
+                                                    HorizontalLayout {
+                                                        spacing: 6px;
+                                                        OneOf {
+                                                            model: [@tr("Авто"), "1", "2", "3", "4", "5", "6"];
+                                                            chosen: root.retry-voices;
+                                                            picked(i) => { root.retry-voices = i; }
+                                                        }
+                                                        Rectangle { }
+                                                        Btn {
+                                                            small: true;
+                                                            text: @tr("Скасувати");
+                                                            clicked => { root.confirm-retry = false; }
+                                                        }
+                                                        Btn {
+                                                            small: true;
+                                                            primary: true;
+                                                            text: @tr("Обробити");
+                                                            clicked => {
+                                                                root.confirm-retry = false;
+                                                                root.record-retry(root.record-key, root.retry-voices);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Rectangle { height: 10px; }
                                             Rectangle {
                                                 vertical-stretch: 1;
-                                                // the tabs are over the text once there is something to choose
-                                                property <bool> tabbed: Summary.state > 0 && !root.comparing;
-                                                property <length> under-tabs: self.tabbed ? tabs.preferred-height + 9px : 0px;
-                                                animate under-tabs { duration: 180ms; easing: ease-out; }
-                                                tabs := SummaryTabs {
-                                                    x: 4px;
-                                                    y: 1px;
-                                                    width: parent.width - 8px;
-                                                    height: self.preferred-height;
-                                                    opacity: parent.tabbed ? 1 : 0;
-                                                    visible: self.opacity > 0.01;
-                                                    animate opacity { duration: 180ms; easing: ease-out; }
-                                                }
                                                 Card {
-                                                    y: parent.under-tabs;
+                                                    y: 0;
                                                     width: parent.width;
-                                                    height: parent.height - parent.under-tabs;
+                                                    height: parent.height;
                                                     opacity: root.comparing || root.summing ? 0 : 1;
                                                     visible: self.opacity > 0.01;
                                                     animate opacity { duration: 200ms; easing: ease-out; }
@@ -1977,9 +1916,9 @@ export component SettingsWindow inherits AppWindow {
                                                     }
                                                 }
                                                 Card {
-                                                    y: parent.under-tabs;
+                                                    y: 0;
                                                     width: parent.width;
-                                                    height: parent.height - parent.under-tabs;
+                                                    height: parent.height;
                                                     opacity: root.summing ? 1 : 0;
                                                     visible: self.opacity > 0.01;
                                                     animate opacity { duration: 200ms; easing: ease-out; }
@@ -1993,6 +1932,7 @@ export component SettingsWindow inherits AppWindow {
                                                 }
                                                 // another pass's text waits for the choice
                                                 Card {
+                                                    y: 0;
                                                     width: parent.width;
                                                     height: parent.height;
                                                     opacity: root.comparing ? 1 : 0;
@@ -2028,53 +1968,65 @@ export component SettingsWindow inherits AppWindow {
                                         width: root.side && root.record-open ? root.side-width + 10px : 0px;
                                         clip: true;
                                         animate width { duration: 180ms; easing: ease-out; }
-                                        if root.side: Card {
+                                        if root.side: VerticalLayout {
                                             x: 10px;
                                             width: root.side-width;
                                             height: parent.height;
-                                            ScrollView {
-                                                VerticalLayout {
-                                                    alignment: start;
-                                                    padding: 16px;
-                                                    spacing: 20px;
-                                                    if root.record-speakers.length > 0 && !root.comparing: VerticalLayout {
-                                                        spacing: 8px;
-                                                        PageText {
-                                                            text: @tr("Хто говорить");
-                                                            font-weight: 600;
-                                                        }
-                                                        Heard {
-                                                            speakers: root.record-speakers;
-                                                            editing: root.record-editing;
-                                                            begin(key) => { root.start-name(key); }
-                                                            typed(key, t) => { root.type-name(key, t); }
-                                                            finish(key, keep) => { root.finish-name(key, keep); }
-                                                            placed(x, y) => { root.drop-at(x, y); }
-                                                        }
-                                                    }
+                                            spacing: 10px;
+                                            TopLine { title: @tr("Про розмову"); }
+                                            Card {
+                                                vertical-stretch: 1;
+                                                ScrollView {
                                                     VerticalLayout {
-                                                        spacing: 8px;
-                                                        PageText {
-                                                            text: @tr("Категорії");
-                                                            font-weight: 600;
+                                                        alignment: start;
+                                                        padding: 16px;
+                                                        spacing: 20px;
+                                                        if root.record-speakers.length > 0 && !root.comparing: VerticalLayout {
+                                                            spacing: 8px;
+                                                            PageText {
+                                                                text: @tr("Хто говорить");
+                                                                font-weight: 600;
+                                                            }
+                                                            Heard {
+                                                                speakers: root.record-speakers;
+                                                                editing: root.record-editing;
+                                                                begin(key) => { root.start-name(key); }
+                                                                typed(key, t) => { root.type-name(key, t); }
+                                                                finish(key, keep) => { root.finish-name(key, keep); }
+                                                                placed(x, y) => { root.drop-at(x, y); }
+                                                            }
                                                         }
-                                                        Heard {
-                                                            with-people: false;
-                                                            with-categories: true;
-                                                            categories-open: root.drop == "record";
-                                                            placed(x, y) => { root.drop-at(x, y); }
-                                                            categories => { root.open-drop("record"); }
+                                                        VerticalLayout {
+                                                            spacing: 8px;
+                                                            PageText {
+                                                                text: @tr("Категорії");
+                                                                font-weight: 600;
+                                                            }
+                                                            Heard {
+                                                                with-people: false;
+                                                                with-categories: true;
+                                                                categories-open: root.drop == "record";
+                                                                placed(x, y) => { root.drop-at(x, y); }
+                                                                categories => { root.open-drop("record"); }
+                                                            }
                                                         }
-                                                    }
-                                                    VerticalLayout {
-                                                        spacing: 8px;
-                                                        PageText {
-                                                            text: @tr("Відомості");
-                                                            font-weight: 600;
-                                                        }
-                                                        Details {
-                                                            label-width: 130px;
-                                                            rows: root.record-details;
+                                                        VerticalLayout {
+                                                            spacing: 8px;
+                                                            PageText {
+                                                                text: @tr("Відомості");
+                                                                font-weight: 600;
+                                                            }
+                                                            VerticalLayout {
+                                                                spacing: 4px;
+                                                                Details {
+                                                                    label-width: 114px;
+                                                                    rows: [{ label: @tr("Коли"), value: root.record-meta }];
+                                                                }
+                                                                Details {
+                                                                    label-width: 114px;
+                                                                    rows: root.record-details;
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2126,6 +2078,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 11;
+                            title: @tr("Диктовки");
                             fill: true;
                             // with the 12 px its scroll bar has inside, the cards end where on the other pages
                             padding-right: 4px;
@@ -2139,6 +2092,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 1;
+                            title: @tr("Кнопка");
                             GridLayout {
                                 spacing: 10px;
                                 Half {
@@ -2254,6 +2208,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 2;
+                            title: @tr("Текст");
                             GridLayout {
                                 spacing: 10px;
                                 Half {
@@ -2372,6 +2327,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 3;
+                            title: @tr("Мікрофон");
                             GridLayout {
                                 spacing: 10px;
                                 Half {
@@ -2427,6 +2383,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 4;
+                            title: @tr("Індикатор");
                             fill: true;
                             Card {
                                 Row {
@@ -2587,6 +2544,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 5;
+                            title: @tr("Система");
                             GridLayout {
                                 spacing: 10px;
                                 Half {
@@ -2685,214 +2643,221 @@ export component SettingsWindow inherits AppWindow {
                             shown: root.page == 7;
                             fill: true;
                             HorizontalLayout {
-                                padding-left: 4px;
-                                PageText {
-                                    text: @tr("Моделі");
-                                    font-size: Theme.font-title;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                PageText {
-                                    text: @tr("Моделі займають {}", root.models-total);
-                                    font-size: 12px;
-                                    vertical-alignment: center;
-                                    color: Theme.on-surface.with-alpha(0.65);
-                                }
-                            }
-                            HorizontalLayout {
                                 vertical-stretch: 1;
                                 spacing: 10px;
-                                Card {
-                                    width: root.list(220px);
-                                    ScrollView {
+                                VerticalLayout {
+                                    width: root.list(256px);
+                                    spacing: 10px;
+                                    TopLine {
+                                        title: @tr("Моделі");
+                                        PageText {
+                                            text: @tr("Займають {}", root.models-total);
+                                            font-size: 12px;
+                                            color: Theme.on-surface.with-alpha(0.65);
+                                        }
+                                    }
+                                    Card {
                                         vertical-stretch: 1;
-                                        VerticalLayout {
-                                            alignment: start;
-                                            padding: 4px;
-                                            spacing: 2px;
-                                            for m in root.models: ModelItem {
-                                                item: m;
-                                                selected: root.model-open == m.id;
-                                                for-records: root.records-model == m.id;
-                                                for-summaries: root.summary-model == m.id && m.state == 3;
-                                                clicked => { root.model-open = m.id; }
-                                            }
-                                            if SummaryServer.used: ModelItem {
-                                                item: { name: @tr("Сервер для підсумків") };
-                                                note: SummaryServer.connected ? @tr("{} · для підсумків", SummaryServer.name) : @tr("Не під’єднано");
-                                                selected: root.model-open == "server";
-                                                clicked => { root.model-open = "server"; }
+                                        ScrollView {
+                                            vertical-stretch: 1;
+                                            VerticalLayout {
+                                                alignment: start;
+                                                padding: 4px;
+                                                spacing: 2px;
+                                                for m in root.models: ModelItem {
+                                                    item: m;
+                                                    selected: root.model-open == m.id;
+                                                    for-records: root.records-model == m.id;
+                                                    for-summaries: root.summary-model == m.id && m.state == 3;
+                                                    clicked => { root.model-open = m.id; }
+                                                }
+                                                if SummaryServer.used: ModelItem {
+                                                    item: { name: @tr("Сервер для підсумків") };
+                                                    note: SummaryServer.connected ? @tr("{} · для підсумків", SummaryServer.name) : @tr("Не під’єднано");
+                                                    selected: root.model-open == "server";
+                                                    clicked => { root.model-open = "server"; }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                                Card {
+                                VerticalLayout {
                                     horizontal-stretch: 1;
-                                    model-details := ScrollView {
+                                    spacing: 10px;
+                                    Rectangle {
+                                        height: 34px;
+                                        if SummaryServer.used && root.model-open == "server": HeadLine {
+                                            HeadName { text: @tr("Сервер для підсумків"); }
+                                        }
+                                        for m in root.models: HeadLine {
+                                            visible: root.model-open == m.id;
+                                            HeadName { text: m.name; }
+                                            if self.visible && (m.state == 3 || m.state == 4 || (m.state == 1 && m.percent > 0)) && !root.confirm-model-delete: IconBtn {
+                                                icon: Icons.trash;
+                                                tip: @tr("Видалити модель");
+                                                enabled: !m.in-use;
+                                                clicked => { root.confirm-model-delete = true; }
+                                            }
+                                            if self.visible && root.confirm-model-delete: Btn {
+                                                small: true;
+                                                text: @tr("Так, видалити");
+                                                clicked => { root.model-delete(m.id); }
+                                            }
+                                            if self.visible && root.confirm-model-delete: Btn {
+                                                small: true;
+                                                text: @tr("Ні");
+                                                clicked => { root.confirm-model-delete = false; }
+                                            }
+                                        }
+                                    }
+                                    Card {
                                         vertical-stretch: 1;
-                                        // as wide as the pane: the texts wrap instead of scrolling sideways
-                                        VerticalLayout {
-                                            width: model-details.visible-width;
-                                            alignment: start;
-                                            if SummaryServer.used && root.model-open == "server": ServerPane { open: root.page == 7; }
-                                            for m in root.models: VerticalLayout {
-                                                if root.model-open == m.id: VerticalLayout {
-                                                    padding: 16px;
-                                                    spacing: 10px;
-                                                    PageText {
-                                                        text: m.name;
-                                                        font-size: 15px;
-                                                        font-weight: 600;
-                                                        wrap: word-wrap;
-                                                    }
-                                                    PageText {
-                                                        text: m.about;
-                                                        wrap: word-wrap;
-                                                        color: Theme.on-surface.with-alpha(0.85);
-                                                    }
-                                                    VerticalLayout {
-                                                        spacing: 6px;
-                                                        Fact {
-                                                            title: @tr("Мови");
-                                                            value: m.languages;
+                                        model-details := ScrollView {
+                                            vertical-stretch: 1;
+                                            // as wide as the pane: the texts wrap instead of scrolling sideways
+                                            VerticalLayout {
+                                                width: model-details.visible-width;
+                                                alignment: start;
+                                                if SummaryServer.used && root.model-open == "server": ServerPane { open: root.page == 7; }
+                                                for m in root.models: VerticalLayout {
+                                                    if root.model-open == m.id: VerticalLayout {
+                                                        padding: 16px;
+                                                        spacing: 10px;
+                                                        PageText {
+                                                            text: m.about;
+                                                            wrap: word-wrap;
+                                                            color: Theme.on-surface.with-alpha(0.85);
                                                         }
-                                                        Fact {
-                                                            title: @tr("Розмір на диску");
-                                                            value: m.size;
-                                                        }
-                                                        Fact {
-                                                            title: @tr("Пам'ять під час роботи");
-                                                            value: m.memory;
-                                                        }
-                                                        HorizontalLayout {
-                                                            spacing: 12px;
-                                                            PageText {
-                                                                width: 130px;
-                                                                text: @tr("Ліцензія");
-                                                                font-size: 12px;
-                                                                color: Theme.on-surface.with-alpha(0.65);
+                                                        VerticalLayout {
+                                                            spacing: 6px;
+                                                            Fact {
+                                                                title: @tr("Мови");
+                                                                value: m.languages;
                                                             }
-                                                            PageText {
-                                                                horizontal-stretch: 1;
-                                                                text: m.license;
-                                                                font-size: 12px;
-                                                                color: m.license-url != "" ? Theme.primary : Theme.on-surface;
-                                                                TouchArea {
-                                                                    enabled: m.license-url != "";
-                                                                    mouse-cursor: self.enabled ? pointer : default;
-                                                                    clicked => { root.open-link(m.license-url); }
+                                                            Fact {
+                                                                title: @tr("Розмір на диску");
+                                                                value: m.size;
+                                                            }
+                                                            Fact {
+                                                                title: @tr("Пам'ять під час роботи");
+                                                                value: m.memory;
+                                                            }
+                                                            HorizontalLayout {
+                                                                spacing: 12px;
+                                                                PageText {
+                                                                    width: 130px;
+                                                                    text: @tr("Ліцензія");
+                                                                    font-size: 12px;
+                                                                    color: Theme.on-surface.with-alpha(0.65);
+                                                                }
+                                                                PageText {
+                                                                    horizontal-stretch: 1;
+                                                                    text: m.license;
+                                                                    font-size: 12px;
+                                                                    color: m.license-url != "" ? Theme.primary : Theme.on-surface;
+                                                                    TouchArea {
+                                                                        enabled: m.license-url != "";
+                                                                        mouse-cursor: self.enabled ? pointer : default;
+                                                                        clicked => { root.open-link(m.license-url); }
+                                                                    }
                                                                 }
                                                             }
                                                         }
-                                                    }
-                                                    if m.file != "": Fact {
-                                                        title: @tr("Файл");
-                                                        value: m.file;
-                                                    }
-                                                    if m.credits.length > 0: VerticalLayout {
-                                                        spacing: 2px;
-                                                        for c in m.credits: PageText {
-                                                            text: c;
+                                                        if m.file != "": Fact {
+                                                            title: @tr("Файл");
+                                                            value: m.file;
+                                                        }
+                                                        if m.credits.length > 0: VerticalLayout {
+                                                            spacing: 2px;
+                                                            for c in m.credits: PageText {
+                                                                text: c;
+                                                                font-size: 12px;
+                                                                wrap: word-wrap;
+                                                                color: Theme.on-surface.with-alpha(0.75);
+                                                            }
+                                                        }
+                                                        Line { }
+                                                        // where it stands: built in, its download, a problem
+                                                        if m.state == 2 || (m.state == 1 && m.percent > 0): HorizontalLayout {
+                                                            spacing: 10px;
+                                                            Rectangle {
+                                                                horizontal-stretch: 1;
+                                                                height: 6px;
+                                                                y: (parent.height - self.height) / 2;
+                                                                border-radius: 3px;
+                                                                background: Theme.on-surface.with-alpha(0.12);
+                                                                Rectangle {
+                                                                    x: 0;
+                                                                    width: parent.width * clamp(m.percent, 0, 100) / 100;
+                                                                    border-radius: 3px;
+                                                                    background: Theme.primary;
+                                                                    animate width { duration: 200ms; }
+                                                                }
+                                                            }
+                                                            PageText {
+                                                                text: "\{Math.round(m.percent)}%";
+                                                                font-size: 12px;
+                                                                vertical-alignment: center;
+                                                            }
+                                                        }
+                                                        if m.state == 0 || m.state == 4 || m.in-use || m.problem != "": PageText {
+                                                            text: m.problem != "" ? m.problem
+                                                                : m.state == 0 ? @tr("Вбудована в програму, видалити її не можна.")
+                                                                : m.state == 4 ? @tr("Файли моделі пошкоджено або видалено. Завантажте її ще раз.")
+                                                                : @tr("Зараз ця модель працює із записом, тому видалити її не можна.");
+                                                            font-size: 12px;
+                                                            wrap: word-wrap;
+                                                            color: m.problem != "" || m.state == 4 ? Wear.bad : Theme.on-surface.with-alpha(0.75);
+                                                        }
+                                                        if m.records && root.records-model == m.id: PageText {
+                                                            text: m.state == 0 || m.state == 3 ? @tr("Цією моделлю розпізнається текст записів.")
+                                                                : @tr("Вибрана для записів. Поки вона не готова, текст розпізнає вбудована модель.");
                                                             font-size: 12px;
                                                             wrap: word-wrap;
                                                             color: Theme.on-surface.with-alpha(0.75);
                                                         }
-                                                    }
-                                                    Line { }
-                                                    // where it stands: built in, its download, a problem
-                                                    if m.state == 2 || (m.state == 1 && m.percent > 0): HorizontalLayout {
-                                                        spacing: 10px;
-                                                        Rectangle {
-                                                            horizontal-stretch: 1;
-                                                            height: 6px;
-                                                            y: (parent.height - self.height) / 2;
-                                                            border-radius: 3px;
-                                                            background: Theme.on-surface.with-alpha(0.12);
-                                                            Rectangle {
-                                                                x: 0;
-                                                                width: parent.width * clamp(m.percent, 0, 100) / 100;
-                                                                border-radius: 3px;
-                                                                background: Theme.primary;
-                                                                animate width { duration: 200ms; }
-                                                            }
-                                                        }
-                                                        PageText {
-                                                            text: "\{Math.round(m.percent)}%";
+                                                        if m.summaries && root.summary-model == m.id && m.state == 3: PageText {
+                                                            text: @tr("Цією моделлю робляться підсумки записів.");
                                                             font-size: 12px;
-                                                            vertical-alignment: center;
+                                                            wrap: word-wrap;
+                                                            color: Theme.on-surface.with-alpha(0.75);
                                                         }
-                                                    }
-                                                    if m.state == 0 || m.state == 4 || m.in-use || m.problem != "": PageText {
-                                                        text: m.problem != "" ? m.problem
-                                                            : m.state == 0 ? @tr("Вбудована в програму, видалити її не можна.")
-                                                            : m.state == 4 ? @tr("Файли моделі пошкоджено або видалено. Завантажте її ще раз.")
-                                                            : @tr("Зараз ця модель працює із записом, тому видалити її не можна.");
-                                                        font-size: 12px;
-                                                        wrap: word-wrap;
-                                                        color: m.problem != "" || m.state == 4 ? Wear.bad : Theme.on-surface.with-alpha(0.75);
-                                                    }
-                                                    if m.records && root.records-model == m.id: PageText {
-                                                        text: m.state == 0 || m.state == 3 ? @tr("Цією моделлю розпізнається текст записів.")
-                                                            : @tr("Вибрана для записів. Поки вона не готова, текст розпізнає вбудована модель.");
-                                                        font-size: 12px;
-                                                        wrap: word-wrap;
-                                                        color: Theme.on-surface.with-alpha(0.75);
-                                                    }
-                                                    if m.summaries && root.summary-model == m.id && m.state == 3: PageText {
-                                                        text: @tr("Цією моделлю робляться підсумки записів.");
-                                                        font-size: 12px;
-                                                        wrap: word-wrap;
-                                                        color: Theme.on-surface.with-alpha(0.75);
-                                                    }
-                                                    HorizontalLayout {
-                                                        spacing: 8px;
-                                                        alignment: start;
-                                                        if m.state == 1 && (!m.own || m.file != ""): Btn {
-                                                            primary: true;
-                                                            text: m.percent > 0 ? @tr("Продовжити завантаження") : @tr("Завантажити");
-                                                            clicked => { root.model-download(m.id); }
-                                                        }
-                                                        if m.state == 4: Btn {
-                                                            primary: true;
-                                                            text: @tr("Завантажити ще раз");
-                                                            clicked => { root.model-download(m.id); }
-                                                        }
-                                                        if m.state == 2: Btn {
-                                                            text: @tr("Скасувати");
-                                                            clicked => { root.model-cancel(m.id); }
-                                                        }
-                                                        if m.own: Btn {
-                                                            primary: m.file == "";
-                                                            text: m.file == "" ? @tr("Вибрати файл…") : @tr("Інший файл…");
-                                                            enabled: m.state != 2;
-                                                            clicked => { root.summary-file-asked(); }
-                                                        }
-                                                        if m.summaries && m.state == 3 && root.summary-model != m.id && (!m.own || m.file != ""): Btn {
-                                                            primary: true;
-                                                            text: @tr("Використовувати для підсумків");
-                                                            clicked => { root.summary-model-chosen(m.id); }
-                                                        }
-                                                        if m.records && (m.state == 0 || m.state == 3) && root.records-model != m.id: Btn {
-                                                            primary: true;
-                                                            text: @tr("Використовувати для записів");
-                                                            clicked => {
-                                                                root.records-model = m.id;
-                                                                root.records-model-chosen(m.id);
+                                                        HorizontalLayout {
+                                                            spacing: 8px;
+                                                            alignment: start;
+                                                            if m.state == 1 && (!m.own || m.file != ""): Btn {
+                                                                primary: true;
+                                                                text: m.percent > 0 ? @tr("Продовжити завантаження") : @tr("Завантажити");
+                                                                clicked => { root.model-download(m.id); }
                                                             }
-                                                        }
-                                                        if (m.state == 3 || m.state == 4 || (m.state == 1 && m.percent > 0)) && !root.confirm-model-delete: Btn {
-                                                            text: @tr("Видалити");
-                                                            enabled: !m.in-use;
-                                                            clicked => { root.confirm-model-delete = true; }
-                                                        }
-                                                        if root.confirm-model-delete: Btn {
-                                                            text: @tr("Так, видалити");
-                                                            clicked => { root.model-delete(m.id); }
-                                                        }
-                                                        if root.confirm-model-delete: Btn {
-                                                            text: @tr("Ні");
-                                                            clicked => { root.confirm-model-delete = false; }
+                                                            if m.state == 4: Btn {
+                                                                primary: true;
+                                                                text: @tr("Завантажити ще раз");
+                                                                clicked => { root.model-download(m.id); }
+                                                            }
+                                                            if m.state == 2: Btn {
+                                                                text: @tr("Скасувати");
+                                                                clicked => { root.model-cancel(m.id); }
+                                                            }
+                                                            if m.own: Btn {
+                                                                primary: m.file == "";
+                                                                text: m.file == "" ? @tr("Вибрати файл…") : @tr("Інший файл…");
+                                                                enabled: m.state != 2;
+                                                                clicked => { root.summary-file-asked(); }
+                                                            }
+                                                            if m.summaries && m.state == 3 && root.summary-model != m.id && (!m.own || m.file != ""): Btn {
+                                                                primary: true;
+                                                                text: @tr("Використовувати для підсумків");
+                                                                clicked => { root.summary-model-chosen(m.id); }
+                                                            }
+                                                            if m.records && (m.state == 0 || m.state == 3) && root.records-model != m.id: Btn {
+                                                                primary: true;
+                                                                text: @tr("Використовувати для записів");
+                                                                clicked => {
+                                                                    root.records-model = m.id;
+                                                                    root.records-model-chosen(m.id);
+                                                                }
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -2906,6 +2871,7 @@ export component SettingsWindow inherits AppWindow {
                             width: parent.width;
                             height: parent.height;
                             shown: root.page == 6;
+                            title: @tr("Про програму");
                             GridLayout {
                                 spacing: 10px;
                                 Half {

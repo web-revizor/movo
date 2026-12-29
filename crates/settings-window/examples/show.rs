@@ -19,6 +19,8 @@
 //!   README state in turn, writes <folder>/<name>.ready and waits for <folder>/<name>.done; then exits.
 //! cargo run --release -p settings-window --example show -- --keys
 //!   real clicks, then real keys: see examples/show/after_click.rs
+//! cargo run --release -p settings-window --example show -- --pages <folder>
+//!   every page and every state of a record's page at three widths: see examples/show/pages.rs
 //! --lang en   the window in English (pictures named <name>-en)
 //! --look brand   the window in the brand's look (without this: as Windows)
 //! --theme light|dark   the window in that theme (as Windows has it without this)
@@ -37,6 +39,8 @@ use slint::winit_030::WinitWindowAccessor;
 
 #[path = "show/after_click.rs"]
 mod after_click;
+#[path = "show/pages.rs"]
+mod pages;
 
 /// The messages Windows sends when its accent colour or a setting changes, and what the window shows after them.
 mod accent {
@@ -453,7 +457,7 @@ const SECTIONS: [i32; 11] = [0, 8, 9, 1, 2, 10, 3, 4, 5, 7, 6];
 
 /// Where «Збірку» of the sixth line of `record_view`, scrolled to its end, is in a window 960 × 600.
 /// The corrected word of `unsure_view`, and a place in the first line beside it.
-const MARK_AT: (f32, f32) = (675.0, 197.0);
+const MARK_AT: (f32, f32) = (675.0, 177.0);
 const BESIDE_MARK: (f32, f32) = (720.0, 177.0);
 const WORD_AT: (f32, f32) = (780.0, 263.0);
 
@@ -875,7 +879,8 @@ fn main() {
     let screen: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--screen").nth(1).map(Into::into);
     let tour_name: String = std::env::args().skip_while(|a| a != "--tour").nth(1).unwrap_or_else(|| "settings".into());
     let by_keys = std::env::args().any(|a| a == "--keys");
-    let quiet = check.is_some() || record.is_some() || by_keys;
+    let pages: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--pages").nth(1).map(Into::into);
+    let quiet = check.is_some() || record.is_some() || by_keys || pages.is_some();
     if quiet {
         // SAFETY: set before any other thread starts.
         unsafe { std::env::set_var("MOVO_QUIET_WINDOWS", "1") };
@@ -966,6 +971,9 @@ fn main() {
     if let Some(dir) = screen {
         return screen_states(dir, suffix);
     }
+    if let Some(dir) = pages {
+        return pages::run(dir, suffix);
+    }
     if by_keys {
         return after_click::run(all_asked);
     }
@@ -980,8 +988,8 @@ fn main() {
         move |name: &str| {
             // nothing cut on the right: every state saved is also checked for width
             if settings_window::with_window(|ui| ui.get_fits()) == Some(false) {
-                println!("FAIL {name}: the content is wider than the window");
-                fails.borrow_mut().push(format!("{name}: wider than the window"));
+                println!("FAIL {name}: the content is larger than the window");
+                fails.borrow_mut().push(format!("{name}: larger than the window"));
             }
             if let Some((w, h, px)) = settings_window::snapshot() {
                 let mut b = w.to_le_bytes().to_vec();
@@ -1295,13 +1303,13 @@ fn main() {
                 shot("records-settings");
                 ok(w(|ui| ui.get_records_settings() && ui.get_records_offer() && ui.get_page() == 0) == Some(true), "Налаштування opens the recording settings over the list");
                 // the third switch, Зберігати аудіо
-                click_in((750.0, 300.0), (742.0, 340.0));
+                click_in((750.0, 305.0), (742.0, 321.0));
                 // the second tab
-                click_in((if english { 280.0 } else { 245.0 }, 142.0), (if english { 324.0 } else { 304.0 }, 162.0));
+                click_in((if english { 269.0 } else { 254.0 }, 148.0), (if english { 284.0 } else { 271.0 }, 154.0));
             }
             32 => {
                 shot("records-settings-text");
-                click_in((750.0, 194.0), (742.0, 226.0));
+                click_in((750.0, 199.0), (742.0, 208.0));
                 ok(asked.borrow().last().is_some_and(|a| a == "form audio true speakers true"), &format!("a switch there is saved by itself: {:?}", asked.borrow()));
                 keys(&[&key(Key::Escape)]);
                 ok(w(|ui| !ui.get_records_settings() && ui.get_page() == 0) == Some(true), "Esc closes the recording settings");
@@ -1719,16 +1727,16 @@ fn main() {
                 ok(w(|ui| ui.get_comparing() && ui.get_compare_rows().row_count() == 9) == Some(true), "the changed lines and how many others are between them");
                 asked.borrow_mut().clear();
                 // «Послухати» of the first changed line
-                click_in((912.0, 263.0), (920.0, 274.0));
+                click_in((920.0, 235.0), (920.0, 239.0));
                 ok(asked.borrow().as_slice() == [format!("playback {OPENED} FromLine(11.0)")], "a line can be listened to");
                 let at = |position: f32, playing| settings_window::record_playback(settings_window::PlaybackView { key: OPENED.into(), position, playing, speed: 0, error: String::new() });
                 at(60.0, true);
                 at(11.2, true);
                 let row = |i: usize| w(|ui| ui.get_compare_rows().row_data(i)).flatten().unwrap();
                 // the word «перевірив», on the second row of the first changed line
-                click_in((825.0, 280.0), (851.0, 292.0));
+                click_in((825.0, 252.0), (851.0, 257.0));
                 ok(row(1).picked == 2, "a click on a correction takes the other text's words");
-                click_in((825.0, 280.0), (851.0, 292.0));
+                click_in((825.0, 252.0), (851.0, 257.0));
                 ok(row(1).picked == 0, "and a second one the new words again");
                 w(|ui| ui.invoke_compare_pick_part(1, "1".into()));
                 ok(row(1).picked == 2 && w(|ui| ui.get_compare_mixed()) == Some(true), "one correction of a line is taken back");
@@ -2022,13 +2030,31 @@ fn main() {
             135 => {
                 shot("record-summary");
                 ok(w(|ui| ui.global::<Summary>().get_rows().row_count()) == Some(7), "every point is there");
-                for (y, brand_y, detailed) in [(205.0, 236.0, false), (237.0, 272.0, true)] {
+                for (y, brand_y, detailed) in [(144.0, 164.0, false), (176.0, 200.0, true)] {
                     asked.borrow_mut().clear();
-                    click_in((926.0, 170.0), (923.0, 187.0));
+                    click_in((931.0, 109.0), (928.0, 115.0));
                     click_in((830.0, y), (830.0, brand_y));
                     let now = asked.borrow().last().cloned().unwrap_or_default();
                     ok(now == format!("summary {OPENED} {:?}", SummaryAction::Make(Some(detailed))), &format!("«Зробити ще раз» by the mouse, detailed {detailed}: {now}"));
                 }
+                // the buttons over the text are the summary's here, the text's on the other tab
+                for (open, copied, saved) in [
+                    (true, format!("summary {OPENED} {:?}", SummaryAction::Copy), format!("summary {OPENED} {:?}", SummaryAction::Save(0))),
+                    (false, format!("copy {OPENED}"), format!("save {OPENED} 0")),
+                ] {
+                    w(|ui| ui.global::<Summary>().set_open(open));
+                    asked.borrow_mut().clear();
+                    click_in((847.0, 109.0), (832.0, 115.0));
+                    click_in((879.0, 109.0), (870.0, 115.0));
+                    ok(*asked.borrow() == [copied.clone(), saved.clone()], &format!("copying and saving by the mouse, the summary open {open}: {:?}", asked.borrow()));
+                }
+                w(|ui| ui.global::<Summary>().set_open(true));
+                // one being made is not saved
+                settings_window::summary(SummaryView { kept: true, ..summary_view(SummaryState::Working { text: String::new(), percent: Some(45) }, 7) });
+                asked.borrow_mut().clear();
+                click_in((879.0, 109.0), (870.0, 115.0));
+                ok(asked.borrow().is_empty(), &format!("a summary being made cannot be saved: {:?}", asked.borrow()));
+                settings_window::summary(summary_view(SummaryState::Ready { outdated: false, same: false }, 7));
                 w(|ui| ui.invoke_summary_go(12));
             }
             136 => {
@@ -2094,7 +2120,7 @@ fn main() {
                 settings_window::summary_rules(SummaryRulesView { detailed: false, model: false, categories: vec![1], people: vec![(4, true), (5, false)] });
                 w(|ui| ui.set_records_settings(true));
                 // the third tab
-                click_in((if english { 335.0 } else { 303.0 }, 142.0), (if english { 417.0 } else { 397.0 }, 162.0));
+                click_in((if english { 326.0 } else { 314.0 }, 148.0), (if english { 345.0 } else { 339.0 }, 154.0));
             }
             143 => {
                 shot("records-settings-summaries");
@@ -2205,7 +2231,7 @@ fn main() {
             }
             161 => {
                 asked.borrow_mut().clear();
-                click_in(MARK_AT, (677.0, 210.0));
+                click_in(MARK_AT, (677.0, 183.0));
                 ok(w(|ui| ui.get_drop() == "unsure" && ui.global::<Unsure>().get_word().fixed) == Some(true) && asked.borrow().is_empty(), &format!("a click on a corrected word tells what was heard and plays nothing: {:?}", asked.borrow()));
                 shot("record-unsure-word");
                 w(|ui| ui.global::<Unsure>().invoke_back());
@@ -2377,7 +2403,7 @@ fn main() {
                 shot("models-server-change");
                 settings_window::summary_server(many_models());
             }
-            202 => click_in((775.0, 235.0), (775.0, 242.0)),
+            202 => click_in((775.0, 217.0), (775.0, 223.0)),
             204 => {
                 shot("models-server-models");
                 keys(&["S", "o", "n", "n", "e", "t"]);
@@ -2385,7 +2411,7 @@ fn main() {
             206 => {
                 shot("models-server-models-search");
                 asked.borrow_mut().clear();
-                click_in((775.0, 313.0), (775.0, 329.0));
+                click_in((775.0, 295.0), (775.0, 310.0));
                 ok(asked.borrow().last() == Some(&format!("server {:?}", ServerAction::Model(SONNET))), &format!("what is typed narrows the list, a click takes the one that is left: {:?}", asked.borrow()));
             }
             208 => {
@@ -2518,7 +2544,7 @@ fn main() {
 }
 
 /// «Копіювати» of the first dictation in a window 960 × 600, on the button in both languages.
-const COPY_AT: (f32, f32) = (903.0, 97.0);
+const COPY_AT: (f32, f32) = (880.0, 143.0);
 
 /// The last five of `count` invented dictations, the newest first.
 fn said(count: i32) -> Vec<(i32, String)> {

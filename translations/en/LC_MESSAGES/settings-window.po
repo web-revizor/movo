@@ -128,8 +128,8 @@ msgstr "Record a conversation"
 msgid "Записи"
 msgstr "Recordings"
 
-msgid "Записів ще немає. Натисніть «Записати розмову», щоб почати."
-msgstr "No recordings yet. Click “Record a conversation” to start."
+msgid "Записів ще немає. Натисніть «Записати», щоб почати."
+msgstr "No recordings yet. Click “Record” to start."
 
 msgid "Зберігати аудіо"
 msgstr "Keep the audio"
@@ -428,8 +428,8 @@ msgstr "Conversation languages"
 msgid "Моделі"
 msgstr "Models"
 
-msgid "Моделі займають {}"
-msgstr "Models take up {}"
+msgid "Займають {}"
+msgstr "Take up {}"
 
 msgid "Не завантажена"
 msgstr "Not downloaded"
@@ -881,8 +881,8 @@ msgstr "Keep the old one"
 msgid "Зараз ця модель працює із записом, тому видалити її не можна."
 msgstr "This model is working on a recording now, so it cannot be deleted."
 
-msgid "Зробити ще раз"
-msgstr "Make it again"
+msgid "Зробити підсумок ще раз"
+msgstr "Make the summary again"
 
 msgid "Коли"
 msgstr "When"
@@ -1294,3 +1294,24 @@ msgstr "Show the key"
 
 msgid "Сховати ключ"
 msgstr "Hide the key"
+
+msgid "Про розмову"
+msgstr "About the recording"
+
+msgid "Записати"
+msgstr "Record"
+
+msgid "Зупинити"
+msgstr "Stop"
+
+msgid "Обробка…"
+msgstr "Wait…"
+
+msgid "Зберегти підсумок у файл"
+msgstr "Save the summary to a file"
+
+msgid "Зберегти текст у файл"
+msgstr "Save the text to a file"
+
+msgid "Видалити модель"
+msgstr "Delete the model"

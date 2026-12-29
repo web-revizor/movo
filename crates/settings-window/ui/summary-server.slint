@@ -2,7 +2,7 @@
 // there. The values and the answers go through the global `SummaryServer`, filled by
 // crates/settings-window/src/summary_server.rs.
 
-import { Btn, Choice, Switch, Theme, Dialog, TextLine, SecretField } from "controls.slint";
+import { Btn, Choice, OneOf, Switch, Theme, Dialog, TextLine, SecretField } from "controls.slint";
 import { PageText, Wear } from "look.slint";
 
 export struct FoundServer {
@@ -282,11 +282,6 @@ export component ServerPane inherits VerticalLayout {
     padding: 16px;
     spacing: 10px;
     PageText {
-        text: @tr("Сервер для підсумків");
-        font-size: 15px;
-        font-weight: 600;
-    }
-    PageText {
         text: root.own && root.ready && SummaryServer.local ? @tr("Текст розмови отримає лише вибраний сервер на вашому комп’ютері.")
             : root.own ? @tr("Текст розмови отримає вибраний сервер. Якщо він передає запити хмарним сервісам, текст піде й туди. Звук лишається на комп’ютері.")
             : @tr("Підсумки робитиме модель вибраного сервісу. Їй надсилається текст розмови, звук лишається на комп’ютері.");
@@ -295,17 +290,13 @@ export component ServerPane inherits VerticalLayout {
     }
     HorizontalLayout {
         alignment: start;
-        for t[i] in ["OpenAI", "Google", "OpenRouter", "Claude", @tr("Свій сервер")]: Btn {
-            small: true;
-            joined: i == 0 ? 1 : i == 4 ? 2 : 3;
-            text: t;
-            primary: root.tab == i;
-            enabled: root.tab == i || (!SummaryServer.connected && SummaryServer.busy != 1);
-            clicked => {
-                if SummaryServer.tab != i {
-                    SummaryServer.key = "";
-                    SummaryServer.tab = i;
-                }
+        OneOf {
+            model: ["OpenAI", "Google", "OpenRouter", "Claude", @tr("Свій сервер")];
+            chosen: root.tab;
+            enabled: !SummaryServer.connected && SummaryServer.busy != 1;
+            picked(i) => {
+                SummaryServer.key = "";
+                SummaryServer.tab = i;
             }
         }
     }

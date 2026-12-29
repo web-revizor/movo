@@ -238,7 +238,6 @@ fn states() -> Vec<State> {
         s("delete the person?", person(7, 0), fewer),
         s("delete the category?", person(0, 1), fewer),
         s("a list of words", || { page(10); settings_window::replacements(Ok(Replacements { list: vec![Swap { heard: vec!["верцель".into(), "версель".into()], write: "Vercel".into() }], ..Default::default() })); }, || {}),
-        s("agents", || { page(9); settings_window::agents(agents_on()); }, || {}),
         s("no update known", update(settings_window::Update::Latest, 6), update(settings_window::Update::Checking, 6)),
         s("an update", update(settings_window::Update::Ready("1.3.0".into()), 6), latest),
         s("an update, another page", update(settings_window::Update::Ready("1.3.0".into()), 5), latest),
@@ -249,6 +248,11 @@ fn states() -> Vec<State> {
         s("the move waits", folder(DataState::Waiting), folder(DataState::Idle)),
         s("the data moves", folder(DataState::Moving(42.0)), folder(DataState::Failed("x".into()))),
         s("the settings of recording", || { w(|ui| ui.set_records_settings(true)); }, || {}),
+        // the last ones: the window stays wide. A record's buttons over its text are in the line of its name there, and the
+        // agents' buttons are seen
+        s("a record in a wide window", || { size(1440.0, 860.0); settings_window::record_page(Some(record_view(4))); }, || {}),
+        s("a summary in a wide window", || { size(1440.0, 860.0); show_talk(); settings_window::summary(summary_view(SummaryState::Ready { outdated: false, same: false }, 7)); w(|ui| ui.global::<Summary>().set_open(true)); }, working),
+        s("agents", || { size(1440.0, 860.0); page(9); settings_window::agents(agents_on()); }, || {}),
     ]
 }
 

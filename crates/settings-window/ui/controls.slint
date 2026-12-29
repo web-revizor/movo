@@ -7,6 +7,20 @@ import { RecordTrack, PlayerControls, TrackPart, TrackTip } from "kit/player.sli
 import { SecretField } from "kit/fields.slint";
 export { Btn, IconBtn, Segmented, Switch, Slider, SecretField, Icons, Icon, MenuEntry, Theme, Look, Place, AppWindow, SplitBtn, SideMenu, PageEntry, RecordTrack, PlayerControls, TrackPart, TrackTip }
 
+// one of a few values in a row, quiet: the main action alone is bright. It follows `chosen`; `picked` asks to change it
+export component OneOf inherits Segmented {
+    in property <int> chosen;
+    callback picked(int);
+    small: true;
+    horizontal-stretch: 0;
+    init => { self.current-index = root.chosen; }
+    changed chosen => { self.current-index = root.chosen; }
+    selected(i, _) => {
+        root.picked(i);
+        self.current-index = root.chosen;
+    }
+}
+
 // a dialog whose button may go while it stays open: `hold()` gives it the keyboard back
 export component Dialog inherits Modal {
     public function hold() { here.focus(); }

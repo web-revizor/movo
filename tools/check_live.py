@@ -88,34 +88,35 @@ k.SuspendThread.argtypes = k.ResumeThread.argtypes = k.CloseHandle.argtypes = [w
 # places in the window, pixels at 100 %
 RECORDS, PEOPLE, AGENTS, SWAPS = (70, 56), (70, 91), (70, 126), (70, 294)
 FIRST_RECORD = (310, 150)
-AGAIN, AGAIN_START = (725, 62), (706, 146)
-SECOND_CHANGE_OLD, SAVE_CHOSEN = (562, 353), (880, 562)
-FIRST_SPEAKER, ADD_PERSON = (505, 134), (570, 210)
-SEARCH = (300, 71)
+AGAIN, AGAIN_START = (931, 109), (908, 171)
+SECOND_CHANGE_OLD, SAVE_CHOSEN = (565, 325), (880, 562)
+FIRST_SPEAKER, ADD_PERSON = (505, 67), (570, 143)
+SEARCH = (300, 79)
 LINE_20S, PLAY, FORWARD_10, SPEED = (770, 379), (697, 560), (738, 560), (905, 560)
-FIRST_PERSON, WORK_OF_PERSON = (300, 113), (501, 146)
-ACCESS, WORK_READ_NAME = (898, 81), (858, 192)
-ADD_SWAP = (884, 25)
+FIRST_PERSON, WORK_OF_PERSON = (300, 121), (501, 112)
+ACCESS, WORK_READ_NAME = (898, 89), (847, 203)
+ADD_SWAP = (884, 29)
 OFFER_YES = (262, 75)
-SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (532, 170), (697, 412), (890, 220)
+SUMMARY_TAB, MAKE_SUMMARY, STOP_SUMMARY = (539, 109), (697, 378), (894, 164)
 # «Спробувати ще раз» after a failure
-TRY_AGAIN = (868, 243)
+TRY_AGAIN = (868, 187)
 # «Зробити ще раз»: the button, then «Швидко»
-SUMMARY_AGAIN = [(926, 170), (830, 205)]
+SUMMARY_AGAIN = [(931, 109), (830, 144)]
 # «Надіслати» in the question before a text goes to a server
 SEND = (680, 377)
 # Моделі, «Сервер для підсумків»: its row, «Від’єднати» with the names' switch above it, «Під’єднати» under one server found
-SERVER_ROW, DISCONNECT, CONNECT = (290, 238), (474, 380), (475, 489)
-MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL = (70, 427), (290, 181), (483, 337), (474, 363), (472, 363)
+SERVER_ROW, DISCONNECT, CONNECT = (290, 240), (511, 361), (505, 470)
+# the trash in the line of the model's name, then «Так, видалити» there
+MODELS_PAGE, QWEN, DOWNLOAD, CANCEL, DELETE_MODEL, DELETE_YES = (70, 427), (290, 183), (483, 318), (490, 344), (931, 29), (862, 29)
 
 
 # Система: «Змінити…», then «Перенести» and «Гаразд» in the window of the move
-SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 463), [(752, 319), (565, 323)], (697, 424), (710, 343)
+SYSTEM_PAGE, CHANGE_DATA, MOVE_DATA, MOVED_OK = (70, 463), [(752, 363), (565, 367)], (697, 424), (710, 343)
 STOP_MOVE = (699, 363)
 
 # Текст: «До моделі»; Моделі: the emoji's one
-TEXT_PAGE, TO_MODEL = (70, 225), (870, 91)
-DOWNLOAD_EMOJI = DELETE_EMOJI = (472, 283)
+TEXT_PAGE, TO_MODEL = (70, 225), (870, 135)
+DOWNLOAD_EMOJI = (483, 264)
 
 MODELS: Path | None = None
 # summary_model::BUILT_IN of the program
@@ -938,7 +939,7 @@ def download(m: Movo, _tmp: Path):
     m.check(sum((folder / f).stat().st_size for f in ("llama.zip", "model.gguf")) == 2772067299 and not list(folder.glob("*.part")), "every file whole")
     m.click(DELETE_MODEL)
     time.sleep(0.5)
-    m.click(DELETE_MODEL)  # «Так, видалити» in its place
+    m.click(DELETE_YES)
     m.check(until(lambda: not folder.exists() or size_of(folder) == 0, 30), "«Видалити» removes it")
 
 
@@ -972,9 +973,9 @@ def emoji(m: Movo, _tmp: Path):
     m.click(MODELS_PAGE)
     if m.shots and (shot := m.picture()):
         m.keep(shot, "emoji-ready")
-    m.click(DELETE_EMOJI)
+    m.click(DELETE_MODEL)
     time.sleep(0.5)
-    m.click(DELETE_EMOJI)  # «Так, видалити» in its place
+    m.click(DELETE_YES)
     m.check(until(lambda: size_of(folder) == 0, 30) and until(lambda: room() < without + 60, 20), "«Видалити» removes it, from the memory too")
 
 

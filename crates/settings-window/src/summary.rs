@@ -105,6 +105,8 @@ pub enum SummaryAction {
     /// for each of `SummaryView::changes`, whether the old one stays
     TakePicked(Vec<bool>),
     Copy,
+    /// to a file, in this one of `Form::record_formats`: answer as for `Hooks::record_save`
+    Save(usize),
 }
 
 #[derive(Default)]
@@ -229,6 +231,7 @@ pub(crate) fn connect(ui: &SettingsWindow) {
     g.on_make_as(|detailed| ask(|_| SummaryAction::Make(Some(detailed))));
     g.on_stop(|| ask(|_| SummaryAction::Stop));
     g.on_copy(|| ask(|_| SummaryAction::Copy));
+    g.on_save(|format| ask(|_| SummaryAction::Save(format.max(0) as usize)));
     g.on_keep(|part, at, was, text, who, due| {
         ask(|o| SummaryAction::Edit {
             part: SummaryPart::of(part),

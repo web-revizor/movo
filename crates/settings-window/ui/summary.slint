@@ -2,7 +2,7 @@
 // crates/settings-window/src/summary.rs.
 
 import { ScrollView } from "std-widgets.slint";
-import { Btn, Choice, IconBtn, Switch, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
+import { Btn, Choice, IconBtn, MenuEntry, OneOf, Switch, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
 import { PageText, Wear } from "look.slint";
 import { ChooseBar, PickBtns } from "record-compare.slint";
 import { SummaryServer } from "summary-server.slint";
@@ -72,6 +72,8 @@ export global Summary {
     callback make-as(bool);
     callback stop();
     callback copy();
+    // the format's number, as for the text
+    callback save(int);
     // part, place, its words before; its words now, who, when
     callback keep(int, int, string, string, int, string);
     callback pick(int, bool);
@@ -85,60 +87,87 @@ export global Summary {
     }
 }
 
-export component SummaryTabs inherits HorizontalLayout {
-    HorizontalLayout {
-        alignment: start;
-        horizontal-stretch: 1;
-        Btn {
-            small: true;
-            joined: 1;
-            text: @tr("Текст");
-            primary: !Summary.open;
-            clicked => { Summary.open = false; }
-        }
-        Btn {
-            small: true;
-            joined: 2;
-            text: Summary.state != 3 ? @tr("Підсумок") : Summary.percent >= 0 ? @tr("Підсумок · {} %", Math.round(Summary.percent)) : @tr("Підсумок…");
-            primary: Summary.open;
-            clicked => { Summary.open = true; }
-        }
+// over the text and the summary: which of them shows, and what can be done with it, in the same places for both
+export component RecordBar inherits HorizontalLayout {
+    // there is something to choose
+    in property <bool> tabbed;
+    in property <bool> text-there;
+    in property <bool> can-retry;
+    // the question about voices is open
+    in property <bool> asking;
+    in property <[MenuEntry]> formats;
+    // for a moment after it: 1 copied, 2 saved
+    in property <int> done;
+    callback copy();
+    // the format's number, -1: the usual one
+    callback save(int);
+    callback ask();
+    property <bool> of-summary: root.tabbed && Summary.open;
+    property <bool> usable: root.of-summary ? Summary.kept && Summary.state != 6 : root.text-there || root.can-retry;
+    property <bool> savable: root.of-summary ? Summary.state != 3 : root.text-there;
+    out property <bool> shown: root.tabbed || root.text-there || root.can-retry;
+    visible: root.shown;
+    spacing: 16px;
+    cross-axis-alignment: center;
+    OneOf {
+        visible: root.tabbed;
+        model: [@tr("Текст"), Summary.state != 3 ? @tr("Підсумок") : Summary.percent >= 0 ? @tr("Підсумок · {} %", Math.round(Summary.percent)) : @tr("Підсумок…")];
+        chosen: Summary.open ? 1 : 0;
+        picked(i) => { Summary.open = i == 1; }
     }
-    // what can be done with the summary there is
-    Rectangle {
-        property <bool> there: Summary.open && Summary.kept && Summary.state != 6;
-        width: tools.preferred-width;
-        opacity: self.there ? 1 : 0;
+    Rectangle { }
+    HorizontalLayout {
+        spacing: 6px;
+        opacity: root.usable ? 1 : 0;
         visible: self.opacity > 0.01;
         animate opacity { duration: 180ms; easing: ease-out; }
-        tools := HorizontalLayout {
-            spacing: 6px;
+        IconBtn {
+            visible: root.of-summary;
+            icon: OwnIcons.add;
+            tip: @tr("Додати пункт");
+            entries: [
+                { id: "1", text: @tr("Рішення") },
+                { id: "2", text: @tr("Завдання") },
+                { id: "3", text: @tr("Відкрите питання") },
+            ];
+            act(id) => { Summary.edit(id.to-float(), -1); }
+        }
+        IconBtn {
+            icon: root.done == 1 ? Icons.check : Icons.copy;
+            tip: root.done == 1 ? @tr("Скопійовано") : root.of-summary ? @tr("Копіювати підсумок") : @tr("Копіювати текст");
+            enabled: root.of-summary || root.text-there;
+            clicked => { root.copy(); }
+        }
+        HorizontalLayout {
             IconBtn {
-                icon: OwnIcons.add;
-                tip: @tr("Додати пункт");
-                entries: [
-                    { id: "1", text: @tr("Рішення") },
-                    { id: "2", text: @tr("Завдання") },
-                    { id: "3", text: @tr("Відкрите питання") },
-                ];
-                act(id) => { Summary.edit(id.to-float(), -1); }
+                icon: root.done == 2 ? Icons.check : Icons.save;
+                tip: root.done == 2 ? @tr("Збережено у файл") : root.of-summary ? @tr("Зберегти підсумок у файл") : @tr("Зберегти текст у файл");
+                enabled: root.savable;
+                clicked => { root.save(-1); }
             }
             IconBtn {
-                icon: Icons.copy;
-                tip: @tr("Копіювати підсумок");
-                clicked => { Summary.copy(); }
+                width: 20px;
+                height: Theme.shapes.icon-button;
+                icon: Icons.chevron;
+                icon-size: 14px;
+                tip: @tr("Зберегти в іншому форматі");
+                enabled: root.savable;
+                entries: root.formats;
+                act(i) => { root.save(i.to-float()); }
             }
-            IconBtn {
-                icon: Icons.again-sound;
-                icon-size: 20px;
-                tip: @tr("Зробити ще раз");
-                enabled: Summary.state != 3;
-                entries: [
-                    { id: "quick", text: @tr("Швидко") },
-                    { id: "detailed", text: @tr("Докладно, довше") },
-                ];
-                act(id) => { Summary.make-as(id == "detailed"); }
-            }
+        }
+        IconBtn {
+            icon: Icons.again-sound;
+            icon-size: 20px;
+            tip: root.of-summary ? @tr("Зробити підсумок ще раз") : @tr("Обробити ще раз");
+            active: root.asking && !root.of-summary;
+            enabled: root.of-summary ? Summary.state != 3 : root.can-retry;
+            entries: root.of-summary ? [
+                { id: "quick", text: @tr("Швидко") },
+                { id: "detailed", text: @tr("Докладно, довше") },
+            ] : [];
+            clicked => { root.ask(); }
+            act(id) => { Summary.make-as(id == "detailed"); }
         }
     }
 }

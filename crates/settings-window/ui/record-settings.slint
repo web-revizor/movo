@@ -1,6 +1,7 @@
 // How conversations are recorded and written, in a window over the records. `edited` after each change.
 
-import { Switch, Choice, Dialog } from "controls.slint";
+import { ScrollView } from "std-widgets.slint";
+import { Switch, Choice, OneOf, Dialog } from "controls.slint";
 import { Card, Line, Row } from "parts.slint";
 import { SummarySettings } from "summary-rules.slint";
 import { SummaryServer } from "summary-server.slint";
@@ -19,76 +20,93 @@ export component RecordSettings inherits Dialog {
     callback models();
     title: @tr("Налаштування запису");
     panel-width: 640px;
-    panel-height: 440px;
-    // a server makes no summaries by itself
-    tabs: SummaryServer.used ? [@tr("Запис"), @tr("Текст")] : [@tr("Запис"), @tr("Текст"), @tr("Підсумки")];
-    if root.tab == 0: Card {
-        Row {
-            title: @tr("Пропонувати запис, коли програма починає дзвінок");
-            note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
-            Switch {
-                checked <=> root.offer;
-                toggled => { root.edited(); }
+    changed tab => { rows.content-y = 0; }
+    VerticalLayout {
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: start;
+            OneOf {
+                // a server makes no summaries by itself
+                model: SummaryServer.used ? [@tr("Запис"), @tr("Текст")] : [@tr("Запис"), @tr("Текст"), @tr("Підсумки")];
+                chosen: root.tab;
+                picked(i) => { root.tab = i; }
             }
         }
-        Line { }
-        Row {
-            title: @tr("Прибирати луну з колонок");
-            note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
-            Switch {
-                checked <=> root.drop-echo;
-                toggled => { root.edited(); }
-            }
-        }
-        Line { }
-        Row {
-            title: @tr("Зберігати аудіо");
-            note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
-            Switch {
-                checked <=> root.keep-audio;
-                toggled => { root.edited(); }
-            }
-        }
-        Line { }
-        Row {
-            title: @tr("Видаляти записи разом із програмою");
-            note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
-            Switch {
-                checked <=> root.delete-on-uninstall;
-                toggled => { root.edited(); }
-            }
-        }
-    }
-    if root.tab == 2: SummarySettings {
-        models => { root.models(); }
-    }
-    if root.tab == 1: Card {
-        Row {
-            title: @tr("Розрізняти співрозмовників");
-            note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
-            Switch {
-                checked <=> root.speakers;
-                toggled => { root.edited(); }
-            }
-        }
-        Line { }
-        Row {
-            title: @tr("Мови розмов");
-            note: @tr("Для вбудованої моделі. Інші моделі розпізнають свої мови");
-            Choice {
-                width: 230px;
-                model: root.langs;
-                current-index <=> root.lang;
-                selected => { root.edited(); }
-            }
-        }
-        Line { }
-        Row {
-            title: @tr("Показувати текст під час запису");
-            note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
-            Switch {
-                checked <=> root.live-text;
-                toggled => { root.edited(); }
+        // one height for all of them: the window does not jump
+        rows := ScrollView {
+            height: 320px;
+            VerticalLayout {
+                alignment: start;
+                if root.tab == 0: Card {
+                    Row {
+                        title: @tr("Пропонувати запис, коли програма починає дзвінок");
+                        note: @tr("Telegram, Zoom, Teams та інші, що вмикають мікрофон");
+                        Switch {
+                            checked <=> root.offer;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                    Line { }
+                    Row {
+                        title: @tr("Прибирати луну з колонок");
+                        note: @tr("Щоб слова співрозмовника не записувалися як ваші. У навушниках можна вимкнути");
+                        Switch {
+                            checked <=> root.drop-echo;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                    Line { }
+                    Row {
+                        title: @tr("Зберігати аудіо");
+                        note: @tr("Близько 230 МБ на годину. Без аудіо зберігається лише текст");
+                        Switch {
+                            checked <=> root.keep-audio;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                    Line { }
+                    Row {
+                        title: @tr("Видаляти записи разом із програмою");
+                        note: @tr("Інакше після видалення Movo вони лишаються на комп'ютері");
+                        Switch {
+                            checked <=> root.delete-on-uninstall;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                }
+                if root.tab == 2: SummarySettings {
+                    models => { root.models(); }
+                }
+                if root.tab == 1: Card {
+                    Row {
+                        title: @tr("Розрізняти співрозмовників");
+                        note: @tr("Мовець 1, Мовець 2… у кожній розмові окремо");
+                        Switch {
+                            checked <=> root.speakers;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                    Line { }
+                    Row {
+                        title: @tr("Мови розмов");
+                        note: @tr("Для вбудованої моделі. Інші моделі розпізнають свої мови");
+                        Choice {
+                            width: 230px;
+                            model: root.langs;
+                            current-index <=> root.lang;
+                            selected => { root.edited(); }
+                        }
+                    }
+                    Line { }
+                    Row {
+                        title: @tr("Показувати текст під час запису");
+                        note: @tr("Навантажує комп'ютер під час дзвінка. Текст однаково з'явиться після запису");
+                        Switch {
+                            checked <=> root.live-text;
+                            toggled => { root.edited(); }
+                        }
+                    }
+                }
             }
         }
     }

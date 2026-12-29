@@ -2,9 +2,9 @@
 // by crates/settings-window/src/agents.rs.
 
 import { ScrollView } from "std-widgets.slint";
-import { Btn, Switch, Theme } from "controls.slint";
+import { Btn, OneOf, Switch, Theme } from "controls.slint";
 import { PageText } from "look.slint";
-import { Card } from "parts.slint";
+import { Card, TopLine } from "parts.slint";
 import { Cats, Note, Title } from "people.slint";
 
 // a category or a person with what is allowed (0, 1, 2: the place in the row's choices)
@@ -48,7 +48,7 @@ component RuleRow inherits HorizontalLayout {
     in property <bool> enabled;
     callback chosen(int);
     spacing: 8px;
-    height: 34px;
+    height: 38px;
     if root.marked: VerticalLayout {
         alignment: center;
         Rectangle {
@@ -66,19 +66,11 @@ component RuleRow inherits HorizontalLayout {
     }
     VerticalLayout {
         alignment: center;
-        HorizontalLayout {
-            for c[i] in root.choices: Btn {
-                small: true;
-                joined: i == 0 ? 1 : i == root.choices.length - 1 ? 2 : 3;
-                primary: root.rule.level == i;
-                enabled: root.enabled;
-                text: c;
-                clicked => {
-                    if root.rule.level != i {
-                        root.chosen(i);
-                    }
-                }
-            }
+        OneOf {
+            model: root.choices;
+            chosen: root.rule.level;
+            enabled: root.enabled;
+            picked(i) => { root.chosen(i); }
         }
     }
 }
@@ -290,16 +282,7 @@ export component AgentsPage inherits VerticalLayout {
     property <bool> three: self.room >= 1800px;
     callback open-record(string);
     spacing: 10px;
-    HorizontalLayout {
-        padding-left: 4px;
-        height: 26px;
-        PageText {
-            text: @tr("Агенти");
-            font-size: Theme.font-title;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-    }
+    TopLine { title: @tr("Агенти"); }
     HorizontalLayout {
         vertical-stretch: 1;
         spacing: 10px;

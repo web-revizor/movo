@@ -13,7 +13,7 @@ pub fn key(r: &Record) -> String {
     r.dir.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())
 }
 
-fn name(r: &Record) -> String {
+pub fn name(r: &Record) -> String {
     records::name(&r.meta)
 }
 
@@ -326,15 +326,16 @@ pub fn find(root: &Path, key: &str) -> Option<Record> {
     records::list(root).into_iter().find(|r| self::key(r) == key)
 }
 
-/// The file name the save dialog offers: the record's name and the start time, with `ext`; what Windows does not
-/// take in a file name is left out.
-pub fn file_name(r: &Record, ext: &str) -> String {
+/// The file name the save dialog offers: the record's name and the start time, then `what` ("": its text), with `ext`;
+/// what Windows does not take in a file name is left out.
+pub fn file_name(r: &Record, what: &str, ext: &str) -> String {
     let name: String = name(r).chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { ' ' } else { c }).collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     // a name of dots only would leave a file named by its extension alone
     let name = name.trim_matches('.').trim();
     let name = if name.is_empty() { tr("Розмова") } else { name };
-    format!("{name} {}.{ext}", key(r))
+    let what = if what.is_empty() { String::new() } else { format!(" {what}") };
+    format!("{name} {}{what}.{ext}", key(r))
 }
 
 /// What a record can be saved as: (extension, its name in menus), in the order of `RECORD_FORMATS`.
@@ -613,7 +614,7 @@ mod tests {
         let r = record(&d, State::Done, Some("Zoom"));
         assert_eq!(find(&d, &key(&r)), Some(r.clone()));
         assert_eq!(find(&d, "nope"), None);
-        let n = file_name(&r, "txt");
+        let n = file_name(&r, "", "txt");
         assert!(n.starts_with("Zoom ") && n.ends_with(".txt") && !n.contains(':'), "{n}");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -634,7 +635,7 @@ mod tests {
         let now = PassesNow { running: Some((r.dir.clone(), records::Shown::default())), waiting: vec![] };
         assert_eq!(card(&list, &now).unwrap().title, given);
         // what Windows does not take in a file name is gone; the rest stays as typed
-        let n = file_name(&list[0], "md");
+        let n = file_name(&list[0], "", "md");
         assert_eq!(n, format!("План «Q1» бюджет п'ятниця ’ʼ C temp x {}.md", key(&r)));
         // blank: the program's name again
         records::retitle(&mut r, "  \n ").unwrap();
@@ -688,7 +689,8 @@ mod tests {
         let d = root("signs");
         let mut r = record(&d, State::Done, None);
         records::retitle(&mut r, "..?*..").unwrap();
-        assert_eq!(file_name(&records::list(&d)[0], "txt"), format!("Розмова {}.txt", key(&r)));
+        assert_eq!(file_name(&records::list(&d)[0], "", "txt"), format!("Розмова {}.txt", key(&r)));
+        assert_eq!(file_name(&records::list(&d)[0], "підсумок", "md"), format!("Розмова {} підсумок.md", key(&r)), "not over the text's file");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -1008,3 +1008,9 @@ msgstr "Remember dictations: on"
 
 msgid "Запам'ятовувати диктовки: вимкнено"
 msgstr "Remember dictations: off"
+
+msgid "підсумок"
+msgstr "summary"
+
+msgid "Підсумку вже немає"
+msgstr "The summary is no longer there"

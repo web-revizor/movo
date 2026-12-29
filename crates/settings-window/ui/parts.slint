@@ -9,6 +9,8 @@ export component TitleEdit inherits Rectangle {
     in property <string> title;
     in property <bool> editing;
     in property <bool> small;
+    // said after the name, whole; gone while the name is edited
+    in property <string> note;
     callback start();
     // the tick, Enter or the field left: keep the typed name; Esc: drop it
     callback commit();
@@ -39,6 +41,12 @@ export component TitleEdit inherits Rectangle {
                 tip: @tr("Перейменувати");
                 clicked => { root.start(); }
             }
+        }
+        PageText {
+            text: root.note;
+            font-size: 12px;
+            vertical-alignment: center;
+            color: Theme.on-surface.with-alpha(0.65);
         }
         Rectangle { horizontal-stretch: 1; }
     }
@@ -77,6 +85,47 @@ export component TitleEdit inherits Rectangle {
                 clicked => { root.commit(); }
             }
         }
+    }
+}
+
+export component HeadName inherits PageText {
+    font-size: Theme.font-title;
+    font-weight: 600;
+    vertical-alignment: center;
+    overflow: elide;
+    horizontal-stretch: 1;
+}
+
+// the line over a column of a page, level with those of the other columns: the name of what is under it, its buttons
+export component HeadLine inherits HorizontalLayout {
+    height: 34px;
+    // an empty one would narrow its whole column
+    max-width: 10000px;
+    padding-left: 4px;
+    spacing: 8px;
+    cross-axis-alignment: center;
+}
+
+// the first line of every page: its name on the left, its buttons on the right
+export component TopLine inherits HeadLine {
+    in property <string> title;
+    HeadName { text: root.title; }
+    @children
+}
+
+// what unfolds under the line over it and takes no room folded
+export component Fold inherits Rectangle {
+    in property <bool> open;
+    height: root.open ? inside.preferred-height + 10px : 0px;
+    opacity: root.open ? 1 : 0;
+    visible: self.height > 0;
+    clip: true;
+    animate height, opacity { duration: 180ms; easing: ease-out; }
+    inside := VerticalLayout {
+        // 3 px under it are for a focus ring
+        y: 7px;
+        height: self.preferred-height;
+        @children
     }
 }
 

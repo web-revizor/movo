@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Btn, Switch, Theme, Icons } from "controls.slint";
+import { Btn, OneOf, Switch, Theme, Icons } from "controls.slint";
 import { PageText, Wear } from "look.slint";
 
 // a line of two texts compared; `kind`: 0 the same in both, 1 changed, 2 lines left out (`note` says how many)
@@ -65,19 +65,11 @@ export component PickBtns inherits HorizontalLayout {
     in property <int> picked;
     callback pick(bool);
     alignment: start;
-    Btn {
-        small: true;
-        joined: 1;
-        primary: root.picked == 1;
-        text: @tr("Старе");
-        clicked => { root.pick(true); }
-    }
-    Btn {
-        small: true;
-        joined: 2;
-        primary: root.picked == 0;
-        text: @tr("Нове");
-        clicked => { root.pick(false); }
+    OneOf {
+        model: [@tr("Старе"), @tr("Нове")];
+        // some of each: neither
+        chosen: root.picked == 1 ? 0 : root.picked == 0 ? 1 : -1;
+        picked(i) => { root.pick(i == 0); }
     }
 }
 
@@ -341,6 +333,7 @@ export component RecordCompare inherits VerticalLayout {
         }
     }
     ChooseBar {
+        vertical-stretch: 0;
         picked: root.picked;
         mixed: root.mixed;
         all-old: root.all-old;

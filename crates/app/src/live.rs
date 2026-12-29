@@ -930,6 +930,39 @@ fn show_page(p: Page) {
     }
 }
 
+/// Asks where to put a record's text or summary and writes it there with `write`; the format it was saved in is the one
+/// offered from then on. `asked`: its number, `named`: the file's name for an extension.
+fn save_file(
+    root: &Path,
+    key: String,
+    asked: usize,
+    tx: &Sender<Event>,
+    named: fn(&records::Record, &str) -> String,
+    write: fn(&records::Record, &Path, bool) -> Result<(), String>,
+) {
+    let formats = records_ui::formats();
+    let Some((ext, _)) = formats.get(asked).cloned() else { return };
+    // the asked format first in the dialog; a type picked there decides
+    let mut types = formats.clone();
+    types.rotate_left(asked);
+    let (root, tx) = (root.to_path_buf(), tx.clone());
+    pill::on_ui(move || {
+        let Some(r) = records_ui::find(&root, &key) else { return };
+        let Some(path) = settings_window::save_dialog(&named(&r, &ext), &types) else { return };
+        // as it is now, not as before the dialog
+        let Some(r) = records_ui::find(&root, &key) else { return };
+        let used = records_ui::format_of(&path, asked);
+        match write(&r, &path, formats[used].0 == "txt") {
+            Ok(()) => {
+                settings_window::record_saved();
+                settings_window::record_format(used);
+                let _ = tx.send(Event::RecordFormat(used));
+            }
+            Err(e) => win::error_box(&trf("Не вдалося зберегти: {}", &[&e])),
+        }
+    });
+}
+
 /// The summary of the open record as it is now, without the rest of its page.
 fn refresh_summary(c: &Controller<Live>) {
     let Some(r) = c.parts.shown.as_ref().and_then(|key| records_ui::find(c.parts.records.root(), key)) else { return };
@@ -1111,25 +1144,7 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
             refresh_records(c);
         }
         Event::RecordSave(key, asked) => {
-            let formats = records_ui::formats();
-            let Some((ext, _)) = formats.get(asked).cloned() else { return };
-            // the asked format first in the dialog; a type picked there decides
-            let mut types = formats.clone();
-            types.rotate_left(asked);
-            let tx = tx.clone();
-            pill::on_ui(move || {
-                let Some(r) = records_ui::find(&root, &key) else { return };
-                let Some(path) = settings_window::save_dialog(&records_ui::file_name(&r, &ext), &types) else { return };
-                let used = records_ui::format_of(&path, asked);
-                match records::export(&r, &path, formats[used].0 == "txt") {
-                    Ok(()) => {
-                        settings_window::record_saved();
-                        settings_window::record_format(used);
-                        let _ = tx.send(Event::RecordFormat(used));
-                    }
-                    Err(e) => win::error_box(&trf("Не вдалося зберегти: {}", &[&e])),
-                }
-            });
+            save_file(&root, key, asked, tx, |r, ext| records_ui::file_name(r, "", ext), records::export);
         }
         Event::RecordDelete(key) => {
             c.parts.player.depart(&key);
@@ -1180,6 +1195,12 @@ fn record_asked(c: &mut Controller<Live>, ev: Event, tx: &Sender<Event>) {
                         c.parts.summaries.add(r.dir, detailed);
                     }
                     SummaryAction::Stop => c.parts.summaries.stop(&r.dir),
+                    SummaryAction::Save(asked) => {
+                        if summary_ui::savable(&summary_view(c, &r)) {
+                            save_file(&root, key, asked, tx, |r, ext| records_ui::file_name(r, tr("підсумок"), ext), summary_ui::export);
+                        }
+                        return;
+                    }
                     SummaryAction::Copy => {
                         let Some(text) = summary_ui::text(&r) else { return };
                         let put = input::paste::put(&[input::paste::text_item(&text)], false);

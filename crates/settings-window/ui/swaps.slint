@@ -4,7 +4,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Btn, IconBtn, Switch, Theme, Icons, TextLine } from "controls.slint";
 import { PageText } from "look.slint";
-import { Card, Line, Half } from "parts.slint";
+import { Card, Line, Half, TopLine } from "parts.slint";
 import { Note, Popover, Title } from "people.slint";
 
 export struct SwapRow {
@@ -240,17 +240,9 @@ export component SwapsPage inherits VerticalLayout {
     // the switches and the trial beside the list
     in property <bool> wide;
     spacing: 10px;
-    HorizontalLayout {
-        padding-left: 4px;
+    TopLine {
+        title: @tr("Заміни");
         padding-right: 12px;
-        spacing: 8px;
-        PageText {
-            text: @tr("Заміни");
-            font-size: Theme.font-title;
-            font-weight: 600;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
         if Swaps.broken == "": Btn {
             small: true;
             primary: true;

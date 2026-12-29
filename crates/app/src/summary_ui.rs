@@ -1,5 +1,7 @@
 //! A record's summary in the words its page shows.
 
+use std::path::Path;
+
 use records::{Record, State};
 use settings_window::{SummaryAction, SummaryChange, SummaryLine, SummaryPart, SummaryPoint, SummaryState, SummaryView};
 use summary::compare::{self, Choice};
@@ -196,6 +198,46 @@ fn changes(old: &Summary, new: &Summary, talk: &Talk) -> Vec<SummaryChange> {
     compare::changes(old, new).iter().map(one).collect()
 }
 
+/// The summary can be saved: it is there, and neither being made nor one of two to choose from.
+pub fn savable(v: &SummaryView) -> bool {
+    v.kept && !matches!(v.state, SummaryState::Working { .. } | SummaryState::Choose)
+}
+
+/// Writes the summary to `path`, whole or not at all: Markdown, or plain text as it is copied.
+pub fn export(r: &Record, path: &Path, plain: bool) -> Result<(), String> {
+    let gone = || tr("Підсумку вже немає").to_string();
+    // since the dialog opened another one may have been made
+    if !savable(&view(r, None, true)) {
+        return Err(gone());
+    }
+    records::write_atomic(path, written(r, plain).ok_or_else(gone)?.as_bytes())
+}
+
+fn written(r: &Record, plain: bool) -> Option<String> {
+    let name = crate::records_ui::name(r);
+    if plain {
+        return Some(format!("{name}\n\n{}", text(r)?));
+    }
+    let mut out = format!("# {name}\n");
+    let mut points = false;
+    let (s, talk) = summaries::of(r).ok()??;
+    for l in lines(&s, &talk) {
+        // a paragraph or a list begins after an empty line
+        let list = matches!(&l, SummaryLine::Point(p) if p.part != SummaryPart::About);
+        if !(list && points) {
+            out.push('\n');
+        }
+        points = list;
+        match l {
+            SummaryLine::Heading(t) => out += &format!("## {t}\n"),
+            SummaryLine::Point(p) if p.part == SummaryPart::About => out += &format!("{}\n", p.text),
+            SummaryLine::Point(p) if p.note.is_empty() => out += &format!("- {}\n", p.text),
+            SummaryLine::Point(p) => out += &format!("- {} ({})\n", p.text, p.note),
+        }
+    }
+    Some(out)
+}
+
 /// The summary to paste elsewhere.
 pub fn text(r: &Record) -> Option<String> {
     let (s, talk) = summaries::of(r).ok()??;
@@ -227,7 +269,7 @@ pub fn change(r: &Record, action: SummaryAction) -> Result<bool, String> {
         SummaryAction::KeepOld => choose(Choice::Old),
         SummaryAction::TakeNew => choose(Choice::New),
         SummaryAction::TakePicked(old) => choose(Choice::Some(old)),
-        SummaryAction::Make(_) | SummaryAction::Stop | SummaryAction::Copy => Ok(true),
+        SummaryAction::Make(_) | SummaryAction::Stop | SummaryAction::Copy | SummaryAction::Save(_) => Ok(true),
     }
 }
 
@@ -274,6 +316,58 @@ mod tests {
         std::fs::write(r.dir.join(summary::FILE), "{").unwrap();
         assert!(matches!(view(&r, None, true).state, SummaryState::Failed(_)));
         std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_saved_summary_is_whole_or_not_there() {
+        let odd = "О’Ніл \"Ко\" C:\\Нова\\тека <b a=\"1\"> # *не* `розмітка`\nдругий рядок";
+        for (n, plain) in [(0, false), (1, true)] {
+            let (d, mut r) = record(&format!("export-{n}"), State::Done);
+            records::retitle(&mut r, "Каталог «Q1»").unwrap();
+            let path = d.join("файл.out");
+            let there = || std::fs::read_to_string(&path).ok();
+            let only = |n: usize| assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().path().is_file()).count(), n, "nothing left beside it");
+            assert!(export(&r, &path, plain).is_err() && there().is_none(), "no summary, no file");
+            only(0);
+            let of = Talk::of(&r).mark();
+            let full = Summary { of, about: odd.into(), about_edited: true, decisions: vec![Point { text: odd.into(), ..Default::default() }, Point { text: "Два".into(), ..Default::default() }], ..some() };
+            full.save(&r).unwrap();
+            assert!(savable(&view(&r, None, false)));
+            std::fs::write(&path, "що тут було").unwrap();
+            export(&r, &path, plain).unwrap();
+            let task = "- Подзвонити (Мовець 2 · завтра · перевірте за розмовою)\n";
+            assert_eq!(there().unwrap(), if plain {
+                format!("Каталог «Q1»\n\nГоловне\n{odd}\n\nРішення\n- {odd}\n- Два\n\nЗавдання\n{task}")
+            } else {
+                format!("# Каталог «Q1»\n\n## Головне\n\n{odd}\n\n## Рішення\n\n- {odd}\n- Два\n\n## Завдання\n\n{task}")
+            });
+            if plain {
+                assert!(there().unwrap().ends_with(&text(&r).unwrap()), "the file says what is copied");
+            }
+            only(1);
+            let before = there();
+            // old, failed with this one kept: it is still the record's
+            let failed = || Failure { why: Error::Server(Fault::Down), server: None };
+            assert!(savable(&view(&r, Some(Stage::Failed(failed())), true)));
+            for s in [Stage::Waiting, Stage::Starting, Stage::NoRoomYet] {
+                assert!(!savable(&view(&r, Some(s), true)), "being made");
+            }
+            // nowhere to write: said, and nothing appears
+            assert!(export(&r, &d.join("немає").join("файл"), plain).is_err());
+            let locked = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 1).open(&path).unwrap();
+            assert!(export(&r, &path, plain).is_err(), "another program holds the file");
+            drop(locked);
+            assert_eq!(there(), before);
+            only(1);
+            compare::keep(&r, &Talk::of(&r), &Summary { about: "інше".into(), ..some() }).unwrap();
+            assert!(!savable(&view(&r, None, true)) && export(&r, &path, plain).is_err(), "two to choose from");
+            assert_eq!(there(), before);
+            compare::drop_new(&r).unwrap();
+            std::fs::write(r.dir.join(summary::FILE), "{").unwrap();
+            assert!(export(&r, &path, plain).is_err(), "a broken one");
+            assert_eq!(there(), before);
+            std::fs::remove_dir_all(d).unwrap();
+        }
     }
 
     #[test]

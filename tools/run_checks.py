@@ -90,6 +90,9 @@ FULL = [
                                                                        "--check", BRAND_SNAPSHOTS, "--look", "brand")),
     *((f"settings window by real keys, half {n} (show --keys {n})", hidden(1024, 300, ROOT / "target" / "release" / "examples" / "show.exe",
                                                                            "--keys", n)) for n in "12"),
+    *((f"every page begins at one height and fits, {' '.join(look)} (show --pages)", hidden(1500, 150, ROOT / "target" / "release" / "examples" / "show.exe",
+                                                                                           "--pages", "-", *look))
+      for look in (("--look", "brand"), ("--look", "brand", "--lang", "en"), ("--theme", "light"), ("--theme", "light", "--lang", "en"))),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("music during dictation", low(*py(ROOT / "tools" / "check_music.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),
