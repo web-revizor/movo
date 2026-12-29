@@ -122,7 +122,9 @@ fn wrong_on(name: &str) -> Option<String> {
 fn top(w: usize, h: usize, px: &[u8], x: usize) -> Option<usize> {
     let at = |x: usize, y: usize| &px[(y * w + x) * 4..(y * w + x) * 4 + 3];
     let ground = at(w - 6, TOP - 6);
-    (TOP - 8..h).find(|y| at(x, *y) != ground)
+    // on a dark ground what is darker still is the shadow of a button over it
+    let dark = ground.iter().all(|c| *c < 128);
+    (TOP - 8..h).find(|y| if dark { at(x, *y).iter().zip(ground).any(|(a, b)| a > b) } else { at(x, *y) != ground })
 }
 
 /// The card of the data folder holds its text: free lines over the card, then free lines in it over the text.

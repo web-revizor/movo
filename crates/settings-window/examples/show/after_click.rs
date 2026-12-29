@@ -99,6 +99,11 @@ pub fn tab_at(name: &str) -> Option<(f32, f32)> {
     parts(AccessibleRole::Tab).into_iter().find(|p| p.name == name && p.at.0 > 440.0).map(|p| p.at)
 }
 
+/// The segments and tabs right of the menu, by name and middle.
+pub fn tabs() -> Vec<(String, (f32, f32))> {
+    parts(AccessibleRole::Tab).into_iter().filter(|p| p.at.0 > 181.0).map(|p| (p.name, p.at)).collect()
+}
+
 /// What the keyboard is on is the search over the list of records.
 fn in_search() -> bool {
     w(|ui| WindowInner::from_pub(ui.window()).focus_item.borrow().upgrade().is_some_and(|i| said(&i, Said::Label) == "Пошук у записах")) == Some(true)

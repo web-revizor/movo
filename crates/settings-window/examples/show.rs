@@ -1029,9 +1029,6 @@ fn main() {
         let i = *step.borrow();
         *step.borrow_mut() += 1;
         use settings_window::with_window as w;
-        if (0..=4).contains(&i) {
-            w(|ui| ui.set_page(i + 1));
-        }
         if i == 0 {
             // the Текст section's picture shows the fixed choices too; they have come by then
             w(|ui| ui.set_fit_text(false));
@@ -1040,7 +1037,14 @@ fn main() {
             w(|ui| ui.set_fit_text(true));
         }
         match i {
-            1..=5 => shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]),
+            0 => { w(|ui| ui.set_page(1)); }
+            // the picture before the next section: that one shows at once
+            1..=5 => {
+                shot(["button", "text", "microphone", "pill", "system"][i as usize - 1]);
+                if i < 5 {
+                    w(|ui| ui.set_page(i + 1));
+                }
+            }
             6 => {
                 ok(*previews.borrow() == [Some(4), None], "the Пігулка section shows the pill, leaving it hides it");
                 w(|ui| ui.set_page(1));
@@ -2665,6 +2669,8 @@ mod tour {
     use slint::platform::{Key, PointerEventButton, WindowEvent};
     use slint::{ComponentHandle, LogicalPosition};
 
+    use super::moves;
+
     const FPS: u32 = 30;
 
     /// One tour: its length, where the pointer is at a frame (window logical pixels; between two points it eases in
@@ -2734,6 +2740,31 @@ mod tour {
         /// Frames the new name is typed at, one letter each, then Enter.
         pub const TYPE_FROM: u32 = 140;
         pub const TYPE_STEP: u32 = 5;
+    }
+
+    /// Segments switched there and back: the text and the summary of a record, then two rules of Агенти.
+    mod segments {
+        pub const LENGTH: u32 = 225;
+        pub const PATH: &[(u32, f32, f32)] = &[
+            (0, 600.0, 250.0),
+            (6, 600.0, 250.0),
+            (22, 545.0, 113.0),
+            (46, 545.0, 113.0),
+            (56, 477.0, 113.0),
+            (80, 477.0, 113.0),
+            (98, 72.0, 129.0),
+            (106, 72.0, 129.0),
+            (126, 695.0, 203.0),
+            (150, 695.0, 203.0),
+            (162, 850.0, 203.0),
+            (184, 850.0, 203.0),
+            (194, 850.0, 243.0),
+            (LENGTH, 850.0, 243.0),
+        ];
+        pub const PRESSES: &[(u32, bool)] =
+            &[(26, true), (28, false), (60, true), (62, false), (102, true), (104, false), (130, true), (132, false), (164, true), (166, false), (196, true), (198, false)];
+        /// The program answers the rules this much after the press is let go.
+        pub const ANSWERS: [u32; 3] = [134, 168, 200];
     }
 
     /// Текст: switch «Підлаштовувати текст під поле» on.
@@ -3232,6 +3263,30 @@ mod tour {
         }
     }
 
+    fn segments_script() -> Script {
+        use segments::*;
+        use settings_window::{AgentsView, Allowed};
+        super::show_records();
+        super::show_talk();
+        settings_window::people(super::contacts());
+        settings_window::summary(super::summary_view(super::SummaryState::Ready { outdated: false, same: false }, 7));
+        settings_window::agents(super::agents_on());
+        settings_window::with_window(|ui| ui.set_page(0));
+        let rules = |work: Allowed, home: Allowed| settings_window::agents(AgentsView { categories: vec![(1, work), (2, home)], ..super::agents_on() });
+        Script {
+            length: LENGTH,
+            path: PATH,
+            presses: PRESSES,
+            whatsnew: false,
+            at: Box::new(move |f| match ANSWERS.iter().position(|a| *a == f) {
+                Some(0) => rules(Allowed::Nothing, Allowed::Read),
+                Some(1) => rules(Allowed::Name, Allowed::Read),
+                Some(2) => rules(Allowed::Name, Allowed::Name),
+                _ => {}
+            }),
+        }
+    }
+
     fn text_script() -> Script {
         use text::*;
         settings_window::with_window(|ui| ui.set_page(2));
@@ -3486,6 +3541,7 @@ mod tour {
             "models" => models_script(),
             "word" => word_script(),
             "agents" => agents_script(),
+            "segments" => segments_script(),
             _ => settings_script(),
         };
         // written on another thread: a slow disk never holds the frame timer
@@ -3496,6 +3552,8 @@ mod tour {
             }
         }));
         let mut pictures = Some(pictures);
+        // this one moves by the frames, not by the clock: smooth however slowly they are drawn (nothing in it waits for a timer)
+        let mut own = (name == "segments").then(moves::Clock::new);
         let track: Rc<RefCell<Vec<String>>> = Rc::default();
         let frame = Rc::new(RefCell::new(0u32));
         let start = Instant::now();
@@ -3538,6 +3596,9 @@ mod tour {
                 settings_window::with_window(|ui| send(ui.window()));
             }
             (script.at)(f);
+            if let Some(clock) = &mut own {
+                clock.pass(1000 * u64::from(f + 1) / u64::from(FPS) - 1000 * u64::from(f) / u64::from(FPS));
+            }
             track.borrow_mut().push(format!("{{\"x\":{x:.1},\"y\":{y:.1},\"down\":{down}}}"));
             let shot = if script.whatsnew { settings_window::whatsnew::snapshot() } else { settings_window::snapshot() };
             if let (Some((w, h, px)), Some(pictures)) = (shot, &pictures) {
