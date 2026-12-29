@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // Buttons that open a menu, give way to their neighbours or answer by themselves. All texts come from the program.
@@ -102,7 +102,7 @@ export component SplitBtn inherits Rectangle {
     Rectangle {
         x: -40px;
         y: -40px;
-        width: main-side.width + 40px;
+        width: main-side.width + 40px - Look.gap(root.look);
         height: root.height + 80px;
         clip: true;
         main := Btn {
@@ -147,22 +147,32 @@ export component SplitBtn inherits Rectangle {
             }
             reject
         }
-        arrow := Btn {
-            width: root.arrow-width;
-            icon: root.menu-open ? Icons.up : Icons.chevron;
-            tip: root.more-tip;
-            tip-above: root.tip-above;
-            enabled: root.enabled;
-            primary: root.primary;
-            danger: root.danger;
-            small: root.small;
-            joined: 2;
-            accessible-expandable: true;
-            accessible-expanded: root.menu-open;
-            clicked => { root.open(false); }
+        // a shadow is cut off at the line, so that it does not fall on the other half
+        Rectangle {
+            y: -40px;
+            width: root.arrow-width + 40px;
+            height: root.height + 80px;
+            x: 0;
+            clip: Look.gap(root.look) > 0px;
+            arrow := Btn {
+                x: 0;
+                y: 40px;
+                width: root.arrow-width;
+                icon: root.menu-open ? Icons.up : Icons.chevron;
+                tip: root.more-tip;
+                tip-above: root.tip-above;
+                enabled: root.enabled;
+                primary: root.primary;
+                danger: root.danger;
+                small: root.small;
+                joined: 2;
+                accessible-expandable: true;
+                accessible-expanded: root.menu-open;
+                clicked => { root.open(false); }
+            }
         }
         // the line between them where the look of the button has no edge
-        if root.look.edge.alpha == 0: Rectangle {
+        if root.look.edge.alpha == 0 && Look.gap(root.look) == 0px: Rectangle {
             x: 0;
             width: 1px;
             background: root.look.text.with-alpha(0.3);

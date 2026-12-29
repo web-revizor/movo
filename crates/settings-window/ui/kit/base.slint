@@ -1,10 +1,10 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // What every part of the kit's Slint side stands on: sizes and colours by role, the focus ring, the outline icons, the
 // hint, and where the window ends.
 
-import { Theme } from "theme.slint";
+import { Theme, ButtonLook } from "theme.slint";
 
 export global Look {
     // a field-row control (buttons, fields, selects, segments)
@@ -41,6 +41,15 @@ export global Look {
     public pure function arrow(small: bool) -> length {
         return small ? Theme.shapes.arrow-small : Theme.shapes.arrow;
     }
+    // between joined buttons that have a shadow and no edge
+    public pure function gap(look: ButtonLook) -> length {
+        return look.glow-y > 0px && look.edge.alpha == 0 ? 1px : 0px;
+    }
+    // how much lower than the middle of a line the middle of its capitals is, from the `font-metrics` of the text (`descent` is below 0).
+    // A font that does not tell how high they are is left as it is
+    public pure function low(ascent: length, descent: length, capital: length) -> length {
+        return capital <= 0px ? 0px : (ascent + descent - capital) / 2;
+    }
     // the height of `Tabs`
     out property <length> tab-height: Theme.shapes.joined ? self.small-height : self.height;
 }
@@ -65,6 +74,14 @@ export component FocusRing inherits Rectangle {
     border-radius: r + 3px;
     border-width: shown ? 2px : 0;
     border-color: Theme.focus;
+}
+
+// one line of text whose capitals stand in the middle of the height it is given, in any font, size and scale of the screen. Slint puts
+// the line box there, and in most fonts the room over the capitals is larger than the one under them
+export component MidText inherits Text {
+    out property <length> low: Look.low(self.font-metrics.ascent, self.font-metrics.descent, self.font-metrics.cap-height);
+    y: -self.low;
+    vertical-alignment: center;
 }
 
 // what a program sets on a part from outside goes before the part's own look, though that is drawn inside of it: the root of the part

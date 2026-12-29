@@ -1,10 +1,10 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // Fields beside the plain ones of controls.slint. All texts come from the program.
 
 import { Theme } from "theme.slint";
-import { Look, Own, Find, Icons, Icon, Focus, FocusRing } from "base.slint";
+import { Look, MidText, Own, Find, Icons, Icon, Focus, FocusRing } from "base.slint";
 import { Btn, IconBtn, TextField, Scroll, FieldMenu } from "controls.slint";
 
 // a key or a token of an outside service. The stored one is shown by its end (`tail`) or not at all and is replaced, not
@@ -57,16 +57,16 @@ export component SecretField inherits Rectangle {
         accessible-role: AccessibleRole.text;
         accessible-label: root.label;
         accessible-value: shown.text;
-        shown := Text {
+        shown := MidText {
             x: Theme.shapes.field-side;
             width: parent.width - 2 * Theme.shapes.field-side - (root.stored ? replace.width : 0px);
             height: parent.height;
             text: root.locked ? root.locked-text : root.tail != "" ? "••••••••" + root.tail : root.stored-text;
             font-size: Look.font;
             color: root.locked ? Theme.on-surface-variant : Look.text;
-            vertical-alignment: center;
             overflow: elide;
             accessible-role: none;
+            accessible-label: "";
         }
     }
     replace := Btn {
@@ -480,7 +480,7 @@ export component EditableText inherits Rectangle {
         border-width: Own.width(root.border-width, 1px);
         border-color: Own.edge(root.border-color, root.editing ? Theme.primary : root.enabled && (ta.has-hover || pencil.seen) ? Theme.field-line-hot : transparent);
         animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
-        shown := Text {
+        shown := MidText {
             visible: !root.editing;
             x: root.pad;
             width: min(self.preferred-width, root.width - 2 * root.pad - 28px);
@@ -489,7 +489,6 @@ export component EditableText inherits Rectangle {
             font-size: root.size;
             font-weight: root.title ? 600 : 400;
             color: Look.text;
-            vertical-alignment: center;
             overflow: elide;
         }
         ta := TouchArea {
@@ -534,6 +533,7 @@ export component EditableText inherits Rectangle {
             visible: root.editing;
             input := TextInput {
                 accessible-label: root.edit-tip;
+                y: -Look.low(self.font-metrics.ascent, self.font-metrics.descent, self.font-metrics.cap-height);
                 height: root.height;
                 width: max(parent.width, self.preferred-width + 2px);
                 x: min(0px, max(parent.width - self.width, parent.width - self.at - 4px));

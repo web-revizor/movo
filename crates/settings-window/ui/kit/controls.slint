@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -7,7 +7,7 @@
 // IconAction, Select, SegmentedControl, Toggle, Input, Tabs); the default sizes come from the admin tokens.
 
 import { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics } from "theme.slint";
-import { Look, Own, Find, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow, Tall } from "base.slint";
+import { Look, Own, Find, MidText, Focus, FocusMark, FocusRing, Icons, Icon, Bar, Hint, Place, AppWindow, Tall } from "base.slint";
 import { ActionMenu, MenuEntry, MenuHolder } from "menu.slint";
 export { Theme, Looks, Shapes, ShapeSet, Distinct, ColorSet, ButtonLook, Basics, Look, Icons, Icon, Place, AppWindow, ActionMenu, MenuEntry }
 
@@ -76,10 +76,11 @@ export component Btn inherits Rectangle {
         background: Own.fill(root.background, bare ? transparent : !enabled ? look.fill-off : ta.pressed ? look.fill-down : hot ? look.fill-hot : look.fill);
         border-width: Own.width(root.border-width, 1px);
         border-color: Own.edge(root.border-color, bare ? transparent : !enabled ? look.edge-off : hot ? look.edge-hot : look.edge);
-        drop-shadow-blur: !enabled || bare ? 0 : hot ? look.glow-size-hot : look.glow-size;
+        drop-shadow-blur: !enabled || bare ? 0 : ta.pressed ? look.glow-size-down : hot ? look.glow-size-hot : look.glow-size;
         drop-shadow-color: !enabled || bare ? transparent : hot ? look.glow-hot : look.glow;
+        drop-shadow-offset-y: ta.pressed ? look.glow-y-down : look.glow-y;
         opacity: Own.fade(root.opacity, enabled ? 1 : look.faded);
-        animate background, border-color, drop-shadow-blur, drop-shadow-color { duration: Theme.slow; easing: Theme.standard; }
+        animate background, border-color, drop-shadow-blur, drop-shadow-color, drop-shadow-offset-y { duration: Theme.slow; easing: Theme.standard; }
         // the light over the fill
         Rectangle {
             border-top-left-radius: parent.border-top-left-radius;
@@ -88,16 +89,15 @@ export component Btn inherits Rectangle {
             border-bottom-right-radius: parent.border-bottom-right-radius;
             background: !root.enabled || root.bare ? transparent : root.hot ? root.look.sheen-hot : root.look.sheen;
         }
-        label := Text {
+        label := MidText {
             x: root.plain ? 0 : (parent.width - self.width + root.lead - root.trail) / 2;
             width: root.plain ? parent.width : min(self.preferred-width, max(0px, parent.width - root.lead - root.trail - root.side));
-            y: -Theme.shapes.text-lift;
+            y: -self.low - Theme.shapes.text-lift;
             text: root.text;
             font-size: Look.button-font(root.small);
             font-weight: Theme.shapes.button-weight;
             color: !root.enabled ? root.look.text-off : root.bare && root.text-color.alpha > 0 ? root.text-color : root.look.text;
             horizontal-alignment: center;
-            vertical-alignment: center;
             overflow: elide;
             height: parent.height;
             animate color { duration: Theme.fast; }
@@ -181,6 +181,7 @@ export component IconBtn inherits Rectangle {
     property <bool> framed: Theme.shapes.icon-framed && !flat && !primary;
     property <bool> grounded: primary || framed;
     property <ButtonLook> look: primary ? Theme.button-primary : Theme.button-plain;
+    property <bool> lies: grounded && enabled && look.glow-y > 0px;
     width: small ? Theme.shapes.icon-button-small : Theme.shapes.icon-button;
     height: self.width;
     border-radius: round ? self.width / 2 : Look.round(Theme.shapes.icon-radius, self.width);
@@ -206,6 +207,15 @@ export component IconBtn inherits Rectangle {
     background: Own.none;
     border-width: Own.line;
     border-color: Own.none;
+    // only a shadow: a glow is for buttons with a text
+    if root.lies: Rectangle {
+        border-radius: root.border-radius;
+        background: root.look.fill;
+        drop-shadow-blur: ta.pressed ? root.look.glow-size-down : root.look.glow-size;
+        drop-shadow-color: root.look.glow;
+        drop-shadow-offset-y: ta.pressed ? root.look.glow-y-down : root.look.glow-y;
+        animate drop-shadow-blur, drop-shadow-offset-y { duration: Theme.fast; easing: Theme.standard; }
+    }
     // not on the root: see «Weight» in README.md
     Rectangle {
         border-radius: root.border-radius;
@@ -285,6 +295,9 @@ component JoinedGround inherits Rectangle {
     property <ButtonLook> look: on ? Theme.button-primary : Theme.button-plain;
     property <length> corner: Look.round(Theme.shapes.button-radius, self.height);
     Rectangle {
+        // soft ones have no edge: a gap parts them
+        x: first ? 0px : Look.gap(look);
+        width: parent.width - self.x;
         border-top-left-radius: first ? corner : 0px;
         border-bottom-left-radius: first ? corner : 0px;
         border-top-right-radius: last ? corner : 0px;
@@ -372,6 +385,7 @@ component Menu inherits PopupWindow {
                 }
                 search := TextInput {
                     x: 10px;
+                    y: -Look.low(self.font-metrics.ascent, self.font-metrics.descent, self.font-metrics.cap-height);
                     width: parent.width - 20px - (root.clear-tip != "" ? Theme.shapes.icon-button-small : 0px);
                     height: parent.height;
                     vertical-alignment: center;
@@ -385,10 +399,9 @@ component Menu inherits PopupWindow {
                     enabled: root.searchable;
                     init => { if root.searchable { self.focus(); } }
                 }
-                Text {
+                MidText {
                     x: 10px;
                     height: parent.height;
-                    vertical-alignment: center;
                     visible: root.query == "";
                     text: @tr("Пошук");
                     color: Look.muted;
@@ -434,7 +447,7 @@ component Menu inherits PopupWindow {
                             : ita.has-hover ? Look.hover : transparent;
                         animate background { duration: Theme.fast; }
                         if i == root.current: Bar { height: Theme.shapes.bar-line; }
-                        name := Text {
+                        name := MidText {
                             x: Theme.shapes.row-side;
                             width: parent.width - 2 * Theme.shapes.row-side;
                             height: parent.height;
@@ -442,7 +455,6 @@ component Menu inherits PopupWindow {
                             color: i == root.current && Theme.shapes.bar <= 0px ? Theme.primary : Look.text;
                             font-size: Look.font;
                             overflow: elide;
-                            vertical-alignment: center;
                         }
                         ita := TouchArea {
                             mouse-cursor: pointer;
@@ -492,7 +504,7 @@ export component Choice inherits Rectangle {
         border-width: Own.width(root.border-width, 1px);
         border-color: Own.edge(root.border-color, fs.seen ? Theme.focus : ta.has-hover && root.enabled ? Theme.field-line-hot : Theme.select-line);
         animate background, border-color { duration: Theme.fast; easing: Theme.standard; }
-        Text {
+        MidText {
             x: Theme.shapes.select-side;
             width: parent.width - 24px - Theme.shapes.select-chevron;
             height: parent.height;
@@ -500,7 +512,6 @@ export component Choice inherits Rectangle {
             font-size: root.small ? Look.button-font(true) : Look.font;
             color: Look.text;
             overflow: elide;
-            vertical-alignment: center;
         }
         Icon {
             x: parent.width - 12px - self.size;
@@ -568,8 +579,11 @@ export component Segmented inherits Rectangle {
     min-width: Math.min(140px, row.preferred-width);
     preferred-width: row.preferred-width;
     accessible-role: tab-list;
+    // the ground of the chosen one glides there after a person's choice; set by the program or laid out anew it is there at once
+    property <bool> gliding;
     function choose(i: int) {
         if root.enabled && i >= 0 && i < root.model.length && i != root.current-index {
+            root.gliding = true;
             root.current-index = i;
             root.selected(i, root.model[i]);
         }
@@ -597,10 +611,31 @@ export component Segmented inherits Rectangle {
                 reject
             }
         }
+        ground := Rectangle {
+            property <duration> time;
+            y: 3px;
+            height: parent.height - 6px;
+            visible: !Theme.shapes.joined && root.current-index >= 0 && root.current-index < root.model.length;
+            border-radius: Theme.shapes.segment-radius;
+            background: Look.chosen;
+            animate x, width { duration: ground.time; easing: Theme.standard; }
+        }
         row := HorizontalLayout {
             padding: Theme.shapes.joined ? 0px : 3px;
             spacing: Theme.shapes.joined ? 0px : 4px;
             for item[i] in root.model: segment := Rectangle {
+                function put() {
+                    if self.on {
+                        ground.time = root.gliding ? Theme.slow : 0ms;
+                        root.gliding = false;
+                        ground.x = self.x;
+                        ground.width = self.width;
+                    }
+                }
+                init => { self.put(); }
+                changed on => { self.put(); }
+                changed x => { self.put(); }
+                changed width => { self.put(); }
                 property <bool> on: i == root.current-index;
                 accessible-role: tab;
                 accessible-label: item;
@@ -608,9 +643,6 @@ export component Segmented inherits Rectangle {
                 accessible-item-selected: self.on;
                 accessible-action-default => { root.choose(i); }
                 min-width: text.preferred-width + root.room;
-                border-radius: Theme.shapes.segment-radius;
-                background: self.on && !Theme.shapes.joined ? Look.chosen : transparent;
-                animate background { duration: Theme.slow; easing: Theme.standard; }
                 if Theme.shapes.joined: JoinedGround {
                     on: segment.on;
                     hot: sta.has-hover && root.enabled;
@@ -618,13 +650,13 @@ export component Segmented inherits Rectangle {
                     first: i == 0;
                     last: i == root.model.length - 1;
                 }
-                text := Text {
+                text := MidText {
+                    height: parent.height;
                     text: item;
                     font-size: root.small ? Look.button-font(true) : Look.font;
                     color: Theme.shapes.joined ? (segment.on ? Theme.button-primary.text : Look.text)
                         : segment.on || (sta.has-hover && root.enabled) ? Theme.primary : Theme.on-surface-variant;
                     horizontal-alignment: center;
-                    vertical-alignment: center;
                     animate color { duration: Theme.fast; }
                 }
                 sta := TouchArea {
@@ -882,6 +914,7 @@ export component TextField inherits Rectangle {
             interactive: false;
             input := TextInput {
                 accessible-label: root.label;
+                y: root.multiline ? 0px : -Look.low(self.font-metrics.ascent, self.font-metrics.descent, self.font-metrics.cap-height);
                 width: flick.width;
                 height: root.multiline ? max(flick.height, self.preferred-height) : flick.height;
                 text <=> root.text;
@@ -917,7 +950,7 @@ export component TextField inherits Rectangle {
         }
         if root.text == "" && root.placeholder != "": Text {
             x: root.pad + 2px;
-            y: root.multiline ? root.pad : 0;
+            y: root.multiline ? root.pad : -Look.low(self.font-metrics.ascent, self.font-metrics.descent, self.font-metrics.cap-height);
             width: parent.width - 2 * root.pad - root.taken;
             height: root.multiline ? self.preferred-height : parent.height;
             text: root.placeholder;
@@ -1255,13 +1288,12 @@ export component Tabs inherits HorizontalLayout {
             first: i == 0;
             last: i == root.model.length - 1;
         }
-        label := Text {
-            y: Theme.shapes.joined ? -Theme.shapes.text-lift : 0px;
+        label := MidText {
+            y: -self.low - (Theme.shapes.joined ? Theme.shapes.text-lift : 0px);
             text: item;
             font-size: Theme.shapes.joined ? Look.button-font(true) : Look.font;
             color: Theme.shapes.joined ? (pill.on ? Theme.button-primary.text : Look.text) : pill.on || pill.hot ? Theme.primary : Look.text;
             horizontal-alignment: center;
-            vertical-alignment: center;
             width: parent.width;
             height: parent.height;
             animate color { duration: Theme.fast; }

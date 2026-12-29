@@ -1,10 +1,10 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // A recording: where it is heard, who speaks when, and its buttons. All texts come from the program.
 
 import { Theme, Distinct } from "theme.slint";
-import { Look, Own, Icons, Focus } from "base.slint";
+import { Look, MidText, Own, Icons, Focus } from "base.slint";
 import { Btn, IconBtn } from "controls.slint";
 
 // someone speaking, seconds; `color`: `Distinct.of(n)`, or `who` with `RecordTrack.by-voice`
@@ -256,14 +256,13 @@ export component PlayerControls inherits Rectangle {
     vertical-stretch: 0;
     accessible-role: groupbox;
     accessible-label: root.spoken;
-    Text {
+    MidText {
         x: 0;
-        y: 0;
+        y: -self.low;
         height: root.narrow ? 32px : root.height;
         text: RecordTime.of(root.position, root.short-time) + " / " + RecordTime.of(root.duration, root.short-time);
         font-size: Look.small-font;
         color: Theme.on-surface-variant;
-        vertical-alignment: center;
     }
     HorizontalLayout {
         x: (root.width - self.width) / 2;

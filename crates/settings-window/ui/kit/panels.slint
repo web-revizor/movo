@@ -1,11 +1,11 @@
-// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit ea05fc39fa; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // What lies over the page, and the list of pages beside it. `Modal` and `Popover` are children of the window (or of a part as large
 // as it), the last ones, so they lie over everything. All texts come from the program.
 
 import { Theme } from "theme.slint";
-import { Look, Icons, Icon, Bar, Focus, FocusReturn, FocusRing } from "base.slint";
+import { Look, MidText, Icons, Icon, Bar, Focus, FocusReturn, FocusRing } from "base.slint";
 import { Btn, IconBtn, Scroll, Tabs } from "controls.slint";
 
 // a dialog over the whole page: the title and a cross, tabs if there are any, content that scrolls, and buttons below:
@@ -103,16 +103,15 @@ export component Modal inherits Rectangle {
                 enabled: root.shown;
                 scroll-event(e) => { accept }
             }
-            Text {
+            MidText {
                 x: root.side;
-                y: Theme.shapes.dialog-top;
+                y: Theme.shapes.dialog-top - self.low;
                 width: parent.width - root.side - Theme.shapes.dialog-cross - Theme.shapes.icon-button - 8px;
                 height: Theme.shapes.dialog-head;
                 text: root.title;
                 font-size: Theme.shapes.dialog-font;
                 font-weight: 600;
                 color: Look.text;
-                vertical-alignment: center;
                 overflow: elide;
             }
             IconBtn {
@@ -365,14 +364,19 @@ export component SideMenu inherits Rectangle {
                                 Icon { size: page.icon-size > 0 ? page.icon-size : 18px; icon: page.icon; tint: name.color; }
                             }
                         }
-                        name := Text {
+                        Rectangle {
                             horizontal-stretch: 1;
-                            text: page.text;
-                            font-size: Look.font;
-                            color: Theme.shapes.bar <= 0px && (on || ta.has-hover) ? Theme.primary : Look.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            animate color { duration: Theme.fast; }
+                            preferred-width: name.preferred-width;
+                            name := MidText {
+                                x: 0;
+                                width: parent.width;
+                                height: parent.height;
+                                text: page.text;
+                                font-size: Look.font;
+                                color: Theme.shapes.bar <= 0px && (on || ta.has-hover) ? Theme.primary : Look.text;
+                                overflow: elide;
+                                animate color { duration: Theme.fast; }
+                            }
                         }
                         if page.marker > 0: VerticalLayout {
                             alignment: center;

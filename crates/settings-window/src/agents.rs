@@ -1,7 +1,7 @@
 //! The section «Агенти»: which records agents may open. The program keeps the rules and gives them with `agents`; the
 //! window asks for a change with `AgentsAction`.
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::{AgentRecord, AgentRule, Agents, Open, SettingsWindow, with};
 
@@ -100,16 +100,28 @@ pub fn agents_copied(what: i32) {
     });
 }
 
+/// The same rows changed in place: a row made anew would begin its choice again, not go to it.
+fn kept(there: ModelRc<AgentRule>, rows: Vec<AgentRule>) -> ModelRc<AgentRule> {
+    if there.row_count() != rows.len() || there.iter().zip(&rows).any(|(a, b)| a.id != b.id) {
+        return ModelRc::new(VecModel::from(rows));
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if there.row_data(i).as_ref() != Some(&r) {
+            there.set_row_data(i, r);
+        }
+    }
+    there
+}
+
 pub(crate) fn show(o: &Open) {
     let (v, g) = (&o.agents, o.ui.global::<Agents>());
     let book = o.people.contacts();
     let of = |rules: &[(u32, Allowed)], id: u32| rules.iter().find(|r| r.0 == id).map(|r| r.1);
     let row = |id: u32, name: &str, level: i32| AgentRule { id: id as i32, name: name.into(), level };
-    let model = |r: Vec<AgentRule>| ModelRc::new(VecModel::from(r));
     g.set_on(v.on);
-    g.set_categories(model(book.categories.iter().map(|(id, n)| row(*id, n, place(of(&v.categories, *id).unwrap_or_default()))).collect()));
-    g.set_people(model(book.people.iter().map(|p| row(p.id, &p.name, place(of(&v.people, p.id).unwrap_or_default()))).collect()));
-    g.set_limits(model(book.categories.iter().map(|(id, n)| row(*id, n, limit_place(of(&v.limits, *id)))).collect()));
+    g.set_categories(kept(g.get_categories(), book.categories.iter().map(|(id, n)| row(*id, n, place(of(&v.categories, *id).unwrap_or_default()))).collect()));
+    g.set_people(kept(g.get_people(), book.people.iter().map(|p| row(p.id, &p.name, place(of(&v.people, p.id).unwrap_or_default()))).collect()));
+    g.set_limits(kept(g.get_limits(), book.categories.iter().map(|(id, n)| row(*id, n, limit_place(of(&v.limits, *id)))).collect()));
     let records = o.rows.iter().filter_map(|r| {
         let level = v.open.iter().find(|x| x.0 == r.key)?.1;
         Some(AgentRecord { key: r.key.as_str().into(), title: r.title.as_str().into(), when: r.when.as_str().into(), level: place(level) })
