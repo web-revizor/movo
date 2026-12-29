@@ -8,3 +8,4 @@
 - Copying, saving and processing again are now right above the recording's text, in the same places for its summary.
 - Every page of the window starts with its name, with its buttons on the same line. In a wide window «Text» and «Summary» are on that line too, which leaves more room for the text.
 - When you switch, say, between «Text» and «Summary», the mark of the chosen one glides to its new place.
+- The installer's window now shows Movo's icon and name.

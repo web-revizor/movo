@@ -30,6 +30,8 @@ APP_ID = "movo"
 TITLE = "Movo"
 PUBLISHER = "Web Revizor"  # the publisher Windows shows in Installed apps
 ICON = ROOT / "crates" / "app" / "icons" / "app.ico"
+# the window of Setup.exe while it installs: the picture and the bar over it
+SPLASH, SPLASH_BAR = ROOT / "crates" / "app" / "icons" / "setup.png", "#d9007f"
 
 
 NOTES = ROOT / "dist" / "release-notes.md"
@@ -47,6 +49,7 @@ def pack(stage: Path, out: Path, ver: str, app_id: str, shortcuts: bool) -> None
     cmd = ["dotnet", "vpk", "pack", "--skip-updates", "--yes", "--releaseNotes", notes(ver),
            "--runtime", "win-x64", "--packId", app_id, "--packVersion", ver, "--packDir", stage, "--mainExe", "movo.exe",
            "--packTitle", TITLE, "--packAuthors", PUBLISHER, "--icon", ICON, "--outputDir", out,
+           "--splashImage", SPLASH, "--splashProgressColor", SPLASH_BAR,
            "--shortcuts", "StartMenuRoot" if shortcuts else ""]
     env = {**os.environ, "DOTNET_CLI_TELEMETRY_OPTOUT": "1", "DOTNET_NOLOGO": "1"}
     print("$", " ".join(map(str, cmd)), flush=True)
