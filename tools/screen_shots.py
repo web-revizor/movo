@@ -1,7 +1,10 @@
 """Screenshots for the READMEs taken from the screen, as Windows draws the windows: rounded corners, frame, shadow
 and the pill's glass, all the same on every picture.
 
-python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--only settings|pill] [--out docs/screenshots]
+python -X utf8 tools/screen_shots.py [--lang uk|en|both] [--pages all] [--only settings|pill]
+  [--look brand|windows] [--out docs/screenshots]
+
+--look: the settings window as new users meet it (brand, the default) or as Windows.
 
 Takes the screen for about a minute: covers every monitor with a plain backdrop window, then shows the settings window
 on screen (show.exe --screen, active, at 200,150; the pages that lay out side by side in a wide window, and the open
@@ -242,6 +245,7 @@ def main():
     p.add_argument("--lang", default="both", choices=["uk", "en", "both"])
     p.add_argument("--pages", default=",".join(README_PAGES), help="comma-separated settings states to save, or 'all'")
     p.add_argument("--only", choices=["settings", "pill"], help="take only the settings window or only the pill")
+    p.add_argument("--look", default="brand", choices=["brand", "windows"], help="the look of the settings window")
     p.add_argument("--out", type=Path, default=ROOT / "docs" / "screenshots")
     a = p.parse_args()
     # in the order show.rs --screen goes through them (screen_states there)
@@ -262,7 +266,7 @@ def main():
                     bd.under(h)
                     card(h, a.out / lang / f"{s.removesuffix('-en')}.png", bd.hwnd)
 
-            cmd = [str(EXAMPLES / "show.exe"), "--screen", str(d)] + (["--lang", "en"] if lang == "en" else [])
+            cmd = [str(EXAMPLES / "show.exe"), "--screen", str(d), "--look", a.look] + (["--lang", "en"] if lang == "en" else [])
             drive(bd, cmd, d, [s + suffix for s in states], take_page)
         for lang in langs if a.only != "settings" else []:
             d = tmp / f"pill-{lang}"
