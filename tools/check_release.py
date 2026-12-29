@@ -280,7 +280,7 @@ def tree(folder: Path) -> dict[str, bytes]:
 def upgrade(feed: Path, root: Path, env: dict, old: Path):
     exe, home = root / "current" / EXE, Path(env["APPDATA"]) / "Movo"
     settings, text = home / "movo.json", "Привіт, «світ» 'x' \"y\" C:\\нова <b class=\"x\">м'ята</b>"
-    release(feed, "1.5.0", old)
+    release(feed, "1.0.0", old)
     subprocess.run([str(feed / f"{ID}-win-Setup.exe"), "--silent", "--installto", str(root)], env=env, timeout=180)
     subprocess.Popen([str(exe)], env=env)
     check(bool(until(settings.is_file, 30)), f"the old version ({old.name}) is installed and makes its settings")
@@ -301,10 +301,10 @@ def upgrade(feed: Path, root: Path, env: dict, old: Path):
         (home / name).parent.mkdir(parents=True, exist_ok=True)
         (home / name).write_text(what if isinstance(what, str) else json.dumps(what, ensure_ascii=False), encoding="utf-8", newline="\n")
     before = {n: b for n, b in tree(home).items() if n in put}
-    release(feed, "1.6.0")
+    release(feed, "1.0.1")
     subprocess.Popen([str(exe)], env=env)
     first = until(lambda: pids(exe), 30) or []
-    check(bool(until(lambda: version_of(root) == "1.6.0", 150)), f"it installs the new version by itself ({version_of(root)!r})")
+    check(bool(until(lambda: version_of(root) == "1.0.1", 150)), f"it installs the new version by itself ({version_of(root)!r})")
     check(exe.read_bytes() == (APP / EXE).read_bytes(), "the program is the new build")
     again = until(lambda: [p for p in pids(exe) if p not in first], 30)
     check(bool(again) and bool(tray_of(again[0])), "and runs")
@@ -317,6 +317,7 @@ def upgrade(feed: Path, root: Path, env: dict, old: Path):
     lost = {k: (v, now.get(k)) for k, v in s.items() if now.get(k) != v and k not in ("update_tried", "last_seen_version")}
     check(not lost, f"every setting is kept ({lost or len(s)})")
     check(not now.get("emoji") and not now.get("data_dir"), "what is new is off")
+    check(now.get("look") == s.get("look", "windows"), f"the window keeps the look it had ({now.get('look')!r})")
     r = subprocess.run([str(exe.with_name("movo-cli.exe")), "list"], env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
     check("2026-12-01_10-00-00" in r.stdout and json.loads(r.stdout).get("total") == 1, "the new movo-cli reads the record under the old rules")
     quit_app(exe)
