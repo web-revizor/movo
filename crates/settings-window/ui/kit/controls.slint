@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit 5261f54950; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit b069c2dc1a; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -456,16 +456,17 @@ component Menu inherits PopupWindow {
 }
 
 // one value of `model`, its list opened by a click; above 10 items it is searched by any part of a name, `nothing-text` says that
-// nothing was found, `clear-tip` names a cross that empties the search
+// nothing was found, `clear-tip` names a cross that empties the search; `small`: as high as a small button
 export component Choice inherits Rectangle {
     in property <[string]> model;
     in-out property <int> current-index;
     in property <bool> enabled: true;
+    in property <bool> small;
     in property <string> nothing-text;
     in property <string> clear-tip;
     out property <string> current-value: current-index >= 0 && current-index < model.length ? model[current-index] : "";
     callback selected(int, string);
-    height: Look.height;
+    height: small ? Look.small-height : Look.height;
     min-width: 140px;
     accessible-role: combobox;
     accessible-value: root.current-value;
@@ -495,7 +496,7 @@ export component Choice inherits Rectangle {
             width: parent.width - 24px - Theme.shapes.select-chevron;
             height: parent.height;
             text: root.current-value;
-            font-size: Look.font;
+            font-size: root.small ? Look.button-font(true) : Look.font;
             color: Look.text;
             overflow: elide;
             vertical-alignment: center;
@@ -551,14 +552,18 @@ export component Choice inherits Rectangle {
 }
 
 // a row of options of which one is on: segments as wide as their text in one frame, the chosen one tinted; when
-// they do not fit the given width the same options show as a Choice
+// they do not fit the given width the same options show as a Choice; `small`: for rows and toolbars, beside small buttons
 export component Segmented inherits Rectangle {
     in property <[string]> model;
     in-out property <int> current-index;
     in property <bool> enabled: true;
+    in property <bool> small;
     callback selected(int, string);
     out property <bool> folded: root.width < row.preferred-width;
-    height: Look.height;
+    // beside the text of a segment, both sides; the frame has room of its own, so in it a small one takes less than a small button
+    property <length> room: Theme.shapes.joined ? 2 * (small ? Theme.shapes.button-side-small : Theme.shapes.button-side)
+        : small ? Math.min(20px, 2 * Theme.shapes.button-side-small) : 28px;
+    height: small ? Look.small-height : Look.height;
     min-width: Math.min(140px, row.preferred-width);
     preferred-width: row.preferred-width;
     accessible-role: tab-list;
@@ -600,7 +605,7 @@ export component Segmented inherits Rectangle {
                 accessible-label: item;
                 accessible-item-selected: self.on;
                 accessible-action-default => { root.choose(i); }
-                min-width: text.preferred-width + (Theme.shapes.joined ? 2 * Theme.shapes.button-side : 28px);
+                min-width: text.preferred-width + root.room;
                 border-radius: Theme.shapes.segment-radius;
                 background: self.on && !Theme.shapes.joined ? Look.chosen : transparent;
                 animate background { duration: Theme.slow; easing: Theme.standard; }
@@ -613,7 +618,7 @@ export component Segmented inherits Rectangle {
                 }
                 text := Text {
                     text: item;
-                    font-size: Look.font;
+                    font-size: root.small ? Look.button-font(true) : Look.font;
                     color: Theme.shapes.joined ? (segment.on ? Theme.button-primary.text : Look.text)
                         : segment.on || (sta.has-hover && root.enabled) ? Theme.primary : Theme.on-surface-variant;
                     horizontal-alignment: center;
@@ -637,6 +642,7 @@ export component Segmented inherits Rectangle {
     // element queries in checks
     Choice {
         width: root.width;
+        small: root.small;
         visible: root.folded;
         model: root.model;
         current-index: root.current-index;

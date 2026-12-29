@@ -1,13 +1,13 @@
 {
-  "commit": "5261f54950",
+  "commit": "b069c2dc1a",
   "files": {
-    "theme.slint": "7f4e0d0b99caafd5497f32269d7e7f0e1da32ae53f483df63bcffb1a72d8bd8e",
-    "base.slint": "7fc1844fbd5a01c4513b1c66ecf96be896b023359fda8bd1a1aff3a67c18a2b1",
-    "menu.slint": "2402d5765708c9da9e1db221fb61847697f4bc8e2ec95a33bad20812b0290eac",
-    "controls.slint": "8b28c4b97b18095ce3362f178705170a540eb0d39431365213c389d7f28fffdc",
-    "actions.slint": "138b6ac51acd0b57ad29eff93f8718efb70b31be80b5cd73f65ad00fb85c9ff0",
-    "fields.slint": "e68f60e8b85d418a4b0a033136505b2d2293a2f3ea92a3e86a6f027270c129d2",
-    "panels.slint": "d5ca47e277afc7f1d0cdeab732f0a45033e556f481bb52fd49e086ac3b0cb90e",
-    "player.slint": "a92f0aaf265687b2de67cc2fbc5910f53d87c7bd937d73e08968a6c9a913863f"
+    "theme.slint": "a4938a2f7a0e512ea8062ce73e637563a840be460ba375087d1f7489c5bedfdf",
+    "base.slint": "66879899ef725776e61327f8f1f67896c42559f4923e8e78e17faea5ec9d9abe",
+    "menu.slint": "2455a4ecb44accc56d474de640320a6c4db0298f59072c84f466235b5cd6deec",
+    "controls.slint": "5ccc27571d8fbf29ece6473ea05fa4a43dee75b011c56306a6e17909ae7b8741",
+    "actions.slint": "d5499b4422b5ed579dd65a74e92650b006e25de3126a602b4d6982c7c5b183ef",
+    "fields.slint": "b8650d80001a8fce866bd88c8b13ee15dc18fcef9328e7dbe2f90f7040ea12db",
+    "panels.slint": "6bc8a13b8de9e9768a31817da096d4ea325b3ab438f26410aabe584970fbff71",
+    "player.slint": "31430f7da94cdf78ca7433a3582ffbf874615afa36f6e26e00a10bbf6820ebb5"
   }
 }
