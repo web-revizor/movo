@@ -4,6 +4,11 @@ import { IconBtn, Theme, Icons, TextLine } from "controls.slint";
 import { Card as Ground } from "kit/controls.slint";
 import { PageText, Wear } from "look.slint";
 
+// a page has just come: what folds on it is where it belongs at once
+export global Still {
+    in-out property <bool> on;
+}
+
 component Aside inherits PageText {
     font-size: 12px;
     color: Theme.on-surface.with-alpha(0.65);
@@ -141,7 +146,7 @@ export component Fold inherits Rectangle {
     opacity: root.open ? 1 : 0;
     visible: self.height > 0;
     clip: true;
-    animate height, opacity { duration: 180ms; easing: ease-out; }
+    animate height, opacity { duration: Still.on ? 0ms : 180ms; easing: ease-out; }
     inside := VerticalLayout {
         // 3 px under it are for a focus ring
         y: 7px;

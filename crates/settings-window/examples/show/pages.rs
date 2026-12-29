@@ -12,7 +12,7 @@ use super::*;
 
 /// Under the first line, from the window's top.
 const TOP: usize = 56;
-const PAGES: [(i32, &str); 12] = [
+pub const PAGES: [(i32, &str); 12] = [
     (0, "records"), (8, "people"), (9, "agents"), (1, "button"), (2, "text"), (11, "dictations"), (10, "swaps"), (3, "microphone"), (4, "pill"), (7, "models"), (5, "system"), (6, "about"),
 ];
 

@@ -4,7 +4,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { AppWindow, Btn, SplitBtn, IconBtn, MenuEntry, Switch, Choice, Slider, SideMenu, Dialog, OneOf, Segmented, Theme, Look, Icons, OwnIcons, TextLine } from "controls.slint";
 import { PageText, Wear, Wardrobe } from "look.slint";
-import { Card, Line, TitleEdit, HeadLine, HeadName, TopLine, Fold, Half, Row } from "parts.slint";
+import { Still, Card, Line, TitleEdit, HeadLine, HeadName, TopLine, Fold, Half, Row } from "parts.slint";
 import { People, PeoplePage, Tag, TagLine, TagMark, DropBtn, CategoryFilter, PeopleFilter, RecordCategories, PersonPicker } from "people.slint";
 import { Agents, AgentRule, AgentRecord, AgentsPage } from "agents.slint";
 import { RecordPlayer, RecordLine, WordPiece, TrackPart } from "record-player.slint";
@@ -588,14 +588,15 @@ component PassCard inherits Rectangle {
     }
 }
 
-// a page fades in when its section is chosen; all pages lie in one place
+// All pages lie in one place, laid out for the window's size whichever is open. The one that is left goes at once; the one
+// that comes is whole and in its place from its first frame, half seen, so no empty ground shows between them
 component Page inherits VerticalLayout {
     in property <bool> shown;
     // pages with a scrolling part fill the height
     in property <bool> fill;
-    opacity: shown ? 1 : 0;
-    visible: self.opacity > 0.01;
-    animate opacity { duration: 160ms; easing: ease-out; }
+    opacity: shown ? 1 : 0.5;
+    visible: root.shown;
+    animate opacity { duration: 120ms; easing: ease-out; }
     padding: 12px;
     padding-left: 4px;
     padding-right: 16px;
@@ -814,8 +815,8 @@ export component SettingsWindow inherits AppWindow {
     }
     out property <bool> picking: root.record-open && root.page == 0 && root.record-editing != "" && root.record-editing != "me" && root.record-editing != "title";
     // a wide window shows what is known of the record in a panel beside its text
-    out property <bool> side: root.page == 0 && root.width >= 1440px;
-    property <length> list-width: root.page != 0 ? 256px : root.list(256px);
+    out property <bool> side: root.width >= 1440px;
+    property <length> list-width: root.list(256px);
     property <length> side-width: Math.clamp((root.width - 180px) * 0.19, 290px, 400px);
     // what is typed in the search over the list, told once typing pauses ("" no search); the records it left out
     callback records-search(string);
@@ -828,9 +829,14 @@ export component SettingsWindow inherits AppWindow {
     in property <string> pass-left;
     in property <int> pass-waiting;
     public function pass-open() {
-        root.page = 0;
         root.records-settings = false;
-        root.record-show(root.pass-key);
+        root.go-to-record(root.pass-key);
+    }
+    // a record asked for from another page: Записи comes when it is read, not with the one before it
+    in-out property <string> coming;
+    function go-to-record(key: string) {
+        root.coming = key;
+        root.record-show(key);
     }
     in-out property <bool> record-open;
     // the recording settings, a window over the list
@@ -853,11 +859,13 @@ export component SettingsWindow inherits AppWindow {
     in property <int> playback-rate;
     in property <string> playback-error;
     in property <[TrackPart]> playback-parts;
-    out property <bool> playback-visible: root.page == 0 && root.record-open && root.playback-duration > 0;
+    // the open record has a player; it is heard only on its page, leaving it pauses the sound
+    property <bool> has-player: root.record-open && root.playback-duration > 0;
+    out property <bool> playback-visible: root.page == 0 && root.has-player;
     // the line of the text at a moment (see track.rs), and the one at the place heard now
     pure callback playback-line-at(float) -> int;
     property <int> playback-line: root.playback-begun ? root.playback-line-at(root.playback-position) : -1;
-    property <bool> playback-begun: root.playback-visible && (root.playback-playing || root.playback-position > 0);
+    property <bool> playback-begun: root.has-player && (root.playback-playing || root.playback-position > 0);
     // the user scrolled the text away: it no longer follows the sound
     in-out property <bool> playback-away;
     out property <bool> playback-back-shown: root.playback-away && root.playback-line >= 0;
@@ -1198,6 +1206,8 @@ export component SettingsWindow inherits AppWindow {
     callback pill-look();
     changed page => {
         root.section = "\{root.page}";
+        root.coming = "";
+        Still.on = true;
         root.pill-look();
         root.drop = "";
         root.records-settings = false;
@@ -1250,6 +1260,11 @@ export component SettingsWindow inherits AppWindow {
         }
         false
     }
+    Timer {
+        interval: 200ms;
+        running: Still.on;
+        triggered => { Still.on = false; }
+    }
     forward-focus: keys;
     // every page's content fits the window (a hidden page's widest row widens all of them, cut on the right)
     out property <bool> fits: body.min-width <= root.width && body.min-height <= root.height;
@@ -1257,7 +1272,7 @@ export component SettingsWindow inherits AppWindow {
     property <bool> wide: root.width >= 1440px;
     pure function list(narrow: length) -> length { return Math.clamp((root.width - 180px) * 0.19, narrow, 400px); }
     out property <length> page-width: column.width;
-    property <bool> bar: root.update-offered && root.page != 6;
+    property <bool> bar: root.update-offered;
     // a field or button that held the focus may be gone with its page: Esc keeps working
     changed record-open => { keys.focus(); }
     changed records-settings => {
@@ -1668,7 +1683,7 @@ export component SettingsWindow inherits AppWindow {
                                             // what shows, the text or the summary, and what can be done with it: over them, or in the line of the name
                                             bar-place := Rectangle {
                                                 height: bar.shown && !root.side ? 44px : 0px;
-                                                animate height { duration: 180ms; easing: ease-out; }
+                                                animate height { duration: Still.on ? 0ms : 180ms; easing: ease-out; }
                                                 bar := RecordBar {
                                                     x: root.side ? bar-spot.x : 4px;
                                                     y: root.side ? -parent.y : 10px;
@@ -1875,7 +1890,9 @@ export component SettingsWindow inherits AppWindow {
                                                         }
                                                         back := Rectangle {
                                                             x: (parent.width - self.width) / 2;
-                                                            y: parent.height - self.height - (root.playback-back-shown ? 12px : 4px);
+                                                            // its rise is animated, not the place that follows the text's height
+                                                            property <length> rise: root.playback-back-shown ? 12px : 4px;
+                                                            y: parent.height - self.height - self.rise;
                                                             width: back-btn.preferred-width;
                                                             height: back-btn.height;
                                                             border-radius: self.height / 2;
@@ -1884,7 +1901,7 @@ export component SettingsWindow inherits AppWindow {
                                                             drop-shadow-color: #0005;
                                                             opacity: root.playback-back-shown ? 1 : 0;
                                                             visible: self.opacity > 0.01;
-                                                            animate opacity, y { duration: 180ms; easing: ease-out; }
+                                                            animate opacity, rise { duration: Still.on ? 0ms : 180ms; easing: ease-out; }
                                                             back-btn := Btn {
                                                                 width: parent.width;
                                                                 border-top-left-radius: self.height / 2;
@@ -1897,7 +1914,7 @@ export component SettingsWindow inherits AppWindow {
                                                             }
                                                         }
                                                     }
-                                                    if root.playback-visible: VerticalLayout {
+                                                    if root.has-player: VerticalLayout {
                                                         vertical-stretch: 0;
                                                         Line { }
                                                         RecordPlayer {
@@ -1979,7 +1996,7 @@ export component SettingsWindow inherits AppWindow {
                                     Rectangle {
                                         width: root.side && root.record-open ? root.side-width + 10px : 0px;
                                         clip: true;
-                                        animate width { duration: 180ms; easing: ease-out; }
+                                        animate width { duration: Still.on ? 0ms : 180ms; easing: ease-out; }
                                         if root.side: VerticalLayout {
                                             x: 10px;
                                             width: root.side-width;
@@ -2057,8 +2074,7 @@ export component SettingsWindow inherits AppWindow {
                                 list-width: root.list(256px);
                                 vertical-stretch: 1;
                                 open-record(key) => {
-                                    root.page = 0;
-                                    root.record-show(key);
+                                    root.go-to-record(key);
                                 }
                             }
                         }
@@ -2071,8 +2087,7 @@ export component SettingsWindow inherits AppWindow {
                                 vertical-stretch: 1;
                                 room: root.width;
                                 open-record(key) => {
-                                    root.page = 0;
-                                    root.record-show(key);
+                                    root.go-to-record(key);
                                 }
                             }
                         }
@@ -2959,8 +2974,9 @@ export component SettingsWindow inherits AppWindow {
                         padding-left: 4px;
                         padding-right: 16px;
                         spacing: 8px;
-                        // a new version is there: said on every section but Про програму, which says it itself
+                        // a new version is there: said on every section but Про програму, which says it itself (its room stays there)
                         HorizontalLayout {
+                            visible: root.page != 6;
                             spacing: 8px;
                             PageText {
                                 text: @tr("Є нова версія {}", root.update-version);

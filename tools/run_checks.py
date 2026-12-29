@@ -93,6 +93,8 @@ FULL = [
     *((f"every page begins at one height and fits, {' '.join(look)} (show --pages)", hidden(1500, 150, ROOT / "target" / "release" / "examples" / "show.exe",
                                                                                            "--pages", "-", *look))
       for look in (("--look", "brand"), ("--look", "brand", "--lang", "en"), ("--theme", "light"), ("--theme", "light", "--lang", "en"))),
+    ("nothing moves while a page comes (show --moves)", hidden(1500, 900, ROOT / "target" / "release" / "examples" / "show.exe",
+                                                              "--moves", "-", "--look", "brand")),
     ("app: tray, menu, close, first start", guarded(2048, 180, *py(ROOT / "tools" / "check_app.py"))),
     ("music during dictation", low(*py(ROOT / "tools" / "check_music.py"))),
     ("recognition regression", py(ROOT / "tools" / "check_wav.py")),

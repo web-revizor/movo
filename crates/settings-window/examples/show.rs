@@ -20,6 +20,7 @@
 //! cargo run --release -p settings-window --example show -- --keys
 //!   real clicks, then real keys: see examples/show/after_click.rs
 //! cargo run --release -p settings-window --example show -- --pages <folder>
+//! cargo run --release -p settings-window --example show -- --moves <folder>
 //!   every page and every state of a record's page at three widths: see examples/show/pages.rs
 //! --lang en   the window in English (pictures named <name>-en)
 //! --look brand   the window in the brand's look (without this: as Windows)
@@ -41,6 +42,8 @@ use slint::winit_030::WinitWindowAccessor;
 mod after_click;
 #[path = "show/pages.rs"]
 mod pages;
+#[path = "show/moves.rs"]
+mod moves;
 
 /// The messages Windows sends when its accent colour or a setting changes, and what the window shows after them.
 mod accent {
@@ -881,7 +884,8 @@ fn main() {
     let tour_name: String = std::env::args().skip_while(|a| a != "--tour").nth(1).unwrap_or_else(|| "settings".into());
     let by_keys = std::env::args().any(|a| a == "--keys");
     let pages: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--pages").nth(1).map(Into::into);
-    let quiet = check.is_some() || record.is_some() || by_keys || pages.is_some();
+    let moves: Option<std::path::PathBuf> = std::env::args().skip_while(|a| a != "--moves").nth(1).map(Into::into);
+    let quiet = check.is_some() || record.is_some() || by_keys || pages.is_some() || moves.is_some();
     if quiet {
         // SAFETY: set before any other thread starts.
         unsafe { std::env::set_var("MOVO_QUIET_WINDOWS", "1") };
@@ -974,6 +978,9 @@ fn main() {
     }
     if let Some(dir) = pages {
         return pages::run(dir, suffix);
+    }
+    if let Some(dir) = moves {
+        return moves::run(dir);
     }
     if by_keys {
         return after_click::run(all_asked);
@@ -1416,7 +1423,12 @@ fn main() {
                 shot("progress-system");
                 ok(w(|ui| ui.get_pass_key() == PASSING) == Some(true), "the card shows from every section");
                 w(|ui| ui.invoke_pass_open());
-                ok(w(|ui| ui.get_page() == 0) == Some(true) && asked.borrow().last() == Some(&format!("open {PASSING}")), "a click on the card opens its record");
+                ok(w(|ui| ui.get_page() == 5) == Some(true) && asked.borrow().last() == Some(&format!("open {PASSING}")), "a click on the card asks for its record, the page stays until it is read");
+                settings_window::record_page(Some(talk_view()));
+                ok(w(|ui| ui.get_page() == 5) == Some(true), "another record does not bring its page");
+                settings_window::record_page(Some(settings_window::RecordView { key: PASSING.into(), ..talk_view() }));
+                ok(w(|ui| ui.get_page() == 0) == Some(true), "the record of the card comes with its page");
+                settings_window::record_page(Some(talk_view()));
                 settings_window::pass_card(None);
             }
             43 => {

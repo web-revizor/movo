@@ -1248,8 +1248,12 @@ pub fn record_page(view: Option<RecordView>) {
                 o.ui.set_record_editing("".into());
             }
             o.ui.set_record_key(v.key.as_str().into());
-            o.record = Some(v.key);
+            let v_key = v.key;
+            o.record = Some(v_key.clone());
             o.ui.set_record_open(true);
+            if o.ui.get_coming() == v_key.as_str() {
+                o.ui.set_page(0);
+            }
             people::record(o, &v.categories, v.own_categories);
             o.ui.set_record_growing(follow && !jump);
             jump
