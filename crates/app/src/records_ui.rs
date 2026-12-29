@@ -100,6 +100,9 @@ pub fn took(seconds: f64) -> String {
 pub fn details(r: &Record, voices: usize) -> Vec<(String, String)> {
     let m = &r.meta;
     let mut out = vec![];
+    if let Some(app) = &m.app {
+        out.push((if m.file.is_some() { tr("Файл") } else { tr("Програма") }.to_string(), app.clone()));
+    }
     if let Some(s) = m.pass_s {
         out.push((tr("Обробка тривала").to_string(), took(s)));
     }
@@ -236,7 +239,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book, known:
     let sure = draft || r.unfinished() || records::is_waiting(r);
     let unsure = known.filter(|_| !sure).map(|k| records::doubts::shown(&lines, &records::doubts::load(r), k)).unwrap_or_default();
     let minutes = (r.meta.duration_s / 60.0).round().max(1.0) as u64;
-    let when = when(r, today);
+    let when = records::when(&key(r), today);
     let mut heard: Vec<Who> = lines.iter().map(|l| l.who).collect();
     heard.sort_by_key(|&w| if w == Who::Them { i32::MAX } else { color(w) });
     heard.dedup();
@@ -245,6 +248,7 @@ pub fn page(r: &Record, today: (i32, u32, u32), query: &str, book: &Book, known:
         title: name(r),
         title_by_agent: r.meta.title_was.is_some(),
         meta: if r.meta.state == State::Recording || r.meta.duration_s <= 0.0 { when } else { format!("{when} · {}", trf("{} хв", &[&minutes])) },
+        from: r.meta.app.clone().filter(|_| r.meta.title.is_some()).unwrap_or_default(),
         note: match r.meta.state {
             State::Recording => tr("Триває запис; поки що показано чернетку.").into(),
             // an imported file has no draft
@@ -631,7 +635,7 @@ mod tests {
         assert!(row.when.starts_with("Zoom · "), "{}", row.when);
         let p = page(&list[0], (2026, 12, 6), "");
         assert_eq!(p.title, given);
-        assert!(p.meta.starts_with("Zoom · ") && p.meta.ends_with("32 хв"), "{}", p.meta);
+        assert!(p.from == "Zoom" && !p.meta.contains("Zoom") && p.meta.ends_with("32 хв"), "{} {}", p.from, p.meta);
         let now = PassesNow { running: Some((r.dir.clone(), records::Shown::default())), waiting: vec![] };
         assert_eq!(card(&list, &now).unwrap().title, given);
         // what Windows does not take in a file name is gone; the rest stays as typed
@@ -642,7 +646,7 @@ mod tests {
         let list = records::list(&d);
         assert_eq!(list[0].meta.title, None);
         assert_eq!(rows(&list, (2026, 12, 6), &PassesNow::default())[0].title, "Zoom");
-        assert!(!page(&list[0], (2026, 12, 6), "").meta.starts_with("Zoom"));
+        assert_eq!(page(&list[0], (2026, 12, 6), "").from, "", "the title says it");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -651,10 +655,10 @@ mod tests {
         let d = root("details");
         let mut r = record(&d, State::Done, Some("Zoom"));
         // a record processed before details were kept: no audio, nothing of its pass
-        assert_eq!(details(&r, 0), vec![]);
+        assert_eq!(details(&r, 0), [("Програма".to_string(), "Zoom".to_string())]);
         std::fs::write(r.dir.join("them.wav"), vec![0u8; 3000]).unwrap();
         let labels = |v: &[(String, String)]| v.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>();
-        assert_eq!(labels(&details(&r, 2)), ["Голоси", "Розмір аудіо"]);
+        assert_eq!(labels(&details(&r, 2)), ["Програма", "Голоси", "Розмір аудіо"]);
         r.update_meta(|m| {
             m.pass_s = Some(200.4);
             m.processed = Some("2026-12-06T12:40:10Z".into());
@@ -663,14 +667,17 @@ mod tests {
         })
         .unwrap();
         let all = details(&r, 3);
-        assert_eq!(labels(&all), ["Обробка тривала", "Оброблено", "Модель", "Мови", "Голоси", "Розмір аудіо"]);
-        assert_eq!(all[0].1, "3 хв 20 с");
-        assert!(all[1].1.contains("грудня 2026"), "{}", all[1].1);
-        assert_eq!(all[2].1, catalog::find(catalog::BUILT_IN).unwrap().name);
-        assert_eq!(all[4].1, "3");
+        assert_eq!(labels(&all), ["Програма", "Обробка тривала", "Оброблено", "Модель", "Мови", "Голоси", "Розмір аудіо"]);
+        assert_eq!(all[1].1, "3 хв 20 с");
+        assert!(all[2].1.contains("грудня 2026"), "{}", all[2].1);
+        assert_eq!(all[3].1, catalog::find(catalog::BUILT_IN).unwrap().name);
+        assert_eq!(all[5].1, "3");
         // a model no longer in the catalog keeps its id rather than nothing
         r.update_meta(|m| m.model = Some("gone-model".into())).unwrap();
-        assert_eq!(details(&r, 0)[2].1, "gone-model");
+        assert_eq!(details(&r, 0)[3].1, "gone-model");
+        // an imported file: its name
+        r.update_meta(|m| (m.app, m.file) = (Some("нарада.m4a".into()), Some("C:\\Нова\\нарада.m4a".into()))).unwrap();
+        assert_eq!(details(&r, 0)[0], ("Файл".to_string(), "нарада.m4a".to_string()));
         let _ = std::fs::remove_dir_all(&d);
     }
 

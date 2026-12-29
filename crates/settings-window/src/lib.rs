@@ -252,6 +252,8 @@ pub struct RecordView {
     pub title_by_agent: bool,
     /// «Сьогодні, 11:00 · 32 хв»
     pub meta: String,
+    /// the program or the imported file it is made from, when the title does not say it ("": none)
+    pub from: String,
     /// a line above the text (the draft is shown, recognition failed); empty: none
     pub note: String,
     /// the note is news, gone after «Гаразд»
@@ -1166,6 +1168,7 @@ pub fn record_page(view: Option<RecordView>) {
             o.ui.set_record_title(v.title.as_str().into());
             o.ui.set_record_title_by_agent(v.title_by_agent);
             o.ui.set_record_meta(v.meta.as_str().into());
+            o.ui.set_record_from(v.from.as_str().into());
             o.ui.set_record_note(v.note.as_str().into());
             o.ui.set_record_note_news(v.note_news);
             o.ui.set_record_busy(v.busy);

@@ -837,6 +837,8 @@ export component SettingsWindow inherits AppWindow {
     in-out property <bool> records-settings;
     in property <string> record-title;
     in property <string> record-meta;
+    // the program or the file, when the name does not say it
+    in property <string> record-from;
     // its name is an agent's: the one before it can be taken back
     in property <bool> record-title-by-agent;
     callback record-title-back(string);
@@ -932,6 +934,13 @@ export component SettingsWindow inherits AppWindow {
     in property <bool> comparing;
     // the open record's summary shows in place of its text
     out property <bool> summing: Summary.open && Summary.state > 0 && !root.comparing;
+    // the question about voices shows: it is about the text, so never over the summary
+    out property <bool> asking-voices: root.confirm-retry && root.record-can-retry && !root.summing;
+    changed summing => {
+        if root.summing {
+            root.confirm-retry = false;
+        }
+    }
     // the line a point of the summary led to (-1 none)
     in-out property <int> record-mark: -1;
     // «Моделі», at the server for summaries or the first model that writes them
@@ -1109,6 +1118,8 @@ export component SettingsWindow inherits AppWindow {
     // Імпортувати: the program asks for a file
     callback record-import();
     public function record-ask-retry() {
+        // the question is about the text
+        Summary.open = false;
         root.retry-voices = root.record-voices;
         root.confirm-retry = true;
     }
@@ -1540,6 +1551,7 @@ export component SettingsWindow inherits AppWindow {
                                                 TitleEdit {
                                                     horizontal-stretch: 1;
                                                     title: root.record-title;
+                                                    from: root.side ? "" : root.record-from;
                                                     note: root.side ? "" : root.record-meta;
                                                     editing: root.record-editing == "title";
                                                     start => {
@@ -1665,7 +1677,7 @@ export component SettingsWindow inherits AppWindow {
                                                     tabbed: Summary.state > 0 && !root.comparing;
                                                     text-there: root.record-lines.length > 0 && !root.comparing;
                                                     can-retry: root.record-can-retry;
-                                                    asking: root.confirm-retry;
+                                                    asking: root.asking-voices;
                                                     formats: root.record-formats;
                                                     done: root.record-done ? root.record-done-kind : 0;
                                                     copy => {
@@ -1676,13 +1688,13 @@ export component SettingsWindow inherits AppWindow {
                                                         if Summary.open && self.tabbed { Summary.save(format); } else { root.record-save(root.record-key, format); }
                                                     }
                                                     ask => {
-                                                        if root.confirm-retry { root.confirm-retry = false; } else { root.record-ask-retry(); }
+                                                        if root.asking-voices { root.confirm-retry = false; } else { root.record-ask-retry(); }
                                                     }
                                                 }
                                             }
                                             // before processing again: how many voices to split the other side into
                                             Fold {
-                                                open: root.confirm-retry && root.record-can-retry;
+                                                open: root.asking-voices;
                                                 VerticalLayout {
                                                     padding-left: 4px;
                                                     spacing: 6px;

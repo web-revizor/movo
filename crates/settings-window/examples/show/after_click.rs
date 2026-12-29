@@ -94,6 +94,11 @@ fn parts(role: AccessibleRole) -> Vec<Part> {
     found
 }
 
+/// Where the tab of this name beside the list of records is.
+pub fn tab_at(name: &str) -> Option<(f32, f32)> {
+    parts(AccessibleRole::Tab).into_iter().find(|p| p.name == name && p.at.0 > 440.0).map(|p| p.at)
+}
+
 /// What the keyboard is on is the search over the list of records.
 fn in_search() -> bool {
     w(|ui| WindowInner::from_pub(ui.window()).focus_item.borrow().upgrade().is_some_and(|i| said(&i, Said::Label) == "Пошук у записах")) == Some(true)

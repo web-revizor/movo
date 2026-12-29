@@ -4,12 +4,18 @@ import { IconBtn, Theme, Icons, TextLine } from "controls.slint";
 import { Card as Ground } from "kit/controls.slint";
 import { PageText, Wear } from "look.slint";
 
+component Aside inherits PageText {
+    font-size: 12px;
+    color: Theme.on-surface.with-alpha(0.65);
+}
+
 // A name with a pencil; a click opens a field in its place. `small`: in a row of a list
 export component TitleEdit inherits Rectangle {
     in property <string> title;
     in property <bool> editing;
     in property <bool> small;
-    // said after the name, whole; gone while the name is edited
+    // said after the name, gone while it is edited: what it is made from, and a note after that
+    in property <string> from;
     in property <string> note;
     callback start();
     // the tick, Enter or the field left: keep the typed name; Esc: drop it
@@ -17,38 +23,53 @@ export component TitleEdit inherits Rectangle {
     callback cancel();
     callback typed(string);
     height: small ? max(28px, Theme.control-row) : Theme.control-field;
-    HorizontalLayout {
-        spacing: 4px;
+    // Placed by hand: the note is always whole, `from` gives way first, then the name. A short `from` is seen whole or not at all
+    property <length> gap: 4px;
+    property <length> kept: pencil.width + root.gap + (root.note == "" ? 0px : said.preferred-width + root.gap);
+    property <length> free: max(0px, root.width - root.kept);
+    property <length> from-gap: root.note == "" ? root.gap : root.gap + dot.preferred-width + root.gap;
+    property <length> for-from: min(source.preferred-width, root.free - min(name.preferred-width, root.free * 0.6) - root.from-gap);
+    property <bool> from-seen: root.from != "" && root.for-from >= min(source.preferred-width, 56px);
+    min-width: root.kept + 56px;
+    preferred-width: root.kept + name.preferred-width + (root.from == "" ? 0px : root.from-gap + source.preferred-width);
+    Rectangle {
         opacity: root.editing ? 0 : 1;
         visible: self.opacity > 0;
         animate opacity { duration: 120ms; }
         name := PageText {
+            x: 0;
+            width: min(self.preferred-width, root.from-seen ? root.free - root.from-gap - root.for-from : root.free);
             text: root.title;
             font-size: root.small ? 14px : Theme.font-title;
             font-weight: root.small ? 400 : 600;
             overflow: elide;
-            vertical-alignment: center;
-            horizontal-stretch: 0;
             TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.start(); }
             }
         }
-        VerticalLayout {
-            alignment: center;
-            IconBtn {
-                icon: Icons.pencil;
-                tip: @tr("Перейменувати");
-                clicked => { root.start(); }
-            }
+        pencil := IconBtn {
+            x: name.width + root.gap;
+            icon: Icons.pencil;
+            tip: @tr("Перейменувати");
+            clicked => { root.start(); }
         }
-        PageText {
+        source := Aside {
+            x: pencil.x + pencil.width + root.gap;
+            width: root.from-seen ? root.for-from : 0px;
+            visible: root.from-seen;
+            text: root.from;
+            overflow: elide;
+        }
+        dot := Aside {
+            x: source.x + source.width + root.gap;
+            visible: root.from-seen && root.note != "";
+            text: "·";
+        }
+        said := Aside {
+            x: root.from-seen ? dot.x + dot.preferred-width + root.gap : pencil.x + pencil.width + root.gap;
             text: root.note;
-            font-size: 12px;
-            vertical-alignment: center;
-            color: Theme.on-surface.with-alpha(0.65);
         }
-        Rectangle { horizontal-stretch: 1; }
     }
     if root.editing: HorizontalLayout {
         spacing: 2px;

@@ -1,10 +1,12 @@
 //! `show --pages <folder>`: every page and every state of a record's page at 960, 1440 and 1920 px, a picture of each. What
 //! is under the first line must begin at the same height everywhere, at the left and the right edge alike, and nothing may
-//! be larger than the window. `-` for the folder: no pictures.
+//! be larger than the window; what a record is made from never pushes its date or the buttons beside it away. `-` for the folder: no pictures.
 
 use std::path::PathBuf;
 
 use settings_window::with_window as w;
+
+use slint::platform::Key;
 
 use super::*;
 
@@ -18,6 +20,15 @@ type Set = Box<dyn Fn()>;
 
 fn ready() -> SummaryState {
     SummaryState::Ready { outdated: false, same: false }
+}
+
+/// An imported file's name, with no space to break at.
+const FILE: &str = "Запис_наради_з_постачальниками_щодо_нового_каталогу_й_планів_на_наступний_квартал_2026-12-05_частина_1.m4a";
+
+/// The record made from that file, named by the user.
+fn file(v: &mut settings_window::RecordView) {
+    v.title = "Нарада з постачальниками".into();
+    v.from = FILE.into();
 }
 
 /// The states of a record's page.
@@ -51,6 +62,14 @@ fn records() -> Vec<(&'static str, Set)> {
         s("text", text(|_| {})),
         s("long-name", text(long)),
         s("voices", move || { text(|_| {})(); w(|ui| ui.invoke_record_ask_retry()); }),
+        s("file", text(file)),
+        s("file-processing", open(|v| { file(v); (v.busy, v.stoppable, v.retry, v.audio) = (true, true, false, false); })),
+        s("file-audio-question", move || { text(file)(); w(|ui| ui.set_confirm_audio(true)); }),
+        // the question about voices is the text's: it goes with the text, by the mouse, by the keys, by the program
+        s("voices-click", move || { text(|_| {})(); w(|ui| ui.invoke_record_ask_retry()); soon(|| tab(true)); }),
+        s("voices-keys", move || { text(|_| {})(); w(|ui| ui.invoke_record_ask_retry()); soon(|| { tab(false); keys(&[&key(Key::RightArrow)]); }); }),
+        s("voices-program", move || { text(|_| {})(); w(|ui| ui.invoke_record_ask_retry()); soon(|| { w(|ui| ui.global::<Summary>().set_open(true)); }); }),
+        s("voices-from-summary", move || { sum(|| summary_view(ready(), 7))(); w(|ui| ui.invoke_record_ask_retry()); }),
         s("details", move || { text(|_| {})(); w(|ui| ui.set_details_open(true)); }),
         s("audio-question", move || { text(long)(); w(|ui| ui.set_confirm_audio(true)); }),
         s("name-edited", move || { text(|_| {})(); w(|ui| ui.set_record_editing("title".into())); }),
@@ -68,11 +87,60 @@ fn records() -> Vec<(&'static str, Set)> {
     ]
 }
 
+/// After the page is laid out.
+fn soon(f: fn()) {
+    slint::Timer::single_shot(Duration::from_millis(120), f);
+}
+
+/// A click on a tab of the record.
+fn tab(summary: bool) {
+    let name = match (texts::current() == texts::Lang::En, summary) {
+        (true, true) => "Summary",
+        (true, false) => "Text",
+        (false, true) => "Підсумок",
+        (false, false) => "Текст",
+    };
+    match after_click::tab_at(name) {
+        Some((x, y)) => click(x, y),
+        None => println!("FAIL no tab «{name}»"),
+    }
+}
+
+/// What is wrong with the record's page in this state besides its size.
+fn wrong_on(name: &str) -> Option<String> {
+    let (asks, summing) = w(|ui| (ui.get_asking_voices() || (ui.get_summing() && ui.get_confirm_retry()), ui.get_summing()))?;
+    let state = name.split_once('-')?.1;
+    let want = match state {
+        "record-voices" | "record-voices-from-summary" => (true, false),
+        "record-voices-click" | "record-voices-keys" | "record-voices-program" => (false, true),
+        _ => return None,
+    };
+    (want != (asks, summing)).then(|| format!("the question about voices is open: {asks}, the summary shows: {summing}"))
+}
+
 /// The first height under the line where something is drawn, at this distance from the left edge.
 fn top(w: usize, h: usize, px: &[u8], x: usize) -> Option<usize> {
     let at = |x: usize, y: usize| &px[(y * w + x) * 4..(y * w + x) * 4 + 3];
     let ground = at(w - 6, TOP - 6);
     (TOP - 8..h).find(|y| at(x, *y) != ground)
+}
+
+/// The card of the data folder holds its text: free lines over the card, then free lines in it over the text.
+fn folder_in_its_card(w: usize, px: &[u8], scale: f32) -> bool {
+    let plain = |y: usize| {
+        let row = &px[(y * w + (200.0 * scale) as usize) * 4..(y * w + (520.0 * scale) as usize) * 4];
+        row.chunks(4).all(|p| p == &row[..4]).then(|| row[..3].to_vec())
+    };
+    let (from, to) = ((312.0 * scale) as usize, (345.0 * scale) as usize);
+    let mut runs: Vec<(Vec<u8>, usize)> = vec![];
+    for y in from..to {
+        match (plain(y), runs.last_mut()) {
+            (Some(c), Some(last)) if last.0 == c => last.1 += 1,
+            (Some(c), _) => runs.push((c, 1)),
+            (None, _) => runs.push((vec![], 0)),
+        }
+    }
+    runs.iter().filter(|r| r.1 >= (6.0 * scale) as usize).count() >= 2
 }
 
 pub fn run(dir: PathBuf, suffix: &'static str) {
@@ -115,6 +183,28 @@ pub fn run(dir: PathBuf, suffix: &'static str) {
             }
             add("bar-gone".into(), Box::new(|| settings_window::update_state("1.2.0", &settings_window::Update::Latest)), false);
         }
+        if wide == 960 {
+            // a folder of the user's own: its path and one more button
+            add("bar-folder".into(), Box::new(|| {
+                settings_window::update_state("1.2.0", &settings_window::Update::Found("1.3.0".into()));
+                settings_window::data_folder(data_view(DataState::Idle, true));
+                w(|ui| ui.set_page(5));
+            }), true);
+            // a path of 200 characters, then its hint
+            add("bar-long-folder".into(), Box::new(|| {
+                let path = format!("D:\\Робочі документи\\{}\\Movo", "Записи розмов за 2026 рік\\".repeat(7).trim_end_matches('\\'));
+                settings_window::data_folder(DataView { path, ..data_view(DataState::Idle, true) });
+                w(|ui| {
+                    ui.set_page(5);
+                    ui.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position: slint::LogicalPosition::new(300.0, 377.0) });
+                });
+            }), true);
+            add("bar-long-folder-hint".into(), Box::new(|| {}), true);
+            add("bar-folder-gone".into(), Box::new(|| {
+                settings_window::update_state("1.2.0", &settings_window::Update::Latest);
+                settings_window::data_folder(data_view(DataState::Idle, false));
+            }), false);
+        }
         for (name, set) in records() {
             add(format!("record-{name}"), Box::new(move || {
                 w(|ui| {
@@ -129,16 +219,22 @@ pub fn run(dir: PathBuf, suffix: &'static str) {
             }), false);
         }
     }
-    let (at, fails) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+    let (at, fails, held) = (std::cell::Cell::new(0), std::cell::Cell::new(0), std::cell::Cell::new(false));
     let timer = slint::Timer::default();
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(450), move || {
         let i = at.get();
+        // what is done `soon` has its own time, also where the window is drawn slowly
+        if i > 0 && steps[i - 1].0.contains("-voices-") && !held.replace(true) {
+            return;
+        }
+        held.set(false);
         if i > 0 {
             let (name, _, page) = &steps[i - 1];
             let mut wrong = vec![];
             if w(|ui| ui.get_fits()) == Some(false) {
                 wrong.push("larger than the window".into());
             }
+            wrong.extend(wrong_on(name));
             if let Some((wide, high, px)) = settings_window::snapshot() {
                 if *page || name.ends_with("record-none") {
                     let scale = w(|ui| ui.window().scale_factor()).unwrap_or(1.0);
@@ -148,6 +244,9 @@ pub fn run(dir: PathBuf, suffix: &'static str) {
                     if (l, r) != (Some(TOP), Some(TOP)) {
                         wrong.push(format!("begins at {l:?} on the left, {r:?} on the right, not {TOP}"));
                     }
+                }
+                if name.starts_with("960-bar-long-folder") && !folder_in_its_card(wide as usize, &px, w(|ui| ui.window().scale_factor()).unwrap_or(1.0)) {
+                    wrong.push("the path does not fit its card".into());
                 }
                 if pictures {
                     let mut b = wide.to_le_bytes().to_vec();

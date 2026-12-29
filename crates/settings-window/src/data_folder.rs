@@ -78,6 +78,7 @@ fn show(o: &Open) {
         DataState::Moved(_) => 9,
     };
     g.set_path(v.path.as_str().into());
+    g.set_path_lines(lines(&v.path).into());
     g.set_custom(v.custom);
     g.set_to(v.to.as_str().into());
     g.set_records(v.records as i32);
@@ -105,4 +106,32 @@ pub(crate) fn connect(ui: &SettingsWindow) {
     g.on_stop(|| ask(DataAction::Stop));
     g.on_open(|| ask(DataAction::Open));
     g.on_seen(|| ask(DataAction::Seen));
+}
+
+/// A path in lines a hint has room for, cut after a `\` where there is one.
+fn lines(path: &str) -> String {
+    const LINE: usize = 100;
+    let mut out = String::new();
+    let mut rest: Vec<char> = path.chars().collect();
+    while rest.len() > LINE {
+        let cut = rest[..LINE].iter().rposition(|c| *c == '\\').map_or(LINE, |i| i + 1);
+        out.extend(rest.drain(..cut));
+        out.push('\n');
+    }
+    out.extend(rest);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_path_is_whole_in_its_hint() {
+        assert_eq!(lines("D:\\Movo"), "D:\\Movo");
+        let long = format!("D:\\{}\\{}", "Нова тека".repeat(9), "ї".repeat(150));
+        let said = lines(&long);
+        assert_eq!(said.replace('\n', ""), long);
+        assert!(said.lines().all(|l| l.chars().count() <= 100) && said.lines().next().unwrap().ends_with('\\'), "{said}");
+    }
 }

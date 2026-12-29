@@ -1014,3 +1014,12 @@ msgstr "summary"
 
 msgid "Підсумку вже немає"
 msgstr "The summary is no longer there"
+
+msgid "Запису вже немає"
+msgstr "The recording is no longer there"
+
+msgid "Програма"
+msgstr "App"
+
+msgid "Файл"
+msgstr "File"

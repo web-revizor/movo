@@ -3,9 +3,12 @@
 
 import { Btn, Theme, Dialog } from "controls.slint";
 import { PageText } from "look.slint";
+import { Hint } from "kit/base.slint";
 
 export global DataFolder {
     in property <string> path;
+    // the same in lines a hint has room for
+    in property <string> path-lines;
     // a folder of the person's own: «Повернути стандартну» is offered
     in property <bool> custom;
     // 0 nothing asked, 1 move there, 2 move into a OneDrive folder, 3 Movo data is there, 4 not enough room,
@@ -51,11 +54,19 @@ export component DataFolderRow inherits Rectangle {
                 font-size: 12px;
                 wrap: word-wrap;
             }
-            PageText {
+            // one line whatever the path is: the card's height never depends on it, the whole is in the hint
+            place := PageText {
                 text: DataFolder.path;
                 font-family: "Cascadia Mono";
                 font-size: 12px;
-                wrap: char-wrap;
+                overflow: elide;
+                over := TouchArea { }
+                Hint {
+                    text: place.preferred-width > place.width ? DataFolder.path-lines : "";
+                    over: over.has-hover;
+                    owner-width: place.width;
+                    owner-height: place.height;
+                }
             }
         }
         Btn {

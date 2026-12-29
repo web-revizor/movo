@@ -947,20 +947,28 @@ fn save_file(
     types.rotate_left(asked);
     let (root, tx) = (root.to_path_buf(), tx.clone());
     pill::on_ui(move || {
-        let Some(r) = records_ui::find(&root, &key) else { return };
+        let failed = |e: String| win::error_box(&trf("Не вдалося зберегти: {}", &[&e]));
+        let r = match there(&root, &key) {
+            Ok(r) => r,
+            Err(e) => return failed(e),
+        };
         let Some(path) = settings_window::save_dialog(&named(&r, &ext), &types) else { return };
-        // as it is now, not as before the dialog
-        let Some(r) = records_ui::find(&root, &key) else { return };
         let used = records_ui::format_of(&path, asked);
-        match write(&r, &path, formats[used].0 == "txt") {
+        // the record as it is now, not as before the dialog
+        match there(&root, &key).and_then(|r| write(&r, &path, formats[used].0 == "txt")) {
             Ok(()) => {
                 settings_window::record_saved();
                 settings_window::record_format(used);
                 let _ = tx.send(Event::RecordFormat(used));
             }
-            Err(e) => win::error_box(&trf("Не вдалося зберегти: {}", &[&e])),
+            Err(e) => failed(e),
         }
     });
+}
+
+/// The record to save; gone: what to say of it.
+fn there(root: &Path, key: &str) -> Result<records::Record, String> {
+    records_ui::find(root, key).ok_or_else(|| tr("Запису вже немає").to_string())
 }
 
 /// The summary of the open record as it is now, without the rest of its page.
@@ -2077,6 +2085,18 @@ pub fn settings_path(exe: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_record_gone_while_its_file_is_chosen_is_told() {
+        let root = std::env::temp_dir().join(format!("movo-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let r = records::create(&root, std::time::SystemTime::now()).unwrap();
+        let key = records_ui::key(&r);
+        assert!(there(&root, &key).is_ok());
+        std::fs::remove_dir_all(&r.dir).unwrap();
+        assert_eq!(there(&root, &key).unwrap_err(), "Запису вже немає");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn dictations_are_forgotten_once_remembering_is_switched_off() {
