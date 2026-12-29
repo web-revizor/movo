@@ -1,4 +1,4 @@
-// A copy from UI Kit by Web Revizor, commit b069c2dc1a; here under Movo's licence, GPL-3.0-or-later.
+// A copy from UI Kit by Web Revizor, commit c46d36b940; here under Movo's licence, GPL-3.0-or-later.
 // Not edited here: tools/kit_slint.py brings it and checks it.
 
 // The kit's controls for Slint apps, in the colours (`Theme.colors`) and shapes (`Theme.shapes`) the program wears. Every one
@@ -469,11 +469,12 @@ export component Choice inherits Rectangle {
     height: small ? Look.small-height : Look.height;
     min-width: 140px;
     accessible-role: combobox;
+    accessible-enabled: root.enabled;
     accessible-value: root.current-value;
     accessible-action-increment => { root.choose(root.current-index + 1); }
     accessible-action-decrement => { root.choose(root.current-index - 1); }
     function choose(i: int) {
-        if i >= 0 && i < root.model.length && i != root.current-index {
+        if root.enabled && i >= 0 && i < root.model.length && i != root.current-index {
             root.current-index = i;
             root.selected(i, root.model[i]);
         }
@@ -568,7 +569,7 @@ export component Segmented inherits Rectangle {
     preferred-width: row.preferred-width;
     accessible-role: tab-list;
     function choose(i: int) {
-        if i >= 0 && i < root.model.length && i != root.current-index {
+        if root.enabled && i >= 0 && i < root.model.length && i != root.current-index {
             root.current-index = i;
             root.selected(i, root.model[i]);
         }
@@ -603,6 +604,7 @@ export component Segmented inherits Rectangle {
                 property <bool> on: i == root.current-index;
                 accessible-role: tab;
                 accessible-label: item;
+                accessible-enabled: root.enabled;
                 accessible-item-selected: self.on;
                 accessible-action-default => { root.choose(i); }
                 min-width: text.preferred-width + root.room;
@@ -724,12 +726,13 @@ export component Slider inherits Rectangle {
     property <float> share: root.maximum > root.minimum ? (root.value - root.minimum) / (root.maximum - root.minimum) : 0;
     property <length> thumb: Theme.shapes.slider-thumb;
     accessible-role: slider;
+    accessible-enabled: root.enabled;
     accessible-value: root.value;
     accessible-value-minimum: root.minimum;
     accessible-value-maximum: root.maximum;
     accessible-value-step: root.step;
-    accessible-action-increment => { root.changed(Math.min(root.value + root.step, root.maximum)); }
-    accessible-action-decrement => { root.changed(Math.max(root.value - root.step, root.minimum)); }
+    accessible-action-increment => { if root.enabled { root.changed(Math.min(root.value + root.step, root.maximum)); } }
+    accessible-action-decrement => { if root.enabled { root.changed(Math.max(root.value - root.step, root.minimum)); } }
     function at(x: length) {
         root.changed(Math.clamp(Math.round((root.minimum + (x - root.thumb / 2) / (root.width - root.thumb) * (root.maximum - root.minimum)) / root.step) * root.step, root.minimum, root.maximum));
     }
